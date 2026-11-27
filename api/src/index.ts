@@ -26,6 +26,7 @@ import alertsRouter from "./routes/alerts.js";
 import statsRouter from "./routes/stats.js";
 import settingsRouter from "./routes/settings.js";
 import recorderRouter from "./routes/recorder.js";
+import authStatesRouter from "./routes/auth-states.js";
 import modulesRouter from "./routes/modules.js";
 import apiTestsRouter from "./routes/api-tests.js";
 import performanceTestsRouter from "./routes/performance-tests.js";
@@ -39,7 +40,18 @@ import { closeAllSessions as closeAllRecordingSessions } from "./recorder.js";
 const app = express();
 const PORT = parseInt(process.env.PORT || "3001", 10);
 
-app.use(cors());
+// 凭据类接口（登录态）只允许来自前端开发/预览地址或同源请求，避免任意网站跨域读取 cookie。
+// 本机无 Origin 的请求（curl / vite proxy / 管理脚本）同样放行。
+const allowedOrigins = new Set((process.env.AUTOTEST_ALLOWED_ORIGINS ||
+  "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173")
+  .split(",").map((item) => item.trim()).filter(Boolean));
+
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) callback(null, true);
+    else callback(new Error("Origin not allowed"));
+  },
+}));
 app.use(express.json({ limit: "10mb" }));
 
 // 前端错误上报（无需认证）
@@ -64,6 +76,7 @@ app.use("/api/alerts", alertsRouter);
 app.use("/api/stats", statsRouter);
 app.use("/api/settings", settingsRouter);
 app.use("/api/recorder", recorderRouter);
+app.use("/api/auth-states", authStatesRouter);
 app.use("/api/modules", modulesRouter);
 app.use("/api/campaigns", campaignsRouter);
 app.use("/api/api-tests", apiTestsRouter);

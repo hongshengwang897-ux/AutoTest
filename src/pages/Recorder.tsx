@@ -32,6 +32,7 @@ import { environmentsService } from "@/api/services/environments";
 import { post, get } from "@/api/client";
 import { API } from "@/api/endpoints";
 import { writeClipboard } from "@/lib/clipboard";
+import type { InlineAuthState } from "@/lib/scriptCodegen";
 
 // ---- 录制事件类型 ----
 
@@ -63,6 +64,7 @@ interface EmbeddedSnapshot {
   height: number;
   url: string;
   title: string;
+  authAutoSaved?: { host: string; cookies: number; origins: number };
 }
 
 type ManualAction = "click" | "fill" | "select" | "hover" | "check" | "uncheck" | "assert";
@@ -89,12 +91,22 @@ function mergeRawEvents(previous: RawEvent[], incoming: RawEvent[]): RawEvent[] 
   return [...merged.values()];
 }
 
-function generatePlaywrightCode(steps: RecordedStep[], initialUrl?: string): string {
+function generatePlaywrightCode(steps: RecordedStep[], initialUrl?: string, authState?: InlineAuthState | null): string {
+  const hasAuth = !!(authState && (authState.cookies?.length || authState.origins?.some((o) => o.localStorage?.length)));
   const lines: string[] = [
     "import { test, expect } from '@playwright/test';",
     "",
-    "test('录制的测试用例', async ({ page }) => {",
   ];
+  if (hasAuth) {
+    lines.push("// ⚠️ 安全提示：本脚本内联了真实登录态 Cookie/Token，请勿提交到代码仓库或分享给他人。");
+    lines.push(`const authState = ${JSON.stringify(authState, null, 2)};`);
+    lines.push("");
+    lines.push("test('录制的测试用例', async ({ browser }) => {");
+    lines.push("  const context = await browser.newContext({ storageState: authState as any });");
+    lines.push("  const page = await context.newPage();");
+  } else {
+    lines.push("test('录制的测试用例', async ({ page }) => {");
+  }
 
   // 始终包含初始URL导航（录制在浏览阶段之后开始，初始goto不在事件中）
   if (initialUrl && initialUrl.startsWith("http")) {
@@ -205,6 +217,10 @@ export default function Recorder() {
 
   const [url, setUrl] = useState("https://example.com");
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const authRequestRef = useRef(0);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [autoSavedInfo, setAutoSavedInfo] = useState<{ host: string; cookies: number; origins: number } | null>(null);
+  const [inlineAuthState, setInlineAuthState] = useState<InlineAuthState | null>(null);
   const [snapshot, setSnapshot] = useState<EmbeddedSnapshot | null>(null);
   const [selectedElement, setSelectedElement] = useState<EmbeddedElement | null>(null);
   const [selectedAction, setSelectedAction] = useState<ManualAction>("click");
@@ -246,6 +262,7 @@ export default function Recorder() {
     if (res.ok && requestId > snapshotAppliedRef.current) {
       snapshotAppliedRef.current = requestId;
       setSnapshot(res.data);
+      if (res.data.authAutoSaved) setAutoSavedInfo(res.data.authAutoSaved);
     }
     if (showLoading) setRefreshingSnapshot(false);
   }, [phase, sessionId]);
@@ -326,7 +343,7 @@ export default function Recorder() {
       setUrl(normalizedUrl);
     }
 
-    const res = await post<{ sessionId: string; status: string; warning?: string }>(API.recorder.visit, {
+    const res = await post<{ sessionId: string; status: string; warning?: string; authRestored?: boolean }>(API.recorder.visit, {
       url: normalizedUrl,
       headless: true,
     }, { timeout: 45000 });
@@ -338,27 +355,45 @@ export default function Recorder() {
     }
 
     setSessionId(res.data.sessionId);
+    setAuthNotice(res.data.authRestored ? "已自动恢复该站点的登录态，登录态变化将自动保存" : "登录态变化后将自动保存");
+    setAutoSavedInfo(null);
+    // 异步拉取登录态用于导出脚本内联（失败不影响录制）
+    void loadInlineAuthState(normalizedUrl);
     setSelectedElement(null);
     setSnapshot(null);
     if (res.data.warning) setError(res.data.warning);
     setPhase("browsing");
   };
 
+  const loadInlineAuthState = async (targetUrl: string) => {
+    const requestId = ++authRequestRef.current;
+    try {
+      const host = new URL(targetUrl).hostname.toLowerCase();
+      const res = await get<InlineAuthState>(API.authStates.state(host));
+      // 快速切换访问地址时，丢弃过期响应，避免旧登录态覆盖新站点的状态
+      if (requestId === authRequestRef.current) setInlineAuthState(res.ok ? res.data : null);
+    } catch {
+      if (requestId === authRequestRef.current) setInlineAuthState(null);
+    }
+  };
+
   const executeEmbeddedAction = async (element: EmbeddedElement, action: ManualAction, value: string) => {
-    if (!sessionId || phase !== "recording") return;
+    if (!sessionId || !["browsing", "recording"].includes(phase)) return;
+    const isBrowsing = phase === "browsing";
     setPerforming(true);
-    const res = await post<{ event: RawEvent; snapshot: EmbeddedSnapshot | null }>(API.recorder.action(sessionId), {
+    const endpoint = isBrowsing ? API.recorder.browseAction(sessionId) : API.recorder.action(sessionId);
+    const payload = {
       action,
       selector: element.selector,
       value,
-      target: element.target,
-      tagName: element.tagName,
+      ...(isBrowsing ? {} : { target: element.target, tagName: element.tagName }),
       x: element.bounds.x + element.bounds.width / 2,
       y: element.bounds.y + element.bounds.height / 2,
-    }, { timeout: 45000 });
+    };
+    const res = await post<{ event?: RawEvent; snapshot: EmbeddedSnapshot | null }>(endpoint, payload, { timeout: 45000 });
     setPerforming(false);
     if (!res.ok) { setError(res.error || "页面操作失败"); return; }
-    setRawEvents((previous) => mergeRawEvents(previous, [res.data.event]));
+    if (res.data?.event) setRawEvents((previous) => mergeRawEvents(previous, [res.data.event!]));
     if (res.data.snapshot) {
       snapshotAppliedRef.current = snapshotRequestRef.current;
       setSnapshot(res.data.snapshot);
@@ -368,7 +403,7 @@ export default function Recorder() {
   };
 
   const handleViewportClick = async (event: React.MouseEvent<HTMLImageElement>) => {
-    if (phase !== "recording" || !sessionId || !snapshot) return;
+    if (!sessionId || !snapshot || !["browsing", "recording"].includes(phase)) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const x = ((event.clientX - rect.left) / rect.width) * snapshot.width;
     const y = ((event.clientY - rect.top) / rect.height) * snapshot.height;
@@ -389,12 +424,17 @@ export default function Recorder() {
     setSelectedValue(element.value || "");
     setSelectedAction(action);
     setError(null);
-    await executeEmbeddedAction(element, action, element.value || "");
+    // 录制阶段自动执行并记录。浏览阶段仅对点击型元素自动执行（登录/导航更顺畅），
+    // 输入框/下拉框只选中，等用户填好值后通过右侧面板手动执行，避免误清空。
+    const clickType = element.type !== "input" && element.type !== "select" && element.tagName !== "textarea";
+    if (phase === "recording" || (phase === "browsing" && clickType)) {
+      await executeEmbeddedAction(element, action, element.value || "");
+    }
   };
 
   const handleEmbeddedAction = async () => {
     if (!sessionId || !selectedElement) return;
-    if (phase !== "recording") { setError("请先点击“开始录制”，再添加页面操作"); return; }
+    if (!["browsing", "recording"].includes(phase)) { setError("请先访问页面后再操作"); return; }
     await executeEmbeddedAction(selectedElement, selectedAction, selectedValue);
   };
 
@@ -478,7 +518,7 @@ export default function Recorder() {
     setRawEvents((current) => current.filter((event) => !matchingIds.includes(event.id)));
   };
 
-  const generatedScript = generatePlaywrightCode(steps, url);
+  const generatedScript = generatePlaywrightCode(steps, url, inlineAuthState);
 
   const handleCopyScript = async () => {
     if (await writeClipboard(generatedScript)) {
@@ -690,9 +730,16 @@ export default function Recorder() {
             {phase === 'browsing' ? '⚠️ ' : '❌ '}{error}
           </p>
         )}
+        {(authNotice || autoSavedInfo) && (
+          <p className="text-xs mt-2 text-success">
+            {autoSavedInfo
+              ? `✓ 已自动保存 ${autoSavedInfo.host} 的登录态（${autoSavedInfo.cookies} 个 Cookie），后续访问与执行用例将自动复用`
+              : authNotice}
+          </p>
+        )}
         {phase === "browsing" && (
           <p className="text-xs text-text-tertiary mt-2">
-            💡 页面已加载。点击「开始录制」后，可在中间画布选取元素并添加操作。
+            💡 页面已加载。可直接在中间画布点击页面自由操作（如登录、跳转），这些操作不会被记录；登录态变化会自动保存，准备好后点击「开始录制」。
           </p>
         )}
         {phase === "recording" && (
@@ -712,7 +759,7 @@ export default function Recorder() {
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <span className="text-[11px] text-text-tertiary">
-                {refreshingSnapshot ? "刷新中..." : phase === "browsing" ? "开始录制后可选择元素" : phase === "paused" ? "录制已暂停" : inspecting ? "识别中..." : "点击页面元素进行选择"}
+                {refreshingSnapshot ? "刷新中..." : phase === "browsing" ? "可自由点击页面，操作不会记录" : phase === "paused" ? "录制已暂停" : inspecting ? "识别中..." : "点击页面元素进行选择"}
               </span>
               <button
                 type="button"
@@ -733,8 +780,8 @@ export default function Recorder() {
                   <img
                     src={snapshot.image}
                     alt="录制页面"
-                    onClick={phase === "recording" ? (event) => void handleViewportClick(event) : undefined}
-                    className={`block h-auto w-full rounded border border-border/50 shadow-lg ${phase === "recording" ? "cursor-crosshair" : "cursor-not-allowed"}`}
+                    onClick={(event) => void handleViewportClick(event)}
+                    className="block h-auto w-full rounded border border-border/50 shadow-lg cursor-crosshair"
                   />
                   {selectedElement && (
                     <span
@@ -777,14 +824,14 @@ export default function Recorder() {
                       <input value={selectedValue} onChange={(event) => setSelectedValue(event.target.value)} className="input w-full" placeholder="输入操作值" />
                     </div>
                   )}
-                  <button onClick={() => void handleEmbeddedAction()} disabled={performing || phase !== "recording"} className="btn-primary w-full">
+                  <button onClick={() => void handleEmbeddedAction()} disabled={performing || !["browsing", "recording"].includes(phase)} className="btn-primary w-full">
                     {performing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                    {phase !== "recording" ? "开始录制后可操作" : "执行并记录"}
+                    {phase === "browsing" ? "执行（不记录）" : phase === "recording" ? "执行并记录" : "执行"}
                   </button>
                 </div>
               ) : (
                 <div className="flex min-h-52 items-center justify-center text-center text-xs leading-5 text-text-tertiary">
-                  {phase === "recording" ? <>点击中间页面中的按钮、输入框或链接，<br />默认操作会自动记录为步骤。</> : phase === "paused" ? "录制已暂停，继续录制后可重新选取元素。" : "点击开始录制后，才能选取页面元素并记录步骤。"}
+                  {phase === "recording" ? <>点击中间页面中的按钮、输入框或链接，<br />默认操作会自动记录为步骤。</> : phase === "paused" ? "录制已暂停，继续录制后可重新选取元素。" : "点击中间页面可自由操作（登录、导航等），操作不会记录为步骤；准备好后再点击「开始录制」。"}
                 </div>
               )}
             </aside>
@@ -811,7 +858,7 @@ export default function Recorder() {
             <div className="text-center py-12 text-text-tertiary">
               <MousePointerClick className="w-8 h-8 mx-auto mb-3 opacity-30" />
               <p className="text-sm">
-                {phase === "recording" ? "等待操作..." : phase === "browsing" ? "准备就绪后点击「开始录制」" : "先点击「访问」打开页面"}
+                {phase === "recording" ? "等待操作..." : phase === "browsing" ? "自由浏览中，点击「开始录制」后操作将被记录" : "先点击「访问」打开页面"}
               </p>
               <p className="text-xs mt-1 opacity-60">点击、输入、导航等操作将被实时捕获</p>
             </div>

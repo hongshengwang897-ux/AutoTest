@@ -10,7 +10,7 @@ echo ==============================================
 echo.
 
 echo [1/4] 停止旧进程（端口 3001 / 5173）...
-powershell -NoProfile -Command "3001,5173 | ForEach-Object { $p = (Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue).OwningProcess; if ($p) { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue } }"
+powershell -NoProfile -Command "3001,5173 | ForEach-Object { $p = (Get-NetTCPConnection -LocalPort $_ -State Listen -ErrorAction SilentlyContinue).OwningProcess; if ($p) { $proc = Get-Process -Id $p -ErrorAction SilentlyContinue; if ($proc -and $proc.ProcessName -in @('node','cmd','npm')) { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue } else { Write-Host ('[跳过] 端口 ' + $_ + ' 被非平台进程占用: ' + $proc.ProcessName) } } }"
 timeout /t 2 /nobreak >nul
 
 where npm >nul 2>nul
@@ -21,7 +21,7 @@ if errorlevel 1 (
 )
 
 echo [2/4] 启动后端 API（端口 3001）...
-start "AutoTest-Backend" /D "%~dp0api" cmd /k "npm run dev"
+start "AutoTest-Backend" /D "%~dp0api" cmd /k "set \"AUTOTEST_ALLOW_PRIVATE_TARGETS=1\" && npm run dev"
 echo       等待后端初始化...
 timeout /t 5 /nobreak >nul
 

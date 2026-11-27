@@ -1,5 +1,8 @@
 import { chromium, Browser } from "playwright";
 import { v4 as uuid } from "uuid";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import type { AutoDetectSession, DetectedElement } from "./types.js";
 import { buildInjectionScript } from "./inject.js";
 import { dedupBySelector } from "./dedup.js";
@@ -78,11 +81,22 @@ function isPrivateIPv6(host: string): boolean {
 }
 
 /**
- * 校验目标 URL 是否允许访问（SSRF 防护，供 auto-detect 与 recorder 共用）。
- * 仅允许 http/https；阻止 file://、data:、私有/内网地址（含 IPv6 内网段、
- * ::ffff: 映射地址、十六进制/八进制/十进制 IP 变体）等目标。
- * 返回 null 表示允许访问；否则返回拒绝原因（可直接作为错误信息抛出）。
+ * 是否放行内网/私有地址：
+ *  - 环境变量 AUTOTEST_ALLOW_PRIVATE_TARGETS=1，或
+ *  - api 目录下存在 allow-private-targets 标记文件
+ * 本地部署的录制工具需访问内网被测系统，默认通过标记文件开启。
  */
+function privateTargetsAllowed(): boolean {
+  if (process.env.AUTOTEST_ALLOW_PRIVATE_TARGETS === "1") return true;
+  try {
+    const here = dirname(fileURLToPath(import.meta.url));
+    return existsSync(join(here, "..", "allow-private-targets")) ||
+           existsSync(join(here, "allow-private-targets"));
+  } catch {
+    return false;
+  }
+}
+
 export function isPrivateTarget(url: string): string | null {
   let parsedUrl: URL;
   try {
@@ -90,9 +104,13 @@ export function isPrivateTarget(url: string): string | null {
   } catch {
     return "URL 格式无效，请输入完整的网址";
   }
+  // 协议白名单始终生效：内网放行只跳过私有地址检查，不放开 file:// / data: 等危险协议
   if (!["http:", "https:"].includes(parsedUrl.protocol)) {
     return "仅支持 HTTP 或 HTTPS URL";
   }
+  // 本地部署的录制/识别工具常需访问内网被测系统（如 172.16.x.x），
+  // 显式开启后仅放行私有地址；默认仍保留 SSRF 防护。
+  if (privateTargetsAllowed()) return null;
   // URL 解析器会把十六进制/八进制/纯十进制 IPv4 规范化为点分十进制，这里再做兜底识别
   const host = parsedUrl.hostname.toLowerCase();
   let hostname = host;

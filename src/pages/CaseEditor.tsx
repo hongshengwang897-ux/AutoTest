@@ -33,6 +33,8 @@ import { elementTypeLabels } from "@/data/elements";
 import { useElementStore, type ElementItem } from "@/store/elementStore";
 import { casesService } from "@/api/services";
 import { environmentsService } from "@/api/services";
+import { get } from "@/api/client";
+import { API } from "@/api/endpoints";
 import type { CaseAssertionType, CaseItem, EnvironmentItem } from "@/api/services";
 import type { ElementAction } from "@/types";
 import { writeClipboard } from "@/lib/clipboard";
@@ -51,6 +53,7 @@ import {
   preserveStepImages,
   extractTestName,
   generateScriptFromSteps,
+  type InlineAuthState,
 } from "@/lib/scriptCodegen";
 
 const actionGenerators: Record<ElementAction, (selector: string, value?: string) => string> = {
@@ -186,6 +189,7 @@ export default function CaseEditor() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [envs, setEnvs] = useState<EnvironmentItem[]>([]);
+  const [inlineAuthState, setInlineAuthState] = useState<InlineAuthState | null>(null);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -270,11 +274,27 @@ export default function CaseEditor() {
     void useElementStore.getState().loadElements();
   }, []);
 
+  // 根据选中环境的 URL 拉取已保存的登录态，内联到导出脚本实现独立运行免登录
+  useEffect(() => {
+    const env = envs.find((e) => e.id === envId);
+    if (!env?.url) { setInlineAuthState(null); return; }
+    let active = true;
+    try {
+      const host = new URL(env.url).hostname.toLowerCase();
+      get<InlineAuthState>(API.authStates.state(host)).then((res) => {
+        if (active) setInlineAuthState(res.ok ? res.data : null);
+      }).catch(() => { if (active) setInlineAuthState(null); });
+    } catch {
+      setInlineAuthState(null);
+    }
+    return () => { active = false; };
+  }, [envId, envs]);
+
   // 步骤模式对应的脚本只在 stepItems/testName/language 变化时生成一次，
   // 供保存、切回代码模式、状态栏字数统计复用，避免每次击键重复拼装整套脚本
   const generatedScript = useMemo(
-    () => generateScriptFromSteps(stepItems, testName, language),
-    [stepItems, testName, language]
+    () => generateScriptFromSteps(stepItems, testName, language, inlineAuthState),
+    [stepItems, testName, language, inlineAuthState]
   );
 
   const flashToast = (msg: string) => {

@@ -15,6 +15,7 @@ if (-not $node) {
 
 $env:AUTOTEST_LOCAL_RUNNER = "1"
 $env:AUTOTEST_ALLOWED_ORIGINS = "http://172.16.18.100:5173,http://127.0.0.1:5173,http://localhost:5173"
+# SSRF 内网放行由 allow-private-targets 标记文件控制：删除该文件即恢复防护，不再强制设置环境变量。
 
 $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
 $startInfo.FileName = $env:ComSpec

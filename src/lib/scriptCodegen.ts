@@ -331,10 +331,43 @@ function generatePythonAssertion(step: StepItem): string {
   }
 }
 
+/**
+ * 把 Playwright storageState 序列化为合法的 Python 字面量。
+ * JSON.stringify 产出的 true/false/null 在 Python 中是未定义标识符，且字符串转义规则不同，
+ * 这里递归转换并用 JSON.stringify 处理每个字符串，保证生成的脚本能直接运行。
+ */
+function toPythonLiteral(value: unknown, indent = 0): string {
+  const pad = " ".repeat(indent);
+  const innerPad = " ".repeat(indent + 4);
+  if (value === null || value === undefined) return "None";
+  if (typeof value === "boolean") return value ? "True" : "False";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "None";
+  if (typeof value === "string") return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "[]";
+    return "[\n" + value.map((item) => innerPad + toPythonLiteral(item, indent + 4)).join(",\n") + "\n" + pad + "]";
+  }
+  if (typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.length === 0) return "{}";
+    return "{\n" + entries.map(([key, item]) =>
+      `${innerPad}${JSON.stringify(key)}: ${toPythonLiteral(item, indent + 4)}`
+    ).join(",\n") + "\n" + pad + "}";
+  }
+  return "None";
+}
+
+/** 内联到脚本的登录态（Playwright storageState），用于导出脚本独立运行免登录 */
+export interface InlineAuthState {
+  cookies: any[];
+  origins: { origin: string; localStorage: { name: string; value: string }[] }[];
+}
+
 export function generateScriptFromSteps(
   steps: StepItem[],
   testName: string,
-  language: "typescript" | "python"
+  language: "typescript" | "python",
+  authState?: InlineAuthState | null
 ): string {
   if (language === "python") {
     const lines: string[] = [
@@ -344,8 +377,16 @@ export function generateScriptFromSteps(
       "async def main():",
       "    async with async_playwright() as p:",
       "        browser = await p.chromium.launch()",
-      "        page = await browser.new_page()",
     ];
+    if (authState && (authState.cookies?.length || authState.origins?.some((o) => o.localStorage?.length))) {
+      // 内联登录态：storage_state 可直接传 dict，恢复 cookies 与 localStorage
+      lines.push("        # ⚠️ 安全提示：本脚本内联了真实登录态 Cookie/Token，请勿提交到代码仓库或分享给他人。");
+      lines.push("        auth_state = " + toPythonLiteral(authState, 8));
+      lines.push("        context = await browser.new_context(storage_state=auth_state)");
+      lines.push("        page = await context.new_page()");
+    } else {
+      lines.push("        page = await browser.new_page()");
+    }
     for (const step of steps) {
       const s = esc(step.selector);
       switch (step.action) {
@@ -390,11 +431,22 @@ export function generateScriptFromSteps(
   }
 
   // TypeScript / Playwright Test
+  const hasAuth = !!(authState && (authState.cookies?.length || authState.origins?.some((o) => o.localStorage?.length)));
   const lines: string[] = [
     "import { test, expect } from '@playwright/test';",
     "",
-    `test('${testName}', async ({ page }) => {`,
   ];
+  if (hasAuth) {
+    // 内联登录态：用 browser fixture 创建带 storageState 的 context，脚本独立运行免登录
+    lines.push("// ⚠️ 安全提示：本脚本内联了真实登录态 Cookie/Token，请勿提交到代码仓库或分享给他人。");
+    lines.push(`const authState = ${JSON.stringify(authState, null, 2)};`);
+    lines.push("");
+    lines.push(`test('${esc(testName)}', async ({ browser }) => {`);
+    lines.push("  const context = await browser.newContext({ storageState: authState as any });");
+    lines.push("  const page = await context.newPage();");
+  } else {
+    lines.push(`test('${esc(testName)}', async ({ page }) => {`);
+  }
   for (const step of steps) {
     const s = esc(step.selector);
     switch (step.action) {

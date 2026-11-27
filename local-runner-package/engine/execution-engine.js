@@ -9,16 +9,19 @@
  *    （等待时长可通过 settings 表的 execution.final_delay_ms / execution.close_delay_ms 配置）
  */
 import { getBrowser } from "./browser.js";
+import { findAuthStateForUrl } from "./auth-state.js";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 import sharp from "sharp";
 import vm from "vm";
-async function getExecutionPage() {
+async function getExecutionPage(baseUrl, useSavedAuth = true) {
     const browser = await getBrowser(false);
-    const context = await browser.newContext();
+    // 若该站点保存过登录态且未显式关闭，自动注入，执行用例免重复登录
+    const authState = baseUrl && useSavedAuth ? findAuthStateForUrl(baseUrl) : null;
+    const context = await browser.newContext(authState ? { storageState: authState } : {});
     const page = await context.newPage();
     page.on("dialog", async (dialog) => { await dialog.accept(); });
-    return { page, context };
+    return { page, context, authRestored: !!authState };
 }
 /** 内部标记错误：区分「被用户取消打断」与「真实执行失败」（取消竞态修复用） */
 class ExecutionCancelled extends Error {
@@ -165,9 +168,12 @@ export async function executeCase(script, scriptName = "unnamed", baseUrl = "htt
     let executionPage = null;
     let executionContext = null;
     try {
-        const { page, context } = await getExecutionPage();
+        const { page, context, authRestored } = await getExecutionPage(baseUrl, options.useSavedAuth !== false);
         executionPage = page;
         executionContext = context;
+        if (authRestored) {
+            logs.push({ timestamp: new Date().toISOString(), level: "info", message: "🔐 已自动加载该站点保存的登录态" });
+        }
         // 放慢操作速度，方便观察（每次动作等待 execution.action_delay_ms，默认 300ms）
         page.on("dialog", async (dialog) => { await dialog.accept(); });
         // ★ 注册中止信号

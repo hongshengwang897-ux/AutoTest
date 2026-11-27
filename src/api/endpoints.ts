@@ -49,8 +49,18 @@ export const API = {
     snapshot: (id: string) => `${BASE}/recorder/snapshot/${id}`,
     inspect: (id: string) => `${BASE}/recorder/inspect/${id}`,
     action: (id: string) => `${BASE}/recorder/action/${id}`,
+    browseAction: (id: string) => `${BASE}/recorder/browse-action/${id}`,
     stop: (id: string) => `${BASE}/recorder/stop/${id}`,
     close: (id: string) => `${BASE}/recorder/close/${id}`,
+  },
+
+  // 登录态（storageState）
+  authStates: {
+    list: `${BASE}/auth-states`,
+    save: (sessionId: string) => `${BASE}/auth-states/save/${sessionId}`,
+    current: (sessionId: string) => `${BASE}/auth-states/current/${sessionId}`,
+    state: (host: string) => `${BASE}/auth-states/state/${encodeURIComponent(host)}`,
+    delete: (host: string) => `${BASE}/auth-states/${encodeURIComponent(host)}`,
   },
 
   // Environments / 环境

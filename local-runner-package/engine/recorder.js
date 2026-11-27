@@ -5,6 +5,8 @@
  * 阶段 2 — 录制：startCapture() 注入事件监听，通过 exposeFunction 通信（无跨域问题）
  */
 import { getBrowser, isPrivateTarget } from "./browser.js";
+import { findAuthStateForUrl } from "./auth-state.js";
+import { startAuthWatch, stopAuthWatch } from "./auth-auto-save.js";
 import { v4 as uuid } from "uuid";
 // 内存存储
 const sessions = new Map();
@@ -240,10 +242,16 @@ export async function visitPage(url, headless, _apiBase) {
     const parsedUrl = new URL(url); // 已通过 isPrivateTarget 校验
     const sessionId = uuid();
     const browser = await getBrowser(headless);
-    const context = await browser.newContext({ ignoreHTTPSErrors: true });
+    // 自动注入该站点已保存的登录态（若存在），保持登录态免重复登录
+    const authState = findAuthStateForUrl(url);
+    const context = await browser.newContext({
+        ignoreHTTPSErrors: true,
+        ...(authState ? { storageState: authState } : {}),
+    });
     const page = await context.newPage();
-    // 监听页面关闭
+    // 监听页面关闭（用户手动关浏览器窗口时也要停掉登录态监听）
     page.on("close", () => {
+        void stopAuthWatch(sessionId);
         pageRefs.delete(sessionId);
         sessions.delete(sessionId);
         lastActive.delete(sessionId);
@@ -299,8 +307,20 @@ export async function visitPage(url, headless, _apiBase) {
     };
     sessions.set(sessionId, session);
     touchSession(sessionId);
-    return { sessionId, warning };
+    // 启动登录态自动保存：登录态变化即落盘，无需手动点保存
+    startAuthWatch(sessionId, context, () => refPageUrl(page), (info) => {
+        console.log(`[AuthAutoSave] 自动保存登录态: ${info.host} (${info.cookies} cookies, ${info.origins} origins)`);
+        const s = sessions.get(sessionId);
+        if (s) s.authAutoSaved = info;
+    });
+    return { sessionId, warning, authRestored: !!authState };
 }
+
+/** 安全读取页面当前 URL（页面可能已关闭） */
+function refPageUrl(page) {
+    try { return page.isClosed() ? "" : page.url(); } catch { return ""; }
+}
+
 // ---- 阶段 2: 开始录制 ----
 export async function startCapture(sessionId, _apiBase) {
     const session = sessions.get(sessionId);
@@ -369,7 +389,11 @@ export function receiveRecordingEvents(sessionId, events) {
     touchSession(sessionId); // 收到页面事件视为活跃
     console.log(`[Recorder] 收到上报: ${events.length} 个事件, session=${sessionId.slice(0, 8)}...`);
     for (const evt of events) {
-        console.log(`  -> ${evt.action} sel="${evt.selector}" target="${evt.target}" val="${evt.value || ''}"`);
+        // 浏览/登录阶段输入的密码或 token 不应明文落到控制台
+        const loggedValue = evt.action === "fill" || /pass|pwd|secret|token|auth/i.test(String(evt.selector || ""))
+            ? "[REDACTED]"
+            : (evt.value || "");
+        console.log(`  -> ${evt.action} sel="${evt.selector}" target="${evt.target}" val="${loggedValue}"`);
         if (evt.action === "scroll")
             continue;
         if (evt.action === "fill" || evt.action === "select") {
@@ -414,6 +438,7 @@ export async function getRecordingSnapshot(sessionId) {
         height: viewport.height,
         url: ref.page.url(),
         title: await ref.page.title().catch(() => ""),
+        authAutoSaved: session.authAutoSaved,
     };
 }
 export async function inspectRecordingPoint(sessionId, x, y) {
@@ -504,21 +529,17 @@ export async function inspectRecordingPoint(sessionId, x, y) {
         };
     }, point);
 }
-export async function performRecordingAction(sessionId, action, selector, value = "", target = "", tagName = "", x, y) {
-    const session = sessions.get(sessionId);
-    const ref = pageRefs.get(sessionId);
-    if (!session || !ref || ref.page.isClosed())
-        throw new Error("Session not found");
-    if (session.status !== "recording")
-        throw new Error("请先开始录制，再添加页面操作");
-    if (!selector.trim())
-        throw new Error("元素选择器不能为空");
-    touchSession(sessionId); // 手动页面操作视为活跃
-    await ref.page.evaluate(() => { window.__recorderManualAction = true; });
+/** 执行页面操作的公共逻辑：__recorderManualAction 标记避免被 captureScript 重复记录 */
+async function runPageAction(ref, action, selector, value, x, y) {
+    const page = ref.page;
+    // 用计数而非布尔标记：并发操作时先结束的请求不应清掉仍在执行的请求的标记
+    await page.evaluate(() => {
+        window.__recorderManualAction = (window.__recorderManualAction || 0) + 1;
+    });
     try {
-        const locator = ref.page.locator(selector).first();
+        const locator = page.locator(selector).first();
         if (action === "click" && Number.isFinite(x) && Number.isFinite(y))
-            await ref.page.mouse.click(Number(x), Number(y));
+            await page.mouse.click(Number(x), Number(y));
         else if (action === "click")
             await locator.click({ noWaitAfter: true, timeout: 10000 });
         else if (action === "fill")
@@ -536,10 +557,45 @@ export async function performRecordingAction(sessionId, action, selector, value 
     }
     finally {
         try {
-            await ref.page.evaluate(() => { delete window.__recorderManualAction; });
+            await page.evaluate(() => {
+                const next = (window.__recorderManualAction || 1) - 1;
+                if (next <= 0) delete window.__recorderManualAction;
+                else window.__recorderManualAction = next;
+            });
         }
         catch { }
     }
+}
+/** 浏览阶段（未开始录制）执行页面操作，但不写入录制事件。用于先登录、导航后再开始录制。 */
+export async function performBrowsingAction(sessionId, action, selector, value = "", x, y) {
+    const session = sessions.get(sessionId);
+    const ref = pageRefs.get(sessionId);
+    if (!session || !ref || ref.page.isClosed())
+        throw new Error("Session not found");
+    if (session.status !== "browsing")
+        throw new Error("仅在浏览阶段可执行自由操作");
+    if (!selector.trim())
+        throw new Error("元素选择器不能为空");
+    touchSession(sessionId);
+    await runPageAction(ref, action, selector, value, x, y);
+    let snapshot = null;
+    try {
+        snapshot = await getRecordingSnapshot(sessionId);
+    }
+    catch { }
+    return { snapshot };
+}
+export async function performRecordingAction(sessionId, action, selector, value = "", target = "", tagName = "", x, y) {
+    const session = sessions.get(sessionId);
+    const ref = pageRefs.get(sessionId);
+    if (!session || !ref || ref.page.isClosed())
+        throw new Error("Session not found");
+    if (session.status !== "recording")
+        throw new Error("请先开始录制，再添加页面操作");
+    if (!selector.trim())
+        throw new Error("元素选择器不能为空");
+    touchSession(sessionId); // 手动页面操作视为活跃
+    await runPageAction(ref, action, selector, value, x, y);
     const event = {
         id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: new Date().toISOString(),
@@ -606,6 +662,11 @@ export function getRecordingSession(sessionId) {
 export async function closeRecording(sessionId) {
     const ref = pageRefs.get(sessionId);
     if (ref) {
+        // 关闭前停止监听并 flush 最后一次登录态变化（带 2s 超时）
+        await Promise.race([
+            stopAuthWatch(sessionId),
+            new Promise((resolve) => setTimeout(resolve, 2500)),
+        ]);
         try {
             await ref.page.close();
         }
@@ -615,6 +676,12 @@ export async function closeRecording(sessionId) {
         }
         catch { }
         pageRefs.delete(sessionId);
+    }
+    else {
+        await Promise.race([
+            stopAuthWatch(sessionId),
+            new Promise((resolve) => setTimeout(resolve, 2500)),
+        ]);
     }
     sessions.delete(sessionId);
     lastActive.delete(sessionId);

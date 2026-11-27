@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { visitPage, startCapture, receiveRecordingEvents, getRecordingEvents, stopRecording, pauseRecording, resumeRecording, getRecordingSession, getRecordingSnapshot, inspectRecordingPoint, performRecordingAction, closeRecording, } from "../recorder.js";
+import { visitPage, startCapture, receiveRecordingEvents, getRecordingEvents, stopRecording, pauseRecording, resumeRecording, getRecordingSession, getRecordingSnapshot, inspectRecordingPoint, performRecordingAction, performBrowsingAction, closeRecording, } from "../recorder.js";
 const router = Router();
 function recorderError(error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -32,8 +32,8 @@ router.post("/visit", async (req, res) => {
             res.status(400).json({ error: "url is required" });
             return;
         }
-        const { sessionId, warning } = await visitPage(url, headless, getApiBase(req));
-        res.json({ sessionId, status: "browsing", warning });
+        const { sessionId, warning, authRestored } = await visitPage(url, headless, getApiBase(req));
+        res.json({ sessionId, status: "browsing", warning, authRestored });
     }
     catch (err) {
         console.error("recorder visit error:", err.message);
@@ -124,6 +124,22 @@ router.post("/action/:sessionId", async (req, res) => {
             return;
         }
         const result = await performRecordingAction(req.params.sessionId, action, String(req.body?.selector || ""), String(req.body?.value || ""), String(req.body?.target || ""), String(req.body?.tagName || ""), Number(req.body?.x), Number(req.body?.y));
+        res.json(result);
+    }
+    catch (err) {
+        res.status(400).json({ error: err instanceof Error ? err.message : "页面操作失败" });
+    }
+});
+/** POST /api/recorder/browse-action/:sessionId — 浏览阶段自由操作页面（不记录步骤） */
+router.post("/browse-action/:sessionId", async (req, res) => {
+    try {
+        const allowed = new Set(["click", "fill", "select", "hover", "check", "uncheck", "assert"]);
+        const action = String(req.body?.action || "");
+        if (!allowed.has(action)) {
+            res.status(400).json({ error: "不支持的页面操作" });
+            return;
+        }
+        const result = await performBrowsingAction(req.params.sessionId, action, String(req.body?.selector || ""), String(req.body?.value || ""), Number(req.body?.x), Number(req.body?.y));
         res.json(result);
     }
     catch (err) {

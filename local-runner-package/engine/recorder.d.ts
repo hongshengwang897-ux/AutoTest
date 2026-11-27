@@ -38,6 +38,9 @@ export declare function getRecordingSnapshot(sessionId: string): Promise<{
     title: string;
 }>;
 export declare function inspectRecordingPoint(sessionId: string, x: number, y: number): Promise<EmbeddedElement | null>;
+export declare function performBrowsingAction(sessionId: string, action: "click" | "fill" | "select" | "hover" | "check" | "uncheck" | "assert", selector: string, value?: string, x?: number, y?: number): Promise<{
+    snapshot: Awaited<ReturnType<typeof getRecordingSnapshot>> | null;
+}>;
 export declare function performRecordingAction(sessionId: string, action: "click" | "fill" | "select" | "hover" | "check" | "uncheck" | "assert", selector: string, value?: string, target?: string, tagName?: string, x?: number, y?: number): Promise<{
     event: RecordedEvent;
     snapshot: Awaited<ReturnType<typeof getRecordingSnapshot>> | null;

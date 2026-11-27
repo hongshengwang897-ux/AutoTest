@@ -181,6 +181,53 @@ describe("generateScriptFromSteps 空步骤边界", () => {
   });
 });
 
+describe("generateScriptFromSteps 内联登录态", () => {
+  const auth = {
+    cookies: [{ name: "session", value: "abc", domain: "example.com", path: "/" }],
+    origins: [{ origin: "https://example.com", localStorage: [{ name: "token", value: "xyz" }] }],
+  };
+
+  it("TypeScript 脚本应内联 storageState 并用 browser 创建 context", () => {
+    const script = generateScriptFromSteps([], "免登录用例", "typescript", auth);
+    expect(script).toContain("const authState =");
+    expect(script).toContain('"session"');
+    expect(script).toContain("async ({ browser }) =>");
+    expect(script).toContain("browser.newContext({ storageState: authState as any })");
+  });
+
+  it("Python 脚本应内联 storage_state 参数", () => {
+    const script = generateScriptFromSteps([], "免登录用例", "python", auth);
+    expect(script).toContain("auth_state =");
+    expect(script).toContain("browser.new_context(storage_state=auth_state)");
+  });
+
+  it("Python 脚本把 JSON 布尔/null 转为合法 Python 字面量", () => {
+    const realWorldAuth = {
+      cookies: [{
+        name: "session", value: "abc", domain: "example.com", path: "/",
+        expires: -1, httpOnly: true, secure: false, sameSite: "Lax",
+      }],
+      origins: [{ origin: "https://example.com", localStorage: [{ name: "token", value: "xyz" }] }],
+    };
+    const script = generateScriptFromSteps([], "免登录用例", "python", realWorldAuth as any);
+    expect(script).toContain('"httpOnly": True');
+    expect(script).toContain('"secure": False');
+    // 整段代码应能被 Python 编译通过（true/false/null 在 Python 中未定义，但语法可过，需运行时校验）
+    const literal = script.split("auth_state = ")[1].split("\n        context =")[0];
+    expect(literal).not.toMatch(/\b(true|false|null)\b/);
+  });
+
+  it("用例名含单引号时生成的 TypeScript 脚本仍然有效", () => {
+    const script = generateScriptFromSteps([], "it's a test", "typescript");
+    expect(script).toContain("test('it\\'s a test'");
+  });
+
+  it("未提供登录态时保持原有脚本骨架", () => {
+    expect(generateScriptFromSteps([], "普通用例", "typescript")).toContain("async ({ page }) =>");
+    expect(generateScriptFromSteps([], "普通用例", "python")).toContain("browser.new_page()");
+  });
+});
+
 describe("preserveStepImages", () => {
   it("重新解析时保留旧步骤的基准截图与相似度阈值", () => {
     const existing: StepItem = {

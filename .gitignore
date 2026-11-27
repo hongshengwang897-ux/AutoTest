@@ -24,6 +24,15 @@ api/*.png
 *.js.map
 public/downloads/
 
+# Local AI tool configs (never commit)
+.agents/
+.claude/
+.zcode/
+skills-lock.json
+
+# Local dev switch: allows access to private/internal addresses (weakens SSRF guard)
+allow-private-targets
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
