@@ -27,7 +27,8 @@ import {
 import { useNavigate } from "react-router-dom";
 import type { RecordedStep } from "@/types";
 import { useElementStore } from "@/store/elementStore";
-import { casesService } from "@/api/services/cases";
+import { wharttestService } from "@/api/services";
+import { useProjectStore } from "@/store/projectStore";
 import { environmentsService } from "@/api/services/environments";
 import { post, get } from "@/api/client";
 import { API } from "@/api/endpoints";
@@ -213,6 +214,7 @@ const actionLabels: Record<string, string> = {
 
 export default function Recorder() {
   const navigate = useNavigate();
+  const currentProjectId = useProjectStore((s) => s.currentProjectId);
   const addElements = useElementStore((s) => s.addElements);
 
   const [url, setUrl] = useState("https://example.com");
@@ -579,49 +581,79 @@ export default function Recorder() {
     if (!caseName.trim()) return;
     setSaving(true);
 
-    // 自动匹配/创建环境
-    let envId = "";
     try {
-      const envsRes = await environmentsService.list({ scope: "platform" });
-      if (envsRes.ok) {
-        // 尝试从URL提取origin作为匹配key
-        let origin = "";
-        try { origin = new URL(url).origin; } catch {}
-        const match = origin
-          ? envsRes.data.items.find((e: any) => e.url && e.url.startsWith(origin))
-          : null;
-        if (match) {
-          envId = match.id;
-        } else if (origin) {
-          // 自动创建环境
-          const host = new URL(url).hostname;
-          const created = await environmentsService.create({
-            name: `录制环境 - ${host}`,
-            url: origin,
-            type: "dev",
-            status: "online",
-          } as any);
-          if (created.ok) envId = created.data.id;
-        }
-      }
-    } catch {}
+      // 保存到 WHartTest 风格 UI 自动化模型：页面 → 元素 → 页面步骤 → 步骤明细 → 用例
+      const projectId = currentProjectId;
+      const host = (() => { try { return new URL(url).hostname; } catch { return ""; } })();
 
-    const res = await casesService.create({
-      name: caseName.trim(),
-      description: caseDescription.trim() || `${steps.length} 个录制步骤`,
-      script: generatedScript,
-      language: "playwright",
-      tags: ["录制", url],
-      group: "录制用例",
-      status: "draft",
-      environmentId: envId || undefined,
-    });
-    setSaving(false);
-    if (res.ok) {
-      setSavedCaseId(res.data.id);
+      // 1. 页面
+      const pageRes = await wharttestService.uiPages.create({
+        projectId, name: host ? `${host} 录制页面` : "录制页面", url,
+        description: `由录制器于 ${new Date().toLocaleString("zh-CN")} 生成`,
+      });
+      if (!pageRes.ok) { setError(pageRes.error || "保存页面失败"); return; }
+      const pageId = pageRes.data.id;
+
+      // 2. 页面步骤（可复用的操作集合）
+      const stepRes = await wharttestService.uiPageSteps.create({
+        projectId, pageId, name: caseName.trim(),
+        description: caseDescription.trim() || `${steps.length} 个录制步骤`,
+      });
+      if (!stepRes.ok) { setError(stepRes.error || "保存页面步骤失败"); return; }
+      const pageStepId = stepRes.data.id;
+
+      // 3. 步骤明细（元素操作 / 断言）
+      const recorded = steps.filter((s) => s.selector || s.assertion);
+      const existingElements = await wharttestService.uiElements.list({ projectId, pageId });
+      const elementCache = new Map<string, string>();
+      for (const el of existingElements.data?.items || []) {
+        if (!elementCache.has(el.locatorValue)) elementCache.set(el.locatorValue, el.id);
+      }
+      for (let i = 0; i < recorded.length; i += 1) {
+        const step = recorded[i];
+        const isAssert = step.action === "assert";
+        let elementId = "";
+        if (!isAssert && step.selector) {
+          // 4. 元素（同一选择器复用）
+          const cached = elementCache.get(step.selector);
+          if (cached) {
+            elementId = cached;
+          } else {
+            const elRes = await wharttestService.uiElements.create({
+              projectId, pageId, name: step.target || step.selector.slice(0, 30),
+              locatorType: "css", locatorValue: step.selector,
+            });
+            if (elRes.ok) {
+              elementId = elRes.data.id;
+              elementCache.set(step.selector, elementId);
+            }
+          }
+        }
+        await wharttestService.uiPageStepDetails.create({
+          projectId, pageStepId, stepType: isAssert ? 1 : 0, elementId, stepSort: i,
+          opeKey: step.action, opeValue: JSON.stringify({ value: step.value ?? "", assertion: step.assertion ?? "" }),
+          description: step.description || "",
+        });
+      }
+
+      // 5. 用例（引用页面步骤）
+      const caseRes = await wharttestService.uiTestcases.create({
+        projectId, name: caseName.trim(),
+        description: caseDescription.trim() || `${steps.length} 个录制步骤`,
+        level: "P2", status: "draft",
+      });
+      if (!caseRes.ok) { setError(caseRes.error || "保存用例失败"); return; }
+
+      await wharttestService.uiCaseStepDetails.create({
+        projectId, testCaseId: caseRes.data.id, pageStepId, caseSort: 0, caseData: "{}", errorRetry: 0,
+      });
+
+      setSavedCaseId(caseRes.data.id);
       setTimeout(() => setShowSaveDialog(false), 1200);
-    } else {
-      setError(res.error || "保存失败");
+    } catch (err: any) {
+      setError(err?.message || "保存失败");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -964,8 +996,8 @@ export default function Recorder() {
                 <CheckCircle className="w-12 h-12 text-success mx-auto mb-3" />
                 <p className="text-sm text-text-secondary mb-4">用例已保存，可在 UI自动化测试 中查看和编辑</p>
                 <div className="flex gap-2 justify-center">
-                  <button onClick={() => { setShowSaveDialog(false); navigate("/cases"); }} className="btn-primary text-sm">
-                    前往 UI自动化测试
+                  <button onClick={() => { setShowSaveDialog(false); navigate("/ui-automation"); }} className="btn-primary text-sm">
+                    前往 UI自动化
                   </button>
                   <button onClick={() => setShowSaveDialog(false)} className="btn-secondary text-sm">
                     继续录制

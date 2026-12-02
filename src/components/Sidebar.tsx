@@ -41,7 +41,6 @@ const navGroups: NavGroup[] = [
   {
     label: "测试资源",
     items: [
-      { path: "/cases", icon: FileCode, label: "旧版用例" },
       { path: "/elements", icon: Library, label: "元素库" },
       { path: "/recorder", icon: Circle, label: "录制功能" },
       { path: "/environments", icon: Server, label: "环境管理" },

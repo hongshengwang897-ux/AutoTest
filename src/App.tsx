@@ -24,8 +24,6 @@ function ProjectAware({ children }: { children: (projectId: string) => ReactNode
 
 // 页面组件全部懒加载，配合 vite manualChunks 做代码分割，避免单 bundle 过大
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
-const Cases = lazy(() => import("@/pages/Cases"));
-const CaseEditor = lazy(() => import("@/pages/CaseEditor"));
 const Recorder = lazy(() => import("@/pages/Recorder"));
 const ElementLibrary = lazy(() => import("@/pages/ElementLibrary"));
 const Execution = lazy(() => import("@/pages/Execution"));
@@ -49,7 +47,6 @@ function PageFallback() {
 
 const pageTitles: Record<string, string[]> = {
   "/": ["首页", "Dashboard"],
-  "/cases": ["首页", "UI自动化测试"],
   "/recorder": ["首页", "录制功能"],
   "/elements": ["首页", "元素库"],
   "/interface-testing": ["首页", "接口测试"],
@@ -97,9 +94,7 @@ function Layout() {
   const breadcrumbs =
     newRouteBreadcrumbs(location.pathname) ||
     pageTitles[location.pathname] ||
-    (location.pathname.startsWith("/cases/")
-      ? ["首页", "UI自动化测试", "编辑用例"]
-      : location.pathname.startsWith("/reports/")
+    (location.pathname.startsWith("/reports/")
       ? ["首页", "报告中心", "报告详情"]
       : location.pathname.startsWith("/recorder")
       ? ["首页", "录制功能"]
@@ -108,7 +103,6 @@ function Layout() {
       : ["首页"]);
 
   const isFullscreen =
-    location.pathname.startsWith("/cases") ||
     location.pathname.startsWith("/recorder") ||
     location.pathname.startsWith("/elements") ||
     location.pathname.startsWith("/interface-testing") ||
@@ -128,9 +122,6 @@ function Layout() {
           <Suspense fallback={<PageFallback />}>
             <Routes>
               <Route path="/" element={<Dashboard />} />
-              <Route path="/cases" element={<Cases />} />
-              <Route path="/cases/new" element={<CaseEditor />} />
-              <Route path="/cases/:id" element={<CaseEditor />} />
               <Route path="/recorder" element={<Recorder />} />
               <Route path="/elements" element={<ElementLibrary />} />
               <Route path="/interface-testing" element={<ApiTesting />} />

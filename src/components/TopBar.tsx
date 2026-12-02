@@ -28,7 +28,7 @@ export default function TopBar({ breadcrumbs }: TopBarProps) {
   const submitSearch = (event: React.FormEvent) => {
     event.preventDefault();
     const query = search.trim();
-    navigate(query ? `/cases?search=${encodeURIComponent(query)}` : "/cases");
+    navigate(query ? `/ui-automation?search=${encodeURIComponent(query)}` : "/ui-automation");
   };
 
   return (

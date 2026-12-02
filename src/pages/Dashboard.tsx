@@ -399,7 +399,7 @@ function UiDashboard({ stats, caseGroups, environments }: UiDashboardProps) {
 
       <div className="grid gap-4 xl:grid-cols-2">
         <div className="card p-5">
-          <div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><FileCode className="h-4 w-4 text-blue-500" /><h3 className="text-sm font-semibold">用例分组</h3></div><Link to="/cases" className="text-xs text-blue-500 hover:opacity-70">管理 →</Link></div>
+          <div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><FileCode className="h-4 w-4 text-blue-500" /><h3 className="text-sm font-semibold">用例分组</h3></div><Link to="/ui-automation" className="text-xs text-blue-500 hover:opacity-70">管理 →</Link></div>
           <div className="grid gap-3 md:grid-cols-2">
             {Object.keys(caseGroups).length === 0 && <p className="py-4 text-center text-xs text-text-tertiary">暂无用例</p>}
             {Object.entries(caseGroups).slice(0, 8).map(([group, count]) => <div key={group} className="flex items-center justify-between rounded-lg bg-bg-elevated/50 px-3 py-2.5"><span className="min-w-0 truncate text-sm text-text-secondary">{group}</span><span className="ml-3 rounded bg-blue-500/10 px-2 py-0.5 text-xs font-medium text-blue-500">{count}</span></div>)}
