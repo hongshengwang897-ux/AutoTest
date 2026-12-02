@@ -3,6 +3,8 @@ import { wharttestService } from "@/api/services";
 import ModuleTree from "@/components/ModuleTree";
 import type { UiModule } from "@/types/wharttest";
 import { confirmAction } from "@/components/ConfirmDialog";
+import { promptAction } from "@/components/PromptDialog";
+import { toast } from "@/components/ui/Toast";
 import PagesManage from "./PagesManage";
 import PageStepsManage from "./PageStepsManage";
 import TestCasesManage from "./TestCasesManage";
@@ -29,23 +31,20 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
   const [modules, setModules] = useState<UiModule[]>([]);
   const [selectedModuleId, setSelectedModuleId] = useState("");
   const [activeTab, setActiveTab] = useState<TabKey>("pages");
-  const [message, setMessage] = useState("");
-
-  const flash = (t: string) => { setMessage(t); setTimeout(() => setMessage(""), 2500); };
 
   const loadModules = async () => {
     const res = await wharttestService.uiModules.list({ projectId });
     if (res.ok) setModules(res.data?.items || []);
-    else flash(res.error || "加载模块失败");
+    else toast.error(res.error || "加载模块失败");
   };
 
   useEffect(() => { void loadModules(); }, [projectId]);
 
   const createModule = async (parentId: string, level: number) => {
-    const name = window.prompt("新模块名称");
+    const name = await promptAction({ title: "新建模块", label: "模块名称", placeholder: "输入模块名称" });
     if (!name?.trim()) return;
     const res = await wharttestService.uiModules.create({ projectId, name: name.trim(), parentId, level, sortOrder: modules.length + 1 });
-    if (!res.ok) { flash(res.error || "创建模块失败"); return; }
+    if (!res.ok) { toast.error(res.error || "创建模块失败"); return; }
     void loadModules();
   };
   const deleteModule = async (id: string) => {
@@ -71,7 +70,6 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
 
   return (
     <div className="h-full flex gap-3">
-      {message && <div className="fixed bottom-4 right-4 z-50 px-4 py-2 rounded border border-accent/40 bg-bg-card text-sm shadow-xl">{message}</div>}
       <aside className="w-56 shrink-0 rounded-lg border border-border/60 bg-bg-card p-2 flex flex-col">
         <ModuleTree
           nodes={modules}
@@ -83,12 +81,12 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
         />
       </aside>
       <section className="flex-1 min-w-0 flex flex-col">
-        <div className="flex gap-1 mb-3 shrink-0 border-b border-border/60">
+        <div className="flex flex-wrap gap-1 mb-3 shrink-0">
           {TABS.map((t) => (
             <button
               key={t.key}
               onClick={() => setActiveTab(t.key)}
-              className={`px-3 py-1.5 text-xs rounded-t -mb-px border border-b-0 ${activeTab === t.key ? "bg-bg-card border-border/60 text-accent font-medium" : "border-transparent text-text-secondary hover:text-accent"}`}
+              className={`rounded-lg px-3 py-1.5 text-xs border-b-2 transition-colors ${activeTab === t.key ? "bg-accent/10 text-accent border-accent font-medium" : "border-transparent text-text-secondary hover:text-accent"}`}
             >
               {t.label}
             </button>

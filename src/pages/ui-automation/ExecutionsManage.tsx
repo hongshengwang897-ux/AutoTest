@@ -3,6 +3,8 @@ import { RefreshCw, ChevronDown, ChevronRight, Play, Activity } from "lucide-rea
 import { useNavigate } from "react-router-dom";
 import { wharttestService } from "@/api/services";
 import type { UiExecution, UiTestcase } from "@/types/wharttest";
+import { toast } from "@/components/ui/Toast";
+import { TextInput, Button } from "@/components/ui/Form";
 
 const STATUS_TEXT: Record<number, { label: string; cls: string }> = {
   0: { label: "待执行", cls: "text-text-tertiary" },
@@ -24,9 +26,6 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
   const [selectedCaseIds, setSelectedCaseIds] = useState<Set<string>>(new Set());
   const [batchName, setBatchName] = useState("");
   const [running, setRunning] = useState(false);
-  const [message, setMessage] = useState("");
-
-  const flash = (t: string) => { setMessage(t); setTimeout(() => setMessage(""), 3000); };
 
   const load = useCallback(async () => {
     const [e, c, b] = await Promise.all([
@@ -49,12 +48,16 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
   };
 
   const runBatch = async () => {
-    if (selectedCaseIds.size === 0) { flash("请选择至少一个用例"); return; }
+    if (selectedCaseIds.size === 0) { toast.warning("请选择至少一个用例"); return; }
     setRunning(true);
-    const res = await wharttestService.runUiBatch({ projectId, name: batchName || "批量执行", caseIds: [...selectedCaseIds] });
-    setRunning(false);
-    flash(res.ok ? `批量完成：通过 ${res.data?.passed}/${res.data?.total}` : res.error || "批量执行失败");
-    void load();
+    try {
+      const res = await wharttestService.runUiBatch({ projectId, name: batchName || "批量执行", caseIds: [...selectedCaseIds] });
+      if (res.ok) toast.success(`批量完成：通过 ${res.data?.passed}/${res.data?.total}`);
+      else toast.error(res.error || "批量执行失败");
+      void load();
+    } finally {
+      setRunning(false);
+    }
   };
 
   const parseResults = (raw: unknown): StepResult[] => {
@@ -65,21 +68,19 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
 
   return (
     <div className="h-full flex flex-col gap-3">
-      {message && <div className="fixed bottom-4 right-4 z-50 px-4 py-2 rounded border border-accent/40 bg-bg-card text-sm shadow-xl">{message}</div>}
-
       {/* 批量执行 */}
       <section className="shrink-0 rounded-lg border border-border/60 bg-bg-card p-3">
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-xs font-semibold text-text-secondary">批量执行</h3>
-          <button onClick={() => void load()} className="btn-secondary !py-1 !px-2" title="刷新"><RefreshCw className="w-3.5 h-3.5" /></button>
+          <Button variant="secondary" onClick={() => void load()} className="!py-1 !px-2" title="刷新"><RefreshCw className="w-3.5 h-3.5" /></Button>
         </div>
         <div className="flex items-center gap-2 mb-2">
-          <input value={batchName} onChange={(e) => setBatchName(e.target.value)} placeholder="批次名称（可选）" className="bg-bg-elevated border border-border/60 rounded px-2 py-1.5 text-xs outline-none focus:border-accent w-48" />
-          <button onClick={() => void runBatch()} disabled={running} className="btn-primary !py-1.5 !px-2.5 disabled:opacity-40"><Play className="w-3.5 h-3.5" /> {running ? "执行中…" : `运行所选 (${selectedCaseIds.size})`}</button>
+          <TextInput value={batchName} onChange={(e) => setBatchName(e.target.value)} placeholder="批次名称（可选）" className="w-48" />
+          <Button onClick={() => void runBatch()} disabled={running} loading={running} className="!py-1.5 !px-2.5"><Play className="w-3.5 h-3.5" /> {running ? "执行中…" : `运行所选 (${selectedCaseIds.size})`}</Button>
         </div>
         <div className="flex flex-wrap gap-1.5 max-h-24 overflow-auto">
           {cases.map((c) => (
-            <label key={c.id} className={`flex items-center gap-1 px-2 py-1 rounded border text-xs cursor-pointer ${selectedCaseIds.has(c.id) ? "border-accent text-accent bg-accent/10" : "border-border/60 text-text-secondary"}`}>
+            <label key={c.id} className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-xs cursor-pointer ${selectedCaseIds.has(c.id) ? "border-accent text-accent bg-accent/10" : "border-border/60 text-text-secondary"}`}>
               <input type="checkbox" checked={selectedCaseIds.has(c.id)} onChange={() => toggleCase(c.id)} className="accent-accent" />
               {c.name}
             </label>
@@ -157,19 +158,21 @@ function ExecutionRow({ row, statusText, open, onToggle, onTrace, parseResults }
       </tr>
       {open && (
         <tr>
-          <td colSpan={7} className="px-6 py-3 bg-bg-elevated/30 border-b border-border/30">
-            <div className="text-[10px] text-text-tertiary mb-1">步骤结果</div>
-            <table className="w-full text-[11px] mb-2">
-              <thead><tr className="text-text-tertiary"><th className="text-left py-1">步骤</th><th className="text-left py-1">类型</th><th className="text-left py-1">状态</th><th className="text-left py-1">消息</th></tr></thead>
-              <tbody>
-                {results.map((s, i) => (
-                  <tr key={s.stepId || i}><td className="py-0.5 pr-2">{s.name}</td><td className="py-0.5 pr-2">{s.stepType}</td><td className="py-0.5 pr-2">{s.status}</td><td className="py-0.5 text-text-secondary">{s.message}</td></tr>
-                ))}
-                {results.length === 0 && <tr><td colSpan={4} className="py-1 text-text-tertiary">无步骤数据</td></tr>}
-              </tbody>
-            </table>
-            <div className="text-[10px] text-text-tertiary mb-1">日志</div>
-            <pre className="bg-bg-card border border-border/50 rounded p-2 text-[11px] font-mono whitespace-pre-wrap max-h-40 overflow-auto">{row.log || "（无日志）"}</pre>
+          <td colSpan={7} className="px-6 py-3 border-b border-border/30">
+            <div className="rounded-lg border bg-bg-elevated/30 p-3">
+              <div className="text-[10px] text-text-tertiary mb-1">步骤结果</div>
+              <table className="w-full text-[11px] mb-2">
+                <thead><tr className="text-text-tertiary"><th className="text-left py-1">步骤</th><th className="text-left py-1">类型</th><th className="text-left py-1">状态</th><th className="text-left py-1">消息</th></tr></thead>
+                <tbody>
+                  {results.map((s, i) => (
+                    <tr key={s.stepId || i}><td className="py-0.5 pr-2">{s.name}</td><td className="py-0.5 pr-2">{s.stepType}</td><td className="py-0.5 pr-2">{s.status}</td><td className="py-0.5 text-text-secondary">{s.message}</td></tr>
+                  ))}
+                  {results.length === 0 && <tr><td colSpan={4} className="py-1 text-text-tertiary">无步骤数据</td></tr>}
+                </tbody>
+              </table>
+              <div className="text-[10px] text-text-tertiary mb-1">日志</div>
+              <pre className="text-[11px] font-mono whitespace-pre-wrap max-h-56 overflow-auto rounded bg-bg p-3">{row.log || "（无日志）"}</pre>
+            </div>
           </td>
         </tr>
       )}

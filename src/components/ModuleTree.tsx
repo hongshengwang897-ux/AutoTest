@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronRight, Folder, FolderOpen, Plus, Pencil, Trash2, GripVertical } from "lucide-react";
 import type { ModuleNode } from "@/types/wharttest";
+import { promptAction } from "@/components/PromptDialog";
 
 export interface ModuleNodeInput {
   id: string;
@@ -122,7 +123,7 @@ export default function ModuleTree({
             <button type="button" onClick={() => onCreate(node.id, node.level + 1)} title="新建子模块" className="hidden group-hover:flex p-1 text-text-tertiary hover:text-accent"><Plus className="h-3.5 w-3.5" /></button>
           )}
           {onRename && (
-            <button type="button" onClick={() => { const name = window.prompt("重命名模块", node.name); if (name?.trim()) onRename(node.id, name.trim()); }} title="重命名" className="hidden group-hover:flex p-1 text-text-tertiary hover:text-accent"><Pencil className="h-3.5 w-3.5" /></button>
+            <button type="button" onClick={async () => { const name = await promptAction({ title: "重命名模块", label: "模块名称", initialValue: node.name }); if (name?.trim()) onRename(node.id, name.trim()); }} title="重命名" className="hidden group-hover:flex p-1 text-text-tertiary hover:text-accent"><Pencil className="h-3.5 w-3.5" /></button>
           )}
           {onDelete && (
             <button type="button" onClick={() => onDelete(node.id)} title="删除" className="hidden group-hover:flex p-1 text-text-tertiary hover:text-danger"><Trash2 className="h-3.5 w-3.5" /></button>
