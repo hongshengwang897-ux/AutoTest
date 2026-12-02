@@ -169,7 +169,7 @@ function collectInterfaces(projectId: string) {
 
 // ── 导入：文件上传 ──
 
-router.post("/interfaces/import", async (req, res) => {
+router.post("/import", async (req, res) => {
   const projectId = pid(req);
   if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
 
@@ -217,7 +217,7 @@ router.post("/interfaces/import", async (req, res) => {
 
 // ── 导出 ──
 
-router.get("/interfaces/export", (req, res) => {
+router.get("/export", (req, res) => {
   const projectId = pid(req);
   if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
   const format = String(req.query.export_format || "json") as ExportFormat;
