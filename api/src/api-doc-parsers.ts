@@ -153,6 +153,15 @@ export function parseSwaggerDocument(doc: any): ImportedInterface[] {
   const paths = doc.paths;
   if (!paths || typeof paths !== "object") return [];
 
+  // 服务基址：OpenAPI3 用 servers[0].url；Swagger2 用 host + basePath
+  const server0 = Array.isArray(doc.servers) ? doc.servers[0] : null;
+  let baseUrl = String(server0?.url || "");
+  if (!baseUrl && (doc.host || doc.basePath)) {
+    const scheme = Array.isArray(doc.schemes) && doc.schemes.length ? doc.schemes[0] : "https";
+    baseUrl = `${scheme}://${doc.host}${doc.basePath || ""}`;
+  }
+  baseUrl = baseUrl.replace(/\/+$/, "");
+
   const result: ImportedInterface[] = [];
   const methods = ["get", "post", "put", "patch", "delete", "head", "options"];
 
@@ -172,7 +181,8 @@ export function parseSwaggerDocument(doc: any): ImportedInterface[] {
       item.moduleName = Array.isArray(op.tags) && op.tags.length ? String(op.tags[0]) : "";
 
       const { path: cleanPath, params: urlParams } = splitQuery(path);
-      item.url = cleanPath;
+      // 相对路径补全基址（保留 servers 域名，便于导出完整地址与创建环境）
+      item.url = baseUrl && cleanPath.startsWith("/") ? `${baseUrl}${cleanPath}` : cleanPath;
       item.params = urlParams;
 
       const parameters = [...sharedParams, ...(Array.isArray(op.parameters) ? op.parameters : [])];

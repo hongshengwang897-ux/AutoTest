@@ -81,6 +81,23 @@ describe("parseSwaggerDocument", () => {
     expect(kvOf(res[0].params)).toEqual([{ key: "q", value: "", enabled: true }]);
     expect(kvOf(res[0].headers)).toEqual([{ key: "X", value: "", enabled: true }]);
   });
+
+  it("prefixes relative paths with servers[0].url (OpenAPI 3)", () => {
+    const res = parseSwaggerDocument({
+      openapi: "3.0.0",
+      servers: [{ url: "https://api.env.com/v1" }],
+      paths: { "/users": { get: { summary: "U" } } },
+    });
+    expect(res[0].url).toBe("https://api.env.com/v1/users");
+  });
+
+  it("prefixes relative paths with host+basePath (Swagger 2)", () => {
+    const res = parseSwaggerDocument({
+      swagger: "2.0", host: "api.env.com", basePath: "/v2", schemes: ["https"],
+      paths: { "/users": { get: {} } },
+    });
+    expect(res[0].url).toBe("https://api.env.com/v2/users");
+  });
 });
 
 describe("parseHarDocument", () => {
