@@ -6,6 +6,7 @@ import TopBar from "@/components/TopBar";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import ConfirmDialogHost from "@/components/ConfirmDialog";
 import PromptDialogHost from "@/components/PromptDialog";
+import ComingSoon from "@/pages/ComingSoon";
 
 // 页面组件全部懒加载，配合 vite manualChunks 做代码分割，避免单 bundle 过大
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
@@ -45,11 +46,42 @@ const pageTitles: Record<string, string[]> = {
   "/schedules": ["首页", "定时调度"],
   "/alerts": ["首页", "告警通知"],
   "/settings": ["首页", "系统设置"],
+  // WHartTest 改造新增路由
+  "/api-testing": ["首页", "接口自动化"],
+  "/ui-automation": ["首页", "UI自动化"],
+  "/ui-automation/trace": ["首页", "UI自动化", "Trace 详情"],
+  "/task-center": ["首页", "任务中心"],
+  "/ai/chat": ["首页", "AI对话"],
+  "/ai/configs": ["首页", "系统设置", "LLM 配置"],
+  "/ai/prompts": ["首页", "系统设置", "提示词管理"],
 };
+
+/** WHartTest 新增路由：精确/前缀匹配面包屑 */
+const newRouteTitles: Record<string, string> = {
+  "/api-testing": "接口自动化",
+  "/ui-automation": "UI自动化",
+  "/task-center": "任务中心",
+  "/ai/chat": "AI对话",
+  "/ai/configs": "LLM 配置",
+  "/ai/prompts": "提示词管理",
+};
+
+function newRouteBreadcrumbs(pathname: string): string[] | null {
+  for (const [prefix, title] of Object.entries(newRouteTitles)) {
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+      if (prefix === "/ui-automation" && pathname.startsWith("/ui-automation/trace/")) {
+        return ["首页", "UI自动化", "Trace 详情"];
+      }
+      return ["首页", title];
+    }
+  }
+  return null;
+}
 
 function Layout() {
   const location = useLocation();
   const breadcrumbs =
+    newRouteBreadcrumbs(location.pathname) ||
     pageTitles[location.pathname] ||
     (location.pathname.startsWith("/cases/")
       ? ["首页", "UI自动化测试", "编辑用例"]
@@ -66,7 +98,9 @@ function Layout() {
     location.pathname.startsWith("/recorder") ||
     location.pathname.startsWith("/elements") ||
     location.pathname.startsWith("/interface-testing") ||
-    location.pathname.startsWith("/performance-testing");
+    location.pathname.startsWith("/performance-testing") ||
+    location.pathname.startsWith("/api-testing") ||
+    location.pathname.startsWith("/ui-automation");
 
   return (
     <div className="flex min-h-screen">
@@ -93,6 +127,15 @@ function Layout() {
               <Route path="/schedules" element={<Schedules />} />
               <Route path="/alerts" element={<Alerts />} />
               <Route path="/settings" element={<Settings />} />
+              {/* WHartTest 改造新路由（占位页，SP2/SP3/SP4 替换） */}
+              <Route path="/api-testing" element={<ComingSoon title="接口自动化" />} />
+              <Route path="/api-testing/*" element={<ComingSoon title="接口自动化" />} />
+              <Route path="/ui-automation" element={<ComingSoon title="UI自动化" />} />
+              <Route path="/ui-automation/*" element={<ComingSoon title="UI自动化" />} />
+              <Route path="/task-center" element={<ComingSoon title="任务中心" />} />
+              <Route path="/ai/chat" element={<ComingSoon title="AI对话" />} />
+              <Route path="/ai/configs" element={<ComingSoon title="LLM 配置" />} />
+              <Route path="/ai/prompts" element={<ComingSoon title="提示词管理" />} />
             </Routes>
           </Suspense>
         </main>

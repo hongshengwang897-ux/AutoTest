@@ -16,25 +16,57 @@ import {
   Gauge,
   Moon,
   Sun,
+  Sparkles,
+  FileText,
+  Bot,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 type Theme = "light" | "dark";
 const THEME_STORAGE_KEY = "autotest-theme";
 
-const navItems = [
-  { path: "/", icon: LayoutDashboard, label: "Dashboard" },
-  { path: "/cases", icon: FileCode, label: "UI自动化测试" },
-  { path: "/recorder", icon: Circle, label: "录制功能" },
-  { path: "/elements", icon: Library, label: "元素库" },
-  { path: "/interface-testing", icon: Braces, label: "接口测试" },
-  { path: "/performance-testing", icon: Gauge, label: "性能测试" },
-  { path: "/execution", icon: PlayCircle, label: "执行中心" },
-  { path: "/reports", icon: FileBarChart, label: "报告中心" },
-  { path: "/environments", icon: Server, label: "环境管理" },
-  { path: "/schedules", icon: Clock, label: "定时调度" },
-  { path: "/alerts", icon: Bell, label: "告警通知" },
+type NavGroup = { label: string; items: { path: string; icon: any; label: string }[] };
+
+const navGroups: NavGroup[] = [
+  { label: "概览", items: [{ path: "/", icon: LayoutDashboard, label: "首页" }] },
+  {
+    label: "自动化测试",
+    items: [
+      { path: "/api-testing", icon: Braces, label: "接口自动化" },
+      { path: "/ui-automation", icon: FileCode, label: "UI自动化" },
+      { path: "/task-center", icon: PlayCircle, label: "任务中心" },
+      { path: "/performance-testing", icon: Gauge, label: "性能测试" },
+    ],
+  },
+  {
+    label: "测试资源",
+    items: [
+      { path: "/cases", icon: FileCode, label: "旧版用例" },
+      { path: "/elements", icon: Library, label: "元素库" },
+      { path: "/recorder", icon: Circle, label: "录制功能" },
+      { path: "/environments", icon: Server, label: "环境管理" },
+    ],
+  },
+  {
+    label: "执行与报告",
+    items: [
+      { path: "/execution", icon: PlayCircle, label: "执行中心" },
+      { path: "/reports", icon: FileBarChart, label: "报告中心" },
+      { path: "/schedules", icon: Clock, label: "定时调度" },
+      { path: "/alerts", icon: Bell, label: "告警通知" },
+    ],
+  },
+  {
+    label: "AI 能力",
+    items: [
+      { path: "/ai/chat", icon: Sparkles, label: "AI对话" },
+      { path: "/ai/prompts", icon: FileText, label: "提示词管理" },
+      { path: "/ai/configs", icon: Bot, label: "LLM 配置" },
+    ],
+  },
 ];
+
+const navItems = navGroups.flatMap((g) => g.items);
 
 export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
@@ -60,35 +92,42 @@ export default function Sidebar() {
       <div className="h-16 flex items-center justify-center border-b border-border/60 px-4">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-accent to-accent-hover flex items-center justify-center text-white font-bold text-sm shrink-0">
-            AT
+            WT
           </div>
           {!collapsed && (
             <div className="animate-fade-in">
-              <div className="font-semibold text-sm">AutoTest</div>
-              <div className="text-xs text-text-tertiary">自动化管理平台</div>
+              <div className="font-semibold text-sm">WHartTest</div>
+              <div className="text-xs text-text-tertiary">智能自动化测试平台</div>
             </div>
           )}
         </div>
       </div>
 
-      <nav className="flex-1 py-4 px-2 space-y-1 overflow-y-auto">
-        {navItems.map((item) => (
-          <NavLink
-            key={item.path}
-            to={item.path}
-            end={item.path === "/"}
-            className={({ isActive }) =>
-              `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-200 group ${
-                isActive
-                  ? "bg-accent/15 text-accent font-medium"
-                  : "text-text-secondary hover:bg-bg-elevated hover:text-text"
-              } ${collapsed ? "justify-center" : ""}`
-            }
-            title={collapsed ? item.label : undefined}
-          >
-            <item.icon className="w-5 h-5 shrink-0" strokeWidth={1.5} />
-            {!collapsed && <span className="animate-fade-in">{item.label}</span>}
-          </NavLink>
+      <nav className="flex-1 py-4 px-2 space-y-4 overflow-y-auto">
+        {navGroups.map((group) => (
+          <div key={group.label}>
+            {!collapsed && <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-text-tertiary/70">{group.label}</div>}
+            <div className="space-y-1">
+              {group.items.map((item) => (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  end={item.path === "/"}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-200 group ${
+                      isActive
+                        ? "bg-accent/15 text-accent font-medium"
+                        : "text-text-secondary hover:bg-bg-elevated hover:text-text"
+                    } ${collapsed ? "justify-center" : ""}`
+                  }
+                  title={collapsed ? item.label : undefined}
+                >
+                  <item.icon className="w-5 h-5 shrink-0" strokeWidth={1.5} />
+                  {!collapsed && <span className="animate-fade-in">{item.label}</span>}
+                </NavLink>
+              ))}
+            </div>
+          </div>
         ))}
       </nav>
 
