@@ -31,15 +31,18 @@ export const ENTITY_ENDPOINTS = {
   uiPages: API.wharttest.ui.pages,
   uiElements: API.wharttest.ui.elements,
   uiPageSteps: API.wharttest.ui.pageSteps,
+  uiPageStepDetails: API.wharttest.ui.pageStepDetails,
   uiTestcases: API.wharttest.ui.testcases,
+  uiCaseStepDetails: `${API.wharttest.ui.testcases}-case-steps`,
   uiExecutions: API.wharttest.ui.executions,
   uiActuators: API.wharttest.ui.actuators,
   uiPublicData: API.wharttest.ui.publicData,
   uiEnvConfigs: API.wharttest.ui.envConfigs,
   uiAuthStates: API.wharttest.ui.authStates,
-  llmConfigs: API.ai.configs,
-  prompts: API.ai.prompts,
-  chatSessions: API.ai.sessions,
+  uiBatchExecutions: API.wharttest.ui.batchExecutions,
+  aiConfigs: API.ai.configs,
+  aiPrompts: API.ai.prompts,
+  aiSessions: API.ai.sessions,
 } as const;
 
 /** 泛型实体服务：list/create/update/remove */
@@ -86,30 +89,53 @@ export const wharttestService = {
   uiPages: entityService<UiPage, "uiPages">("uiPages"),
   uiElements: entityService<UiElement, "uiElements">("uiElements"),
   uiPageSteps: entityService<UiPageSteps, "uiPageSteps">("uiPageSteps"),
+  uiPageStepDetails: entityService<any, "uiPageStepDetails">("uiPageStepDetails"),
   uiTestcases: entityService<UiTestcase, "uiTestcases">("uiTestcases"),
+  uiCaseStepDetails: entityService<any, "uiCaseStepDetails">("uiCaseStepDetails"),
   uiExecutions: entityService<UiExecution, "uiExecutions">("uiExecutions"),
   uiActuators: entityService<Actuator, "uiActuators">("uiActuators"),
   uiPublicData: entityService<UiPublicData, "uiPublicData">("uiPublicData"),
   uiEnvConfigs: entityService<UiEnvConfig, "uiEnvConfigs">("uiEnvConfigs"),
   uiAuthStates: entityService<UiAuthState, "uiAuthStates">("uiAuthStates"),
-  llmConfigs: entityService<LlmConfig, "llmConfigs">("llmConfigs"),
-  prompts: entityService<AiPrompt, "prompts">("prompts"),
-  chatSessions: entityService<ChatSession, "chatSessions">("chatSessions"),
+  uiBatchExecutions: entityService<any, "uiBatchExecutions">("uiBatchExecutions"),
+  aiConfigs: entityService<LlmConfig, "aiConfigs">("aiConfigs"),
+  aiPrompts: entityService<AiPrompt, "aiPrompts">("aiPrompts"),
+  aiSessions: entityService<ChatSession, "aiSessions">("aiSessions"),
 
-  /** 执行机心跳注册（SP3 使用） */
+  /** AI 对话（非流式，SP4） */
+  aiChat(sessionId: string, content: string) {
+    return post<{ content: string; tokensUsed: number }>(API.ai.chat, { sessionId, content });
+  },
+  aiSessionMessages(sessionId: string) {
+    return get<{ items: Array<{ id: string; role: string; content: string; createdAt: string }> }>(API.ai.sessionMessages(sessionId));
+  },
+  /** AI 生成接口用例（含试跑修复，SP4） */
+  generateApiCase(payload: { projectId: string; interfaceId: string; environmentId?: string }) {
+    return post<{ caseId: string; attempts: number; finalStatus: string; reportId?: string }>(API.ai.generateApiCase, payload);
+  },
+  /** AI 生成 UI 用例（SP4） */
+  generateUiCase(payload: { projectId: string; pageId: string; userHint?: string }) {
+    return post<{ caseId: string; pageStepId: string }>(API.ai.generateUiCase, payload);
+  },
+
+  /** UI 用例运行（SP3） */
+  runUiTestcase(id: string, projectId: string, environmentConfigId?: string) {
+    return post<{ executionId: string; status: string }>(API.wharttest.ui.testcaseRun(id), { projectId, environmentConfigId });
+  },
+  /** UI 批量运行（SP3） */
+  runUiBatch(payload: { projectId: string; name: string; caseIds: string[] }) {
+    return post<{ batchId: string; passed: number; failed: number; total: number }>(API.wharttest.ui.batchRun, payload);
+  },
+  actuatorHeartbeat(id: string, payload: { busySlots: number }) {
+    return post<Actuator>(API.wharttest.ui.actuatorHeartbeat(id), payload);
+  },
+
+  /** 执行机注册（SP3 使用） */
   registerActuator(data: Partial<Actuator>) {
     return post<Actuator>(`${API.wharttest.ui.actuators}/register`, data);
   },
   /** 获取执行 Trace（SP3 使用） */
   getTrace(id: string) {
     return get<{ traceData: string; log: string }>(API.wharttest.ui.trace(id));
-  },
-  /** AI 生成接口用例（SP4 使用） */
-  generateApiCase(payload: unknown) {
-    return post<{ sessionId: string }>(API.ai.generateApiCase, payload);
-  },
-  /** AI 生成 UI 用例（SP4 使用） */
-  generateUiCase(payload: unknown) {
-    return post<{ sessionId: string }>(API.ai.generateUiCase, payload);
   },
 };
