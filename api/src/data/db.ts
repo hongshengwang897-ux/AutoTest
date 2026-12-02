@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join, dirname } from "node:path";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { createWharttestTables } from "./wharttest-tables.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = join(__dirname, "..", "..", "data");
@@ -394,6 +395,9 @@ db.exec(`
     updated_at TEXT NOT NULL
   )
 `);
+
+// ★ WHartTest 改造新增表（幂等）
+createWharttestTables(db);
 
 // ---- 索引（幂等创建，只加速常用查询，不改变表结构与数据） ----
 
