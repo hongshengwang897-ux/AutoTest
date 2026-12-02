@@ -59,8 +59,7 @@ export default function SyncConfig({ projectId }: { projectId: string }) {
             </Select>
           </Field>
         </div>
-        <div>
-          <span className="block text-xs text-text-secondary mb-2">同步字段</span>
+        <Field label="同步字段" hint="勾选需要从接口定义同步到步骤快照的字段">
           <div className="flex flex-wrap gap-3">
             {["method", "url", "headers", "params", "body"].map((f) => (
               <Checkbox
@@ -71,8 +70,8 @@ export default function SyncConfig({ projectId }: { projectId: string }) {
               />
             ))}
           </div>
-        </div>
-        <Button onClick={() => void sync()} loading={syncing}><Play className="w-3.5 h-3.5" /> 执行同步</Button>
+        </Field>
+        <Button onClick={() => void sync()} loading={syncing}><Play className="w-3.5 h-3.5" /> {syncing ? "同步中…" : "执行同步"}</Button>
       </div>
     </div>
   );

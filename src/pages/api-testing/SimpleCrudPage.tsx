@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
-import { confirmAction } from "@/components/ConfirmDialog";
 import Modal from "@/components/ui/Modal";
-import DataTable, { type Column } from "@/components/ui/DataTable";
+import DataTable, { TextAction, type Column } from "@/components/ui/DataTable";
+import Popconfirm from "@/components/ui/Popconfirm";
 import { PageHeader, Field, TextInput, TextArea, Select, Checkbox, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 
@@ -77,7 +77,6 @@ export default function SimpleCrudPage<T extends { id: string }>({
     }
   };
   const del = async (row: T) => {
-    if (!await confirmAction({ title: `删除${title}？`, message: `即将删除“${(row as any).name || row.id}”。`, confirmLabel: "确认删除" })) return;
     const res = await remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除");
@@ -143,10 +142,13 @@ export default function SimpleCrudPage<T extends { id: string }>({
         rows={items}
         loading={loading}
         emptyText={emptyHint || "暂无数据"}
+        pagination
         rowActions={(row) => (
           <>
-            <button onClick={() => openEdit(row)} className="p-1 text-text-tertiary hover:text-accent" title="编辑"><Pencil className="w-3.5 h-3.5" /></button>
-            <button onClick={() => void del(row)} className="p-1 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3.5 h-3.5" /></button>
+            <TextAction icon={<Pencil className="w-3.5 h-3.5" />} label="编辑" onClick={() => openEdit(row)} />
+            <Popconfirm title={`删除该${title}？`} okText="删除" onConfirm={() => void del(row)}>
+              <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => {}} />
+            </Popconfirm>
           </>
         )}
       />

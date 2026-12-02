@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { ChevronRight, RefreshCw, XCircle, CheckCircle2 } from "lucide-react";
+import { ChevronRight, RefreshCw } from "lucide-react";
 import { wharttestService } from "@/api/services";
+import { Tag } from "@/components/ui/DataTable";
 import { toast } from "@/components/ui/Toast";
 import type { ApiReport } from "@/types/wharttest";
 
@@ -35,9 +36,9 @@ export default function ApiReports({ projectId }: { projectId: string }) {
             <div
               key={r.id}
               onClick={() => void open(r.id)}
-              className={`flex items-center gap-1.5 rounded px-2 py-1.5 cursor-pointer text-xs transition-colors ${activeId === r.id ? "bg-accent/10 text-accent" : "hover:bg-bg-elevated"}`}
+              className={`flex items-center gap-2 rounded px-2 py-1.5 cursor-pointer text-xs transition-colors ${activeId === r.id ? "bg-accent/10 text-accent" : "hover:bg-bg-elevated"}`}
             >
-              {r.status === "success" ? <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" /> : <XCircle className="w-3.5 h-3.5 text-danger shrink-0" />}
+              <Tag color={r.status === "success" ? "green" : "red"}>{r.status === "success" ? "成功" : "失败"}</Tag>
               <span className="flex-1 truncate">{r.name}</span>
               <span className={`text-[10px] ${activeId === r.id ? "text-accent/80" : "text-text-tertiary"}`}>{r.passedCount}/{r.totalCount}</span>
             </div>
@@ -51,7 +52,7 @@ export default function ApiReports({ projectId }: { projectId: string }) {
           <>
             <div className="rounded-lg border border-border/60 bg-bg-card p-3 mb-3 shrink-0 grid grid-cols-4 gap-3 text-xs">
               <div><span className="text-text-tertiary">名称</span><div className="font-medium mt-0.5">{detail.name}</div></div>
-              <div><span className="text-text-tertiary">状态</span><div className={`mt-0.5 font-medium ${detail.status === "success" ? "text-success" : "text-danger"}`}>{detail.status}</div></div>
+              <div><span className="text-text-tertiary">状态</span><div className="mt-0.5"><Tag color={detail.status === "success" ? "green" : "red"}>{detail.status === "success" ? "成功" : "失败"}</Tag></div></div>
               <div><span className="text-text-tertiary">通过/总数</span><div className="mt-0.5 font-medium">{detail.passedCount}/{detail.totalCount}</div></div>
               <div><span className="text-text-tertiary">明细条数</span><div className="mt-0.5 font-medium">{detail.details?.length ?? 0}</div></div>
             </div>
@@ -60,8 +61,8 @@ export default function ApiReports({ projectId }: { projectId: string }) {
                 <details key={d.id || i} className="rounded-lg border border-border/60 bg-bg-card">
                   <summary className="px-3 py-2.5 cursor-pointer flex items-center gap-2 text-xs">
                     <ChevronRight className="w-3.5 h-3.5 text-text-tertiary" />
-                    {d.success ? <CheckCircle2 className="w-3.5 h-3.5 text-success" /> : <XCircle className="w-3.5 h-3.5 text-danger" />}
-                    <span className="flex-1 truncate font-mono">{d.request?.method} {d.request?.url}</span>
+                    <Tag color={d.success ? "green" : "red"}>{d.success ? "通过" : "失败"}</Tag>
+                    <span title={`${d.request?.method} ${d.request?.url}`} className="flex-1 truncate font-mono text-accent">{d.request?.method} {d.request?.url || "-"}</span>
                   </summary>
                   <div className="px-3 pb-3 space-y-2 text-[11px] border-t border-border/40 pt-2">
                     <div><span className="text-text-tertiary">请求</span><pre className="mt-1 max-h-32 overflow-auto rounded bg-bg-elevated/60 p-2 font-mono whitespace-pre-wrap">{JSON.stringify(d.request, null, 2)}</pre></div>

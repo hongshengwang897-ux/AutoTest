@@ -1,18 +1,19 @@
-import { useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, RefreshCw, Link2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
 import ModuleTree from "@/components/ModuleTree";
 import { wharttestService } from "@/api/services";
 import type { ApiInterface, ApiModule } from "@/types/wharttest";
-import { confirmAction } from "@/components/ConfirmDialog";
 import Modal from "@/components/ui/Modal";
-import DataTable, { type Column } from "@/components/ui/DataTable";
-import { PageHeader, Field, TextInput, TextArea, Select, Button } from "@/components/ui/Form";
+import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTable";
+import Popconfirm from "@/components/ui/Popconfirm";
+import { Field, TextInput, TextArea, Select, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 
 /** 页签 1：接口管理 — 左侧模块树 + 右侧接口定义 CRUD */
 export default function InterfaceManage({ projectId }: { projectId: string }) {
   const [modules, setModules] = useState<ApiModule[]>([]);
   const [selectedModuleId, setSelectedModuleId] = useState("");
+  const [search, setSearch] = useState("");
   const [items, setItems] = useState<ApiInterface[]>([]);
   const [editing, setEditing] = useState<ApiInterface | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -64,7 +65,6 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
     finally { setSaving(false); }
   };
   const del = async (row: ApiInterface) => {
-    if (!await confirmAction({ title: "删除接口定义？", message: `即将删除“${row.name}”。`, confirmLabel: "确认删除" })) return;
     const res = await wharttestService.apiInterfaces.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void loadItems();
@@ -77,19 +77,33 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
     void loadModules();
   };
   const deleteModule = async (id: string) => {
-    if (!await confirmAction({ title: "删除模块？", message: "将删除该模块（含子模块需逐个处理）。", confirmLabel: "确认删除" })) return;
     await wharttestService.apiModules.remove(id);
     if (selectedModuleId === id) setSelectedModuleId("");
     void loadModules();
   };
 
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((i) => i.name.toLowerCase().includes(q) || (i.url || "").toLowerCase().includes(q));
+  }, [items, search]);
+
   const tableColumns: Column<ApiInterface>[] = [
-    { key: "name", title: "名称" },
-    { key: "type", title: "类型" },
-    { key: "method", title: "方法", render: (r) => <span className="font-mono text-accent">{r.type === "http" ? r.method : "—"}</span> },
-    { key: "url", title: "URL / SQL", render: (r) => <span className="font-mono text-text-secondary max-w-xs truncate block">{r.type === "http" ? r.url : r.sql}</span> },
-    { key: "status", title: "状态", render: (r) => r.status || "—" },
+    { key: "name", title: "名称", render: (r) => <span className="text-text">{r.name || "-"}</span> },
+    { key: "type", title: "类型", render: (r) => <Tag color="blue">{r.type}</Tag> },
+    { key: "method", title: "方法", render: (r) => (r.type === "http" ? <span className="font-mono text-accent">{r.method}</span> : <span className="text-text-tertiary">-</span>) },
+    {
+      key: "url", title: "URL / SQL",
+      render: (r) => {
+        const val = r.type === "http" ? r.url : r.sql;
+        if (!val) return <span className="text-text-tertiary">-</span>;
+        return <span title={val} className="block max-w-xs truncate font-mono text-accent">{val}</span>;
+      },
+    },
+    { key: "status", title: "状态", render: (r) => (r.status ? <Tag color="gray">{r.status}</Tag> : <span className="text-text-tertiary">-</span>) },
   ];
+
+  const selectedModuleName = selectedModuleId ? (modules.find((m) => m.id === selectedModuleId)?.name || "当前模块") : "全部";
 
   return (
     <div className="h-full flex gap-3">
@@ -98,23 +112,30 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
         <button onClick={() => { setSelectedModuleId(""); void loadItems(); }} className="mt-2 w-full text-center text-[11px] text-text-tertiary hover:text-accent">显示全部接口</button>
       </aside>
       <section className="flex-1 min-w-0 flex flex-col">
-        <PageHeader
-          title="接口定义"
-          count={items.length}
-          actions={
-            <>
-              <Button variant="secondary" onClick={() => void loadItems()} title="刷新" className="!py-1.5 !px-2.5"><RefreshCw className="w-3.5 h-3.5" /></Button>
-              <Button onClick={openNew} className="!py-1.5 !px-2.5"><Plus className="w-3.5 h-3.5" /> 新建接口</Button>
-            </>
-          }
-        />
+        <div className="flex items-center justify-between mb-4 shrink-0">
+          <div className="flex items-center gap-2">
+            <Select value={selectedModuleId} onChange={(e) => setSelectedModuleId(e.target.value)} className="!w-[180px]" aria-label="模块筛选">
+              <option value="">全部模块</option>
+              {modules.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </Select>
+            <TextInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索接口名称/URL" className="!w-[260px]" />
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-text-tertiary">{selectedModuleName} · 共 {filteredItems.length} 条</span>
+            <Button variant="secondary" onClick={() => void loadItems()} title="刷新" className="!py-1.5 !px-2.5"><RefreshCw className="w-3.5 h-3.5" /></Button>
+            <Button onClick={openNew} className="!py-1.5 !px-2.5"><Plus className="w-3.5 h-3.5" /> 新建接口</Button>
+          </div>
+        </div>
         <DataTable
           columns={tableColumns}
-          rows={items}
+          rows={filteredItems}
+          pagination
           rowActions={(row) => (
             <>
-              <button onClick={() => openEdit(row)} className="p-1 text-text-tertiary hover:text-accent" title="编辑"><Pencil className="w-3.5 h-3.5" /></button>
-              <button onClick={() => void del(row)} className="p-1 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3.5 h-3.5" /></button>
+              <TextAction icon={<Pencil className="w-3.5 h-3.5" />} label="编辑" onClick={() => openEdit(row)} />
+              <Popconfirm title="删除该接口定义？" okText="删除" onConfirm={() => void del(row)}>
+                <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => {}} />
+              </Popconfirm>
             </>
           )}
           emptyText="暂无接口定义，点击「新建接口」开始"
@@ -156,10 +177,9 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
           <Field label="状态"><TextInput value={form.status || ""} onChange={(e) => setForm({ ...form, status: e.target.value })} /></Field>
           <Field label="所属模块" hint="留空为根级"><TextInput value={form.moduleId || ""} onChange={(e) => setForm({ ...form, moduleId: e.target.value })} className="font-mono" placeholder="留空为根级" /></Field>
           {["headers", "params", "pathParams", "body", "constraints"].map((k) => (
-            <label key={k} className="block col-span-2">
-              <span className="mb-1.5 flex items-center gap-1 text-xs font-medium text-text-secondary"><Link2 className="w-3 h-3" />{k}（JSON）</span>
+            <Field key={k} label={`${k}（JSON）`} className="col-span-2">
               <TextArea value={form[k] || ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })} rows={2} />
-            </label>
+            </Field>
           ))}
         </div>
       </Modal>

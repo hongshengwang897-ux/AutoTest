@@ -3,7 +3,8 @@ import { Play, Plus, Trash2, RefreshCw } from "lucide-react";
 import { wharttestService } from "@/api/services";
 import { post, del, get } from "@/api/client";
 import { API } from "@/api/endpoints";
-import DataTable, { type Column } from "@/components/ui/DataTable";
+import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTable";
+import Popconfirm from "@/components/ui/Popconfirm";
 import { Field, Select, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import type { ApiTaskSuite } from "@/types/wharttest";
@@ -68,8 +69,9 @@ export default function TaskManage({ projectId }: { projectId: string }) {
   };
 
   const suiteColumns: Column<SuiteCaseRow>[] = [
-    { key: "caseType", title: "类型", width: "w-24", render: (r) => <span className="px-1.5 py-0.5 rounded bg-bg-elevated text-[10px]">{r.caseType}</span> },
-    { key: "testcaseId", title: "用例", render: (r) => <span className="font-mono text-[11px]">{r.testcaseId || r.interfaceCaseId}</span> },
+    { key: "stepOrder", title: "排序", width: "w-16", render: (r) => <span className="text-text-tertiary">{r.stepOrder ?? "—"}</span> },
+    { key: "caseType", title: "类型", width: "w-24", render: (r) => <Tag color="blue">{r.caseType}</Tag> },
+    { key: "caseId", title: "用例 ID", render: (r) => <span title={r.testcaseId || r.interfaceCaseId} className="block max-w-[220px] truncate font-mono text-accent">{r.testcaseId || r.interfaceCaseId || "-"}</span> },
   ];
 
   return (
@@ -107,8 +109,11 @@ export default function TaskManage({ projectId }: { projectId: string }) {
         <DataTable
           columns={suiteColumns}
           rows={suiteCases}
+          pagination
           rowActions={(row) => (
-            <button onClick={() => void removeSuiteCase(row.id)} className="p-1 text-text-tertiary hover:text-danger" title="移除"><Trash2 className="w-3.5 h-3.5" /></button>
+            <Popconfirm title="移除该用例？" okText="移除" onConfirm={() => void removeSuiteCase(row.id)}>
+              <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="移除" danger onClick={() => {}} />
+            </Popconfirm>
           )}
           emptyText={activeId ? "暂无用例，点击「添加场景用例」" : "请先选择或创建套件"}
         />

@@ -4,6 +4,8 @@ import { wharttestService } from "@/api/services";
 import { post, del } from "@/api/client";
 import { API } from "@/api/endpoints";
 import InterfaceDataEditor, { emptyInterfaceData } from "@/components/InterfaceDataEditor";
+import Popconfirm from "@/components/ui/Popconfirm";
+import { TextAction, Tag } from "@/components/ui/DataTable";
 import { PageHeader, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import type { ApiInterface, ApiInterfaceCase } from "@/types/wharttest";
@@ -80,7 +82,9 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
           {cases.map((c) => (
             <div key={c.id} className={`group flex items-center rounded px-2 py-1.5 cursor-pointer text-xs transition-colors ${activeId === c.id ? "bg-accent/10 text-accent" : "hover:bg-bg-elevated"}`} onClick={() => setActiveId(c.id)}>
               <span className="flex-1 truncate">{c.name}</span>
-              <button onClick={(e) => { e.stopPropagation(); void removeCase(c.id, c.name); }} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger"><Trash2 className="w-3 h-3" /></button>
+              <Popconfirm title={`删除用例“${c.name}”？`} okText="删除" onConfirm={() => void removeCase(c.id, c.name)}>
+                <button onClick={(e) => e.stopPropagation()} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3 h-3" /></button>
+              </Popconfirm>
             </div>
           ))}
         </div>
@@ -99,10 +103,15 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
           {steps.map((s, i) => (
             <div key={s.id} className={`rounded-lg border bg-bg-card px-3 py-2.5 flex items-center gap-3 transition-colors hover:bg-bg-elevated/40 ${s.role === "main" ? "border-accent/40" : "border-border/60"}`}>
               <span className="w-6 text-center text-[10px] text-text-tertiary">{i + 1}</span>
-              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${s.role === "main" ? "bg-accent/15 text-accent" : "bg-bg-elevated text-text-secondary"}`}>{s.role === "main" ? "MAIN" : "PRE"}</span>
-              <span className={`text-[10px] font-bold ${s.interfaceData?.method === "GET" ? "text-success" : "text-accent-light"}`}>{s.interfaceData?.method || "GET"}</span>
-              <span className="flex-1 truncate text-xs font-mono">{s.interfaceData?.url || "（未配置 URL）"}</span>
-              {s.role !== "main" && <button onClick={() => void removeStep(s.id)} className="p-1 text-text-tertiary hover:text-danger"><Trash2 className="w-3.5 h-3.5" /></button>}
+              <Tag color={s.role === "main" ? "blue" : "gray"}>{s.role === "main" ? "MAIN" : "PRE"}</Tag>
+              <span className="text-[10px] font-bold font-mono text-accent">{s.interfaceData?.method || "GET"}</span>
+              <span title={s.interfaceData?.url} className="flex-1 truncate text-xs font-mono text-accent">{s.interfaceData?.url || <span className="text-text-tertiary">（未配置 URL）</span>}</span>
+              {s.role !== "main" && (
+                <Popconfirm title="删除该前置步骤？" okText="删除" onConfirm={() => void removeStep(s.id)}>
+                  <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => {}} />
+                </Popconfirm>
+              )}
+              {s.role === "main" && <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger title="main 步骤不可删除" onClick={() => toast.warning("main 步骤不可删除，只能编辑")} />}
             </div>
           ))}
           {steps.length === 0 && activeId && <div className="py-10 text-center text-xs text-text-tertiary">暂无步骤（main 步骤在创建用例时自动生成）</div>}
