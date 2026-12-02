@@ -51,6 +51,28 @@ export function Checkbox({ label, ...props }: { label: string } & React.InputHTM
   );
 }
 
+/** 开关（WHartTest a-switch 风格） */
+export function Switch({ checked, onChange, disabled }: { checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => !disabled && onChange(!checked)}
+      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${
+        checked ? "bg-accent" : "bg-border"
+      }`}
+    >
+      <span
+        className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
+          checked ? "translate-x-[1.125rem]" : "translate-x-0.5"
+        }`}
+      />
+    </button>
+  );
+}
+
 /** 统一主/次按钮（含 loading 态） */
 export function Button({ variant = "primary", loading, children, className = "", ...props }:
   { variant?: "primary" | "secondary" | "danger"; loading?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {

@@ -102,11 +102,55 @@ export const wharttestService = {
   aiPrompts: entityService<AiPrompt, "aiPrompts">("aiPrompts"),
   aiSessions: entityService<ChatSession, "aiSessions">("aiSessions"),
 
+  /** 接口文档导入（文本内容，WHartTest 契约） */
+  importApiDocument(payload: {
+    projectId: string;
+    sourceType: string;
+    content?: string;
+    sourceUrl?: string;
+    stripBaseUrl?: boolean;
+    createEnvironments?: boolean;
+  }) {
+    return post<{
+      format: string;
+      created_count: number;
+      updated_count: number;
+      imported_count: number;
+      skipped_count: number;
+      module_count: number;
+      imported_ids: string[];
+      created_environments: Array<{ id: string; name: string; base_url: string }>;
+    }>(API.wharttest.api.interfaceImport, {
+      projectId: payload.projectId,
+      source_type: payload.sourceType,
+      content: payload.content,
+      source_url: payload.sourceUrl,
+      strip_base_url: payload.stripBaseUrl !== false,
+      create_environments: !!payload.createEnvironments,
+    });
+  },
+
+  /** 接口文档导出（返回 blob 与文件名） */
+  async exportApiDocument(projectId: string, format: string) {
+    const res = await fetch(`${API.wharttest.api.interfaceExport}?projectId=${encodeURIComponent(projectId)}&export_format=${encodeURIComponent(format)}`);
+    if (!res.ok) {
+      let error = `HTTP ${res.status}`;
+      try {
+        const body = await res.json();
+        error = body?.error || error;
+      } catch { /* 非 JSON 错误体 */ }
+      return { ok: false as const, blob: null, filename: "", error };
+    }
+    const disposition = res.headers.get("Content-Disposition") || "";
+    const match = disposition.match(/filename\*=UTF-8''([^;]+)/i) || disposition.match(/filename="?([^";]+)"?/i);
+    const filename = match ? decodeURIComponent(match[1]) : "openapi.json";
+    return { ok: true as const, blob: await res.blob(), filename, error: "" };
+  },
+
   /** AI 对话（非流式，SP4） */
   aiChat(sessionId: string, content: string) {
     return post<{ content: string; tokensUsed: number }>(API.ai.chat, { sessionId, content });
-  },
-  aiSessionMessages(sessionId: string) {
+  },  aiSessionMessages(sessionId: string) {
     return get<{ items: Array<{ id: string; role: string; content: string; createdAt: string }> }>(API.ai.sessionMessages(sessionId));
   },
   /** AI 生成接口用例（含试跑修复，SP4） */

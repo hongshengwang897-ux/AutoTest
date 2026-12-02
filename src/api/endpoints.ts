@@ -15,6 +15,8 @@ export const API = {
       module: (id: string) => `${BASE}/wharttest/api/modules/${id}`,
       interfaces: `${BASE}/wharttest/api/interfaces`,
       interface: (id: string) => `${BASE}/wharttest/api/interfaces/${id}`,
+      interfaceImport: `${BASE}/wharttest/api/interfaces/import`,
+      interfaceExport: `${BASE}/wharttest/api/interfaces/export`,
       globalHeaders: `${BASE}/wharttest/api/global-headers`,
       envVariables: `${BASE}/wharttest/api/env-variables`,
       dbConfigs: `${BASE}/wharttest/api/db-configs`,

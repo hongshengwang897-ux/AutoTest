@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
+import { Plus, Pencil, Trash2, RefreshCw, Upload } from "lucide-react";
 import ModuleTree from "@/components/ModuleTree";
 import { wharttestService } from "@/api/services";
 import type { ApiInterface, ApiModule } from "@/types/wharttest";
@@ -8,6 +8,8 @@ import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTab
 import Popconfirm from "@/components/ui/Popconfirm";
 import { Field, TextInput, TextArea, Select, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
+import ImportDialog from "@/components/ui/ImportDialog";
+import ExportMenu from "@/components/ui/ExportMenu";
 
 /** 页签 1：接口管理 — 左侧模块树 + 右侧接口定义 CRUD */
 export default function InterfaceManage({ projectId }: { projectId: string }) {
@@ -17,6 +19,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
   const [items, setItems] = useState<ApiInterface[]>([]);
   const [editing, setEditing] = useState<ApiInterface | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [form, setForm] = useState<Record<string, any>>({});
   const [saving, setSaving] = useState(false);
 
@@ -123,6 +126,8 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-text-tertiary">{selectedModuleName} · 共 {filteredItems.length} 条</span>
             <Button variant="secondary" onClick={() => void loadItems()} title="刷新" className="!py-1.5 !px-2.5"><RefreshCw className="w-3.5 h-3.5" /></Button>
+            <ExportMenu projectId={projectId} onExported={() => void loadItems()} />
+            <Button variant="secondary" onClick={() => setShowImport(true)} className="!py-1.5 !px-2.5"><Upload className="w-3.5 h-3.5" /> 导入文档</Button>
             <Button onClick={openNew} className="!py-1.5 !px-2.5"><Plus className="w-3.5 h-3.5" /> 新建接口</Button>
           </div>
         </div>
@@ -183,6 +188,12 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
           ))}
         </div>
       </Modal>
+      <ImportDialog
+        open={showImport}
+        projectId={projectId}
+        onClose={() => setShowImport(false)}
+        onImported={() => { void loadModules(); void loadItems(); }}
+      />
     </div>
   );
 }
