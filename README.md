@@ -101,6 +101,7 @@ SQLite 单文件（`api/data/app.db`），共 **15 张表**：
 - 接口自动化与 UI 自动化按 WHartTest 功能模型重构（模块树/接口定义/两类用例/步骤快照/任务报告；页面/元素/页面步骤/执行机/Trace）。
 - 旧数据迁移：`cd api && npm run build && node dist/migrate-wharttest.js`（可重复执行；回滚调用 rollbackMigration 或按 source_table 清理）。
 - AI 能力需在「AI 能力 → LLM 配置」页配置 OpenAI 兼容 API 后使用。
+- 数据清理（仅保留种子数据）：`cd api && npx tsx src/clean-data.ts`，加 `--dry-run` 可先预览将删除的行数；已自动备份 `api/data/app.db.bak-clean-*`。
 
 ## 环境变量
 
