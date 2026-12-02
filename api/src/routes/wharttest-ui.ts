@@ -1,13 +1,33 @@
 import { Router } from "express";
 import { crudRouter } from "./wharttest-entities.js";
 import { createEntityStore } from "./wharttest-api-store.js";
-import { getDb } from "../data/db.js";
+import { getDb, all } from "../data/db.js";
 import { now } from "../data/db-util.js";
 import { runUiCase } from "./wharttest-ui-runner.js";
 
 const router = Router();
+const elementStore = createEntityStore(getDb(), "ui_elements");
 router.use("/modules", crudRouter("ui_modules"));
 router.use("/pages", crudRouter("ui_pages"));
+// 批量删除需先于通用 CRUD 注册（避免被 /elements/:id 拦截）
+router.post("/elements/batch-delete", (req, res) => {
+  const projectId = String(req.query.projectId || req.body?.projectId || "");
+  const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
+  if (!ids.length) { res.status(400).json({ error: "请选择要删除的元素" }); return; }
+  // 被页面步骤引用的元素跳过
+  const referenced = new Set(
+    (all("ui_page_step_details") as any[])
+      .filter((d) => String(d.project_id) === projectId && d.element_id)
+      .map((d) => String(d.element_id))
+  );
+  const deleted: string[] = [];
+  const skipped: string[] = [];
+  for (const id of ids) {
+    if (referenced.has(id)) { skipped.push(id); continue; }
+    if (elementStore.remove(projectId, id)) deleted.push(id);
+  }
+  res.json({ ok: true, deleted: deleted.length, deleted_ids: deleted, skipped: skipped.length, skipped_ids: skipped });
+});
 router.use("/elements", crudRouter("ui_elements"));
 router.use("/page-steps", crudRouter("ui_page_steps"));
 router.use("/page-step-details", crudRouter("ui_page_step_details"));

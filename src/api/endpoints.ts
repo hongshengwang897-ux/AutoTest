@@ -38,6 +38,7 @@ export const API = {
       module: (id: string) => `${BASE}/wharttest/ui/modules/${id}`,
       pages: `${BASE}/wharttest/ui/pages`,
       elements: `${BASE}/wharttest/ui/elements`,
+      elementsBatchDelete: `${BASE}/wharttest/ui/elements/batch-delete`,
       pageSteps: `${BASE}/wharttest/ui/page-steps`,
       pageStepDetails: `${BASE}/wharttest/ui/page-step-details`,
       testcases: `${BASE}/wharttest/ui/testcases`,

@@ -88,6 +88,12 @@ export const wharttestService = {
   uiModules: entityService<UiModule, "uiModules">("uiModules"),
   uiPages: entityService<UiPage, "uiPages">("uiPages"),
   uiElements: entityService<UiElement, "uiElements">("uiElements"),
+  /** 元素批量删除（跳过被页面步骤引用的元素） */
+  batchDeleteUiElements(projectId: string, ids: string[]) {
+    return post<{ ok: boolean; deleted: number; deleted_ids: string[]; skipped: number; skipped_ids: string[] }>(
+      API.wharttest.ui.elementsBatchDelete, { projectId, ids }
+    );
+  },
   uiPageSteps: entityService<UiPageSteps, "uiPageSteps">("uiPageSteps"),
   uiPageStepDetails: entityService<any, "uiPageStepDetails">("uiPageStepDetails"),
   uiTestcases: entityService<UiTestcase, "uiTestcases">("uiTestcases"),
