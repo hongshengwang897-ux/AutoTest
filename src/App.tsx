@@ -6,6 +6,7 @@ import TopBar from "@/components/TopBar";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import ConfirmDialogHost from "@/components/ConfirmDialog";
 import PromptDialogHost from "@/components/PromptDialog";
+import ToastHost from "@/components/ui/Toast";
 import ComingSoon from "@/pages/ComingSoon";
 import ApiTestingHome from "@/pages/api-testing/ApiTestingHome";
 import UiAutomationHome from "@/pages/ui-automation/UiAutomationHome";
@@ -119,6 +120,7 @@ function Layout() {
     <div className="flex min-h-screen">
       <ConfirmDialogHost />
       <PromptDialogHost />
+      <ToastHost />
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         {!isFullscreen && <TopBar breadcrumbs={breadcrumbs} />}
