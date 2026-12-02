@@ -49,6 +49,9 @@ export function entityService<T extends { id: string }, K extends EntityKind>(ki
     list(params?: Record<string, string | number | undefined>) {
       return get<{ items: T[]; total: number }>(base, { params });
     },
+    get(id: string, params?: Record<string, string | number | undefined>) {
+      return get<T>(`${base}/${id}`, { params });
+    },
     create(data: Partial<T>) {
       return post<T>(base, data);
     },

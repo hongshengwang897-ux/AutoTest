@@ -25,6 +25,7 @@ export const API = {
       testcases: `${BASE}/wharttest/api/testcases`,
       testcase: (id: string) => `${BASE}/wharttest/api/testcases/${id}`,
       steps: `${BASE}/wharttest/api/steps`,
+      interfaceStep: (id: string) => `${BASE}/wharttest/api/interface-steps/${id}`,
       interfaceCases: `${BASE}/wharttest/api/interface-cases`,
       taskSuites: `${BASE}/wharttest/api/task-suites`,
       reports: `${BASE}/wharttest/api/reports`,
