@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Search, Bell, ChevronDown } from "lucide-react";
 import { alertsService, settingsService } from "@/api/services";
+import ProjectSelector from "./ProjectSelector";
 
 interface TopBarProps {
   breadcrumbs: string[];
@@ -32,13 +33,16 @@ export default function TopBar({ breadcrumbs }: TopBarProps) {
 
   return (
     <header className="h-16 bg-bg-card/80 backdrop-blur-md border-b border-border/60 flex items-center justify-between px-3 lg:px-6 sticky top-0 z-10">
-      <div className="flex items-center gap-2 text-sm min-w-0 overflow-hidden">
-        {breadcrumbs.map((item, index) => (
-          <span key={index} className="flex items-center gap-2">
-            {index > 0 && <ChevronDown className="w-3 h-3 text-text-tertiary rotate-[-90deg]" />}
-            <span className={`${index === breadcrumbs.length - 1 ? "text-text font-medium" : "text-text-tertiary"} whitespace-nowrap`}>{item}</span>
-          </span>
-        ))}
+      <div className="flex items-center gap-3 min-w-0">
+        <ProjectSelector />
+        <div className="flex items-center gap-2 text-sm min-w-0 overflow-hidden">
+          {breadcrumbs.map((item, index) => (
+            <span key={index} className="flex items-center gap-2">
+              {index > 0 && <ChevronDown className="w-3 h-3 text-text-tertiary rotate-[-90deg]" />}
+              <span className={`${index === breadcrumbs.length - 1 ? "text-text font-medium" : "text-text-tertiary"} whitespace-nowrap`}>{item}</span>
+            </span>
+          ))}
+        </div>
       </div>
 
       <div className="flex items-center gap-4">
