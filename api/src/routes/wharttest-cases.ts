@@ -55,7 +55,7 @@ export function createCaseStore(db: DatabaseSync) {
   const insertStep = (table: string, row: Record<string, any>) => {
     const allowed = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
     const ts = now();
-    const full = { id: createId(), created_at: ts, updated_at: ts, ...row };
+    const full: Record<string, any> = { id: createId(), created_at: ts, updated_at: ts, ...row };
     const keys = Object.keys(full).filter((k) => allowed.has(k));
     db.prepare(`INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`)
       .run(...keys.map((k) => full[k]));
