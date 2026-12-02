@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
 import { wharttestService } from "@/api/services";
 import type { UiPublicData } from "@/types/wharttest";
-import { confirmAction } from "@/components/ConfirmDialog";
 import Modal from "@/components/ui/Modal";
-import DataTable from "@/components/ui/DataTable";
+import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
+import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
 import { Field, TextInput, TextArea, Select, Checkbox, Button, PageHeader } from "@/components/ui/Form";
 
@@ -17,7 +17,7 @@ const TYPES = [
   { value: "3", label: "其他" },
 ];
 
-/** 公共数据管理 — 可被用例引用的全局键值 */
+/** 公共数据管理 — 可被用例引用的全局键值（WHartTest 模式） */
 export default function PublicDataManage({ projectId }: { projectId: string }) {
   const [items, setItems] = useState<UiPublicData[]>([]);
   const [loading, setLoading] = useState(false);
@@ -25,6 +25,7 @@ export default function PublicDataManage({ projectId }: { projectId: string }) {
   const [editing, setEditing] = useState<UiPublicData | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<Record<string, any>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -36,13 +37,16 @@ export default function PublicDataManage({ projectId }: { projectId: string }) {
 
   useEffect(() => { void load(); }, [load]);
 
-  const openNew = () => { setEditing(null); setForm({ type: "0", key: "", value: "", isEnabled: true }); setShowForm(true); };
+  const openNew = () => { setEditing(null); setErrors({}); setForm({ type: "0", key: "", value: "", isEnabled: true }); setShowForm(true); };
   const openEdit = (row: UiPublicData) => {
     setEditing(row);
+    setErrors({});
     setForm({ type: String(row.type ?? 0), key: row.key, value: row.value, isEnabled: !!row.isEnabled });
     setShowForm(true);
   };
   const save = async () => {
+    if (!String(form.key || "").trim()) { setErrors({ key: "请输入键名" }); return; }
+    setErrors({});
     setSaving(true);
     try {
       const payload = { projectId, type: Number(form.type), key: form.key, value: form.value, isEnabled: !!form.isEnabled } as any;
@@ -54,7 +58,6 @@ export default function PublicDataManage({ projectId }: { projectId: string }) {
     }
   };
   const del = async (row: UiPublicData) => {
-    if (!await confirmAction({ title: "删除公共数据？", message: `即将删除“${row.key}”。`, confirmLabel: "确认删除" })) return;
     const res = await wharttestService.uiPublicData.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void load();
@@ -74,19 +77,24 @@ export default function PublicDataManage({ projectId }: { projectId: string }) {
       />
       <DataTable
         columns={[
-          { key: "key", title: "键", render: (r) => <span className="font-mono">{r.key}</span> },
-          { key: "type", title: "类型", render: (r) => TYPE_LABELS[r.type] ?? r.type },
-          { key: "value", title: "值", render: (r) => <span className="block max-w-xs truncate font-mono text-text-secondary">{r.value}</span> },
-          { key: "isEnabled", title: "启用", render: (r) => (r.isEnabled ? "是" : "否") },
+          { key: "key", title: "键", render: (r) => <Tag color="blue">{r.key}</Tag> },
+          { key: "type", title: "类型", render: (r) => <Tag color="gray">{TYPE_LABELS[r.type] ?? r.type}</Tag> },
+          { key: "value", title: "值", render: (r) => r.value
+            ? <span title={r.value} className="block max-w-xs truncate font-mono text-accent">{r.value}</span>
+            : <span className="text-text-tertiary">-</span> },
+          { key: "isEnabled", title: "启用", render: (r) => <Tag color={r.isEnabled ? "green" : "gray"}>{r.isEnabled ? "启用" : "停用"}</Tag> },
         ]}
         rows={items}
         loading={loading}
         emptyText="暂无公共数据"
         emptyHint="点击右上角「新建」开始"
+        pagination
         rowActions={(r) => (
           <>
-            <button onClick={() => openEdit(r)} className="p-1 text-text-tertiary hover:text-accent" title="编辑"><Pencil className="w-3.5 h-3.5" /></button>
-            <button onClick={() => void del(r)} className="p-1 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3.5 h-3.5" /></button>
+            <TextAction icon={<Pencil className="w-3 h-3" />} label="编辑" onClick={() => openEdit(r)} />
+            <Popconfirm title={`确定删除该公共数据「${r.key}」？`} onConfirm={() => void del(r)}>
+              <TextAction icon={<Trash2 className="w-3 h-3" />} label="删除" danger onClick={() => {}} />
+            </Popconfirm>
           </>
         )}
       />
@@ -109,7 +117,7 @@ export default function PublicDataManage({ projectId }: { projectId: string }) {
               {TYPES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </Select>
           </Field>
-          <Field label="键"><TextInput className="font-mono" value={form.key || ""} onChange={(e) => setForm({ ...form, key: e.target.value })} /></Field>
+          <Field label="键" required error={errors.key}><TextInput className="font-mono" value={form.key || ""} onChange={(e) => setForm({ ...form, key: e.target.value })} /></Field>
           <Field label="值"><TextArea rows={4} value={form.value || ""} onChange={(e) => setForm({ ...form, value: e.target.value })} /></Field>
           <Checkbox label="启用" checked={!!form.isEnabled} onChange={(e) => setForm({ ...form, isEnabled: e.target.checked })} />
         </div>

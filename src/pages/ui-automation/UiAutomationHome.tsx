@@ -59,7 +59,7 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
 
   const renderTab = () => {
     switch (activeTab) {
-      case "pages": return <PagesManage projectId={projectId} />;
+      case "pages": return <PagesManage projectId={projectId} defaultModuleId={selectedModuleId} />;
       case "pageSteps": return <PageStepsManage projectId={projectId} />;
       case "testcases": return <TestCasesManage projectId={projectId} />;
       case "executions":

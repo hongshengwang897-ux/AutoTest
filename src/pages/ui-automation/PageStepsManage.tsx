@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
 import { wharttestService } from "@/api/services";
 import type { UiPage, UiPageSteps, UiStepType } from "@/types/wharttest";
-import { confirmAction } from "@/components/ConfirmDialog";
 import Modal from "@/components/ui/Modal";
-import DataTable from "@/components/ui/DataTable";
+import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
+import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
 import { Field, TextInput, TextArea, Select, Button, PageHeader } from "@/components/ui/Form";
 
@@ -22,7 +22,7 @@ const emptyDetail = (pageStepId: string) => ({
   opeKey: "", opeValue: "{}", sqlExecute: "", custom: "", conditionValue: "", func: "", description: "",
 });
 
-/** 页面步骤管理 — 左侧步骤列表 + 右侧步骤明细编辑 */
+/** 页面步骤管理 — 左侧步骤列表 + 右侧步骤明细编辑（WHartTest 模式） */
 export default function PageStepsManage({ projectId }: { projectId: string }) {
   const [steps, setSteps] = useState<UiPageSteps[]>([]);
   const [pages, setPages] = useState<UiPage[]>([]);
@@ -80,13 +80,11 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
     }
   };
   const delDetail = async (row: any) => {
-    if (!await confirmAction({ title: "删除步骤明细？", message: "即将删除该明细。", confirmLabel: "确认删除" })) return;
     const res = await wharttestService.uiPageStepDetails.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void loadDetails();
   };
   const delStep = async (row: UiPageSteps) => {
-    if (!await confirmAction({ title: "删除页面步骤？", message: `即将删除“${row.name}”。`, confirmLabel: "确认删除" })) return;
     await wharttestService.uiPageSteps.remove(row.id);
     if (selectedStepId === row.id) setSelectedStepId("");
     void loadSteps();
@@ -97,7 +95,7 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
 
   return (
     <div className="h-full flex gap-3">
-      {/* 左：页面步骤列表 */}
+      {/* 左：页面步骤列表（页面筛选 + 刷新保持） */}
       <aside className="w-72 shrink-0 flex flex-col rounded-lg border border-border/60 bg-bg-card">
         <div className="flex items-center justify-between p-2 border-b border-border/50">
           <Select value={pageFilter} onChange={(e) => setPageFilter(e.target.value)} className="!py-1 !px-2 flex-1 mr-2">
@@ -111,7 +109,9 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
             <div key={s.id} className={`group flex items-center rounded px-2 py-1.5 mb-0.5 cursor-pointer hover:bg-bg-elevated/70 ${selectedStepId === s.id ? "bg-accent/10" : ""}`} onClick={() => setSelectedStepId(s.id)}>
               <span className="flex-1 truncate text-xs">{s.name}</span>
               <span className="text-[10px] text-text-tertiary mr-1">{pageName(s.pageId)}</span>
-              <button onClick={(e) => { e.stopPropagation(); void delStep(s); }} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除步骤"><Trash2 className="w-3 h-3" /></button>
+              <Popconfirm title={`确定删除该页面步骤「${s.name}」？`} onConfirm={() => void delStep(s)}>
+                <button onClick={(e) => { e.stopPropagation(); }} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除步骤"><Trash2 className="w-3 h-3" /></button>
+              </Popconfirm>
             </div>
           ))}
           {steps.length === 0 && <div className="py-8 text-center text-xs text-text-tertiary">暂无页面步骤</div>}
@@ -129,19 +129,24 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
         />
         <DataTable
           columns={[
-            { key: "stepSort", title: "排序" },
-            { key: "stepType", title: "类型", render: (r) => STEP_TYPES[Number(r.stepType)]?.label ?? r.stepType },
-            { key: "elementId", title: "元素", render: (r) => <span className="block max-w-[8rem] truncate font-mono text-text-secondary">{r.elementId || "—"}</span> },
-            { key: "description", title: "描述", render: (r) => <span className="block max-w-xs truncate">{r.description}</span> },
+            { key: "stepSort", title: "排序", render: (r) => Number(r.stepSort) || 0 },
+            { key: "stepType", title: "类型", render: (r) => <Tag color="blue">{STEP_TYPES[Number(r.stepType)]?.label ?? r.stepType}</Tag> },
+            { key: "elementId", title: "元素 ID", render: (r) => r.elementId
+              ? <span title={r.elementId} className="block max-w-[8rem] truncate font-mono text-accent">{r.elementId}</span>
+              : <span className="text-text-tertiary">-</span> },
+            { key: "description", title: "描述", render: (r) => <span className="block max-w-xs truncate">{r.description || "-"}</span> },
           ]}
           rows={details}
           loading={false}
           emptyText={selectedStepId ? "该步骤暂无明细" : "请选择左侧页面步骤"}
           emptyHint={selectedStepId ? "点击右上角「新建明细」开始" : undefined}
+          pagination
           rowActions={(r) => (
             <>
-              <button onClick={() => openEditDetail(r)} className="p-1 text-text-tertiary hover:text-accent" title="编辑"><Pencil className="w-3.5 h-3.5" /></button>
-              <button onClick={() => void delDetail(r)} className="p-1 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3.5 h-3.5" /></button>
+              <TextAction icon={<Pencil className="w-3 h-3" />} label="编辑" onClick={() => openEditDetail(r)} />
+              <Popconfirm title="确定删除该步骤明细？" onConfirm={() => void delDetail(r)}>
+                <TextAction icon={<Trash2 className="w-3 h-3" />} label="删除" danger onClick={() => {}} />
+              </Popconfirm>
             </>
           )}
         />
@@ -174,7 +179,7 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
 
           {(stepType === 0 || stepType === 1) && (
             <>
-              <Field label="元素 ID"><TextInput className="font-mono" value={form.elementId || ""} onChange={(e) => setForm({ ...form, elementId: e.target.value })} /></Field>
+              <Field label="元素 ID" required><TextInput className="font-mono" value={form.elementId || ""} onChange={(e) => setForm({ ...form, elementId: e.target.value })} /></Field>
               <Field label="操作键 opeKey"><TextInput value={form.opeKey || ""} onChange={(e) => setForm({ ...form, opeKey: e.target.value })} /></Field>
               <Field label={`操作值 opeValue（JSON${stepType === 1 ? "，断言含 expected 字段" : ""}）`}>
                 <TextArea rows={4} value={form.opeValue || ""} onChange={(e) => setForm({ ...form, opeValue: e.target.value })} placeholder={stepType === 1 ? '{"expected":"..."}' : "{}"} />
@@ -182,16 +187,16 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
             </>
           )}
           {stepType === 2 && (
-            <Field label="SQL 执行"><TextArea rows={5} value={form.sqlExecute || ""} onChange={(e) => setForm({ ...form, sqlExecute: e.target.value })} /></Field>
+            <Field label="SQL 执行" required><TextArea rows={5} value={form.sqlExecute || ""} onChange={(e) => setForm({ ...form, sqlExecute: e.target.value })} /></Field>
           )}
           {stepType === 3 && (
-            <Field label="自定义变量"><TextArea rows={4} value={form.custom || ""} onChange={(e) => setForm({ ...form, custom: e.target.value })} /></Field>
+            <Field label="自定义变量" required><TextArea rows={4} value={form.custom || ""} onChange={(e) => setForm({ ...form, custom: e.target.value })} /></Field>
           )}
           {stepType === 4 && (
-            <Field label="条件表达式"><TextArea rows={4} value={form.conditionValue || ""} onChange={(e) => setForm({ ...form, conditionValue: e.target.value })} /></Field>
+            <Field label="条件表达式" required><TextArea rows={4} value={form.conditionValue || ""} onChange={(e) => setForm({ ...form, conditionValue: e.target.value })} /></Field>
           )}
           {stepType === 5 && (
-            <Field label="Python 脚本"><TextArea rows={6} value={form.func || ""} onChange={(e) => setForm({ ...form, func: e.target.value })} /></Field>
+            <Field label="Python 脚本" required><TextArea rows={6} value={form.func || ""} onChange={(e) => setForm({ ...form, func: e.target.value })} /></Field>
           )}
 
           <div className="grid grid-cols-2 gap-3">

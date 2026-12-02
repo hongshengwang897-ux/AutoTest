@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
 import { wharttestService } from "@/api/services";
 import type { UiEnvConfig } from "@/types/wharttest";
-import { confirmAction } from "@/components/ConfirmDialog";
 import Modal from "@/components/ui/Modal";
-import DataTable from "@/components/ui/DataTable";
+import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
+import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
 import { Field, TextInput, TextArea, Select, Checkbox, Button, PageHeader } from "@/components/ui/Form";
 
-/** 环境配置管理 — baseURL / MySQL / 扩展配置（敏感字段后端自动脱敏） */
+/** 环境配置管理 — baseURL / MySQL / 扩展配置（敏感字段后端自动脱敏，WHartTest 模式） */
 export default function EnvConfigsManage({ projectId }: { projectId: string }) {
   const [items, setItems] = useState<UiEnvConfig[]>([]);
   const [loading, setLoading] = useState(false);
@@ -16,6 +16,7 @@ export default function EnvConfigsManage({ projectId }: { projectId: string }) {
   const [editing, setEditing] = useState<UiEnvConfig | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<Record<string, any>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -28,12 +29,13 @@ export default function EnvConfigsManage({ projectId }: { projectId: string }) {
   useEffect(() => { void load(); }, [load]);
 
   const openNew = () => {
-    setEditing(null);
+    setEditing(null); setErrors({});
     setForm({ name: "", baseUrl: "", isDefault: false, dbType: "mysql", mysqlConfig: "{}", extraConfig: "{}" });
     setShowForm(true);
   };
   const openEdit = (row: UiEnvConfig) => {
     setEditing(row);
+    setErrors({});
     setForm({
       name: row.name, baseUrl: row.baseUrl, isDefault: !!row.isDefault, dbType: row.dbType || "mysql",
       mysqlConfig: safeStr(row.mysqlConfig), extraConfig: safeStr(row.extraConfig),
@@ -41,6 +43,8 @@ export default function EnvConfigsManage({ projectId }: { projectId: string }) {
     setShowForm(true);
   };
   const save = async () => {
+    if (!String(form.name || "").trim()) { setErrors({ name: "请输入配置名称" }); return; }
+    setErrors({});
     setSaving(true);
     try {
       const payload = {
@@ -53,7 +57,6 @@ export default function EnvConfigsManage({ projectId }: { projectId: string }) {
     } catch { toast.error("JSON 字段格式错误，请检查"); } finally { setSaving(false); }
   };
   const del = async (row: UiEnvConfig) => {
-    if (!await confirmAction({ title: "删除环境配置？", message: `即将删除“${row.name}”。`, confirmLabel: "确认删除" })) return;
     const res = await wharttestService.uiEnvConfigs.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void load();
@@ -73,19 +76,25 @@ export default function EnvConfigsManage({ projectId }: { projectId: string }) {
       />
       <DataTable
         columns={[
-          { key: "name", title: "名称" },
-          { key: "baseUrl", title: "Base URL", render: (r) => <span className="block max-w-xs truncate font-mono text-text-secondary">{r.baseUrl}</span> },
-          { key: "dbType", title: "DB 类型", render: (r) => r.dbType || "—" },
-          { key: "isDefault", title: "默认", render: (r) => (r.isDefault ? "是" : "否") },
+          { key: "name", title: "名称", render: (r) => r.name || "-" },
+          { key: "baseUrl", title: "Base URL", render: (r) => r.baseUrl
+            ? <span title={r.baseUrl} className="block max-w-xs truncate font-mono text-accent">{r.baseUrl}</span>
+            : <span className="text-text-tertiary">-</span> },
+          { key: "dbType", title: "DB 类型", render: (r) => r.dbType || "-" },
+          { key: "isDefault", title: "默认", render: (r) => <Tag color={r.isDefault ? "green" : "gray"}>{r.isDefault ? "默认" : "—"}</Tag> },
+          { key: "dbStatus", title: "DB 读写", render: (r) => { const rw = Number(r.dbRudStatus) === 1; return <Tag color={rw ? "green" : "gray"}>{rw ? "可写" : "只读"}</Tag>; } },
         ]}
         rows={items}
         loading={loading}
         emptyText="暂无环境配置"
         emptyHint="点击右上角「新建」开始"
+        pagination
         rowActions={(r) => (
           <>
-            <button onClick={() => openEdit(r)} className="p-1 text-text-tertiary hover:text-accent" title="编辑"><Pencil className="w-3.5 h-3.5" /></button>
-            <button onClick={() => void del(r)} className="p-1 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3.5 h-3.5" /></button>
+            <TextAction icon={<Pencil className="w-3 h-3" />} label="编辑" onClick={() => openEdit(r)} />
+            <Popconfirm title={`确定删除该环境配置「${r.name}」？`} onConfirm={() => void del(r)}>
+              <TextAction icon={<Trash2 className="w-3 h-3" />} label="删除" danger onClick={() => {}} />
+            </Popconfirm>
           </>
         )}
       />
@@ -104,7 +113,7 @@ export default function EnvConfigsManage({ projectId }: { projectId: string }) {
       >
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
-            <Field label="名称"><TextInput value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+            <Field label="名称" required error={errors.name}><TextInput value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label="DB 类型">
               <Select value={form.dbType || "mysql"} onChange={(e) => setForm({ ...form, dbType: e.target.value })}>
                 {["mysql", "postgres", "sqlite"].map((t) => <option key={t} value={t}>{t}</option>)}
@@ -113,7 +122,8 @@ export default function EnvConfigsManage({ projectId }: { projectId: string }) {
           </div>
           <Field label="Base URL"><TextInput className="font-mono" value={form.baseUrl || ""} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} /></Field>
           <Checkbox label="设为默认环境" checked={!!form.isDefault} onChange={(e) => setForm({ ...form, isDefault: e.target.checked })} />
-          <Field label="MySQL 配置（JSON）"><TextArea rows={5} value={form.mysqlConfig || ""} onChange={(e) => setForm({ ...form, mysqlConfig: e.target.value })} placeholder='{"host":"...","password":"..."}' /></Field>
+          {/* mysqlConfig.password 由后端自动脱敏，编辑回显即显示 •••• */}
+          <Field label="MySQL 配置（JSON，password 回显为 ••••）"><TextArea rows={5} value={form.mysqlConfig || ""} onChange={(e) => setForm({ ...form, mysqlConfig: e.target.value })} placeholder='{"host":"...","password":"••••"}' /></Field>
           <Field label="扩展配置（JSON，password/token/secret 键运行时自动脱敏）"><TextArea rows={3} value={form.extraConfig || ""} onChange={(e) => setForm({ ...form, extraConfig: e.target.value })} placeholder="{}" /></Field>
         </div>
       </Modal>

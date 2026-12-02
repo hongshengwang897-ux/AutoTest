@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw, Play } from "lucide-react";
 import { wharttestService } from "@/api/services";
 import type { UiTestcase, UiPageSteps } from "@/types/wharttest";
-import { confirmAction } from "@/components/ConfirmDialog";
 import Modal from "@/components/ui/Modal";
-import DataTable from "@/components/ui/DataTable";
+import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
+import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
 import { Field, TextInput, TextArea, Select, Button, PageHeader } from "@/components/ui/Form";
 
-/** 测试用例管理 — 用例列表 + 引用步骤（case step）+ 运行 */
+/** 测试用例管理 — 用例列表 + 引用步骤（case step）+ 运行（WHartTest 模式） */
 export default function TestCasesManage({ projectId }: { projectId: string }) {
   const [cases, setCases] = useState<UiTestcase[]>([]);
   const [pageSteps, setPageSteps] = useState<UiPageSteps[]>([]);
@@ -51,6 +51,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     setShowForm(true);
   };
   const saveCase = async () => {
+    if (!String(form.name || "").trim()) { toast.warning("请输入用例名称"); return; }
     setSaving(true);
     try {
       const payload = { projectId, ...form };
@@ -62,7 +63,6 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     }
   };
   const delCase = async (row: UiTestcase) => {
-    if (!await confirmAction({ title: "删除用例？", message: `即将删除“${row.name}”。`, confirmLabel: "确认删除" })) return;
     await wharttestService.uiTestcases.remove(row.id);
     if (selectedId === row.id) setSelectedId("");
     void loadCases();
@@ -83,6 +83,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     setShowForm(true);
   };
   const saveStep = async () => {
+    if (!form.pageStepId) { toast.warning("请选择引用的页面步骤"); return; }
     setSaving(true);
     try {
       const payload = { projectId, testCaseId: selectedId, ...form, errorRetry: Number(form.errorRetry) || 0, caseSort: Number(form.caseSort) || 0 };
@@ -94,7 +95,6 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     }
   };
   const delStep = async (row: any) => {
-    if (!await confirmAction({ title: "删除引用步骤？", message: "即将删除该引用步骤。", confirmLabel: "确认删除" })) return;
     const res = await wharttestService.uiCaseStepDetails.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void loadSteps();
@@ -131,7 +131,9 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
               <span className="flex-1 truncate text-xs">{c.name}</span>
               <span className="text-[10px] text-text-tertiary mr-1">{c.level}</span>
               <button onClick={(e) => { e.stopPropagation(); openEdit(c); }} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-accent" title="编辑"><Pencil className="w-3 h-3" /></button>
-              <button onClick={(e) => { e.stopPropagation(); void delCase(c); }} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3 h-3" /></button>
+              <Popconfirm title={`确定删除该用例「${c.name}」？`} onConfirm={() => void delCase(c)}>
+                <button onClick={(e) => e.stopPropagation()} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3 h-3" /></button>
+              </Popconfirm>
             </div>
           ))}
           {cases.length === 0 && <div className="py-8 text-center text-xs text-text-tertiary">暂无用例</div>}
@@ -152,19 +154,24 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
         />
         <DataTable
           columns={[
-            { key: "caseSort", title: "排序" },
-            { key: "pageStepId", title: "页面步骤", render: (r) => pageStepName(r.pageStepId) },
-            { key: "errorRetry", title: "errorRetry" },
-            { key: "caseData", title: "caseData", render: (r) => <span className="block max-w-xs truncate font-mono text-text-secondary">{r.caseData}</span> },
+            { key: "caseSort", title: "排序", render: (r) => Number(r.caseSort) || 0 },
+            { key: "pageStepId", title: "页面步骤", render: (r) => <Tag color="blue">{pageStepName(r.pageStepId)}</Tag> },
+            { key: "errorRetry", title: "errorRetry", render: (r) => <Tag color="orange">{Number(r.errorRetry) || 0}</Tag> },
+            { key: "caseData", title: "caseData", render: (r) => r.caseData
+              ? <span title={r.caseData} className="block max-w-xs truncate font-mono text-accent">{r.caseData}</span>
+              : <span className="text-text-tertiary">-</span> },
           ]}
           rows={steps}
           loading={false}
           emptyText={selectedId ? "该用例暂无引用步骤" : "请选择左侧用例"}
           emptyHint={selectedId ? "点击右上角「新建引用步骤」开始" : undefined}
+          pagination
           rowActions={(r) => (
             <>
-              <button onClick={() => openEditStep(r)} className="p-1 text-text-tertiary hover:text-accent" title="编辑"><Pencil className="w-3.5 h-3.5" /></button>
-              <button onClick={() => void delStep(r)} className="p-1 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3.5 h-3.5" /></button>
+              <TextAction icon={<Pencil className="w-3 h-3" />} label="编辑" onClick={() => openEditStep(r)} />
+              <Popconfirm title="确定删除该引用步骤？" onConfirm={() => void delStep(r)}>
+                <TextAction icon={<Trash2 className="w-3 h-3" />} label="删除" danger onClick={() => {}} />
+              </Popconfirm>
             </>
           )}
         />
@@ -184,7 +191,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
       >
         {formKind === "case" ? (
           <div className="space-y-3">
-            <Field label="名称"><TextInput value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+            <Field label="名称" required><TextInput value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="级别">
                 <Select value={form.level || "P2"} onChange={(e) => setForm({ ...form, level: e.target.value })}>
@@ -197,7 +204,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
           </div>
         ) : (
           <div className="space-y-3">
-            <Field label="引用页面步骤">
+            <Field label="引用页面步骤" required>
               <Select value={form.pageStepId || ""} onChange={(e) => setForm({ ...form, pageStepId: e.target.value })}>
                 <option value="">（选择）</option>
                 {pageSteps.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}

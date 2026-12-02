@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw, HeartPulse } from "lucide-react";
 import { wharttestService } from "@/api/services";
 import type { Actuator } from "@/types/wharttest";
-import { confirmAction } from "@/components/ConfirmDialog";
 import Modal from "@/components/ui/Modal";
-import DataTable from "@/components/ui/DataTable";
+import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
+import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
 import { Field, TextInput, TextArea, Select, Checkbox, Button, PageHeader } from "@/components/ui/Form";
 
-/** 执行器管理 — 注册/心跳/能力/并发槽位 */
+/** 执行器管理 — 注册/心跳/能力/并发槽位（WHartTest 模式） */
 export default function ActuatorsManage({ projectId }: { projectId: string }) {
   const [items, setItems] = useState<Actuator[]>([]);
   const [loading, setLoading] = useState(false);
@@ -42,6 +42,7 @@ export default function ActuatorsManage({ projectId }: { projectId: string }) {
     setShowForm(true);
   };
   const save = async () => {
+    if (!String(form.name || "").trim()) { toast.warning("请输入执行器名称"); return; }
     setSaving(true);
     try {
       const payload = {
@@ -57,7 +58,6 @@ export default function ActuatorsManage({ projectId }: { projectId: string }) {
     } catch { toast.error("JSON 字段格式错误，请检查"); } finally { setSaving(false); }
   };
   const del = async (row: Actuator) => {
-    if (!await confirmAction({ title: "删除执行器？", message: `即将删除“${row.name}”。`, confirmLabel: "确认删除" })) return;
     const res = await wharttestService.uiActuators.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void load();
@@ -76,29 +76,35 @@ export default function ActuatorsManage({ projectId }: { projectId: string }) {
         actions={
           <>
             <Button variant="secondary" onClick={() => void load()} className="!py-1.5 !px-2.5" title="刷新"><RefreshCw className="w-3.5 h-3.5" /></Button>
-            <Button onClick={openNew} className="!py-1.5 !px-2.5"><Plus className="w-3.5 h-3.5" /> 注册</Button>
+            <Button onClick={openNew} className="!py-1.5 !px-2.5"><Plus className="w-3.5 h-3.5" /> 注册执行器</Button>
           </>
         }
       />
       <DataTable
         columns={[
-          { key: "name", title: "名称" },
-          { key: "defaultBrowser", title: "默认浏览器", render: (r) => <span className="font-mono">{r.defaultBrowser}</span> },
-          { key: "slots", title: "最大/忙时", render: (r) => <span className="font-mono">{Number(r.maxSlots) || 0}/{Number(r.busySlots) || 0}</span> },
-          { key: "available", title: "可用", render: (r) => { const available = Math.max(0, (Number(r.maxSlots) || 0) - (Number(r.busySlots) || 0)); return <span className={available > 0 ? "text-accent" : "text-text-tertiary"}>{available}</span>; } },
-          { key: "lastHeartbeat", title: "最近心跳", render: (r) => <span className="text-text-secondary">{r.lastHeartbeat || "—"}</span> },
-          { key: "os", title: "OS", render: (r) => r.os || "—" },
-          { key: "labels", title: "标签", render: (r) => <span className="font-mono text-text-secondary">{Array.isArray(r.labels) ? r.labels.join(", ") : "—"}</span> },
+          { key: "name", title: "名称", render: (r) => r.name || "-" },
+          { key: "browsers", title: "浏览器", render: (r) => <Tag color="blue">{Array.isArray(r.supportedBrowsers) && r.supportedBrowsers.length ? r.supportedBrowsers.join(", ") : "-"}</Tag> },
+          { key: "defaultBrowser", title: "默认浏览器", render: (r) => <span className="font-mono text-text-secondary">{r.defaultBrowser || "-"}</span> },
+          { key: "slots", title: "槽位", render: (r) => {
+            const max = Number(r.maxSlots) || 0, busy = Number(r.busySlots) || 0, avail = Math.max(0, max - busy);
+            return <span className="inline-flex items-center gap-1.5"><span className="font-mono text-text-secondary">{busy}/{max}</span><Tag color="green">{avail} 可用</Tag></span>;
+          } },
+          { key: "os", title: "系统", render: (r) => r.os || "-" },
+          { key: "lastHeartbeat", title: "心跳时间", render: (r) => <span className="text-text-secondary" title={r.lastHeartbeat || ""}>{relativeTime(r.lastHeartbeat)}</span> },
+          { key: "status", title: "状态", render: (r) => <Tag color={isOnline(r.lastHeartbeat) ? "green" : "gray"}>{isOnline(r.lastHeartbeat) ? "在线" : "离线"}</Tag> },
         ]}
         rows={items}
         loading={loading}
         emptyText="暂无执行器"
-        emptyHint="点击右上角「注册」开始"
+        emptyHint="点击右上角「注册执行器」开始"
+        pagination
         rowActions={(r) => (
           <>
-            <button onClick={() => void heartbeat(r)} className="p-1 text-text-tertiary hover:text-accent" title="心跳"><HeartPulse className="w-3.5 h-3.5" /></button>
-            <button onClick={() => openEdit(r)} className="p-1 text-text-tertiary hover:text-accent" title="编辑"><Pencil className="w-3.5 h-3.5" /></button>
-            <button onClick={() => void del(r)} className="p-1 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3.5 h-3.5" /></button>
+            <TextAction icon={<HeartPulse className="w-3 h-3" />} label="心跳" onClick={() => void heartbeat(r)} />
+            <TextAction icon={<Pencil className="w-3 h-3" />} label="编辑" onClick={() => openEdit(r)} />
+            <Popconfirm title={`确定删除该执行器「${r.name}」？`} onConfirm={() => void del(r)}>
+              <TextAction icon={<Trash2 className="w-3 h-3" />} label="删除" danger onClick={() => {}} />
+            </Popconfirm>
           </>
         )}
       />
@@ -117,7 +123,7 @@ export default function ActuatorsManage({ projectId }: { projectId: string }) {
       >
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
-            <Field label="名称"><TextInput value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+            <Field label="名称" required><TextInput value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label="默认浏览器">
               <Select value={form.defaultBrowser || "chromium"} onChange={(e) => setForm({ ...form, defaultBrowser: e.target.value })}>
                 {["chromium", "firefox", "webkit"].map((b) => <option key={b} value={b}>{b}</option>)}
@@ -140,6 +146,28 @@ export default function ActuatorsManage({ projectId }: { projectId: string }) {
       </Modal>
     </div>
   );
+}
+
+/** 相对时间（如「3 分钟前」） */
+function relativeTime(iso?: string): string {
+  if (!iso) return "—";
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return iso;
+  const diff = Date.now() - t;
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return "刚刚";
+  if (m < 60) return `${m} 分钟前`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} 小时前`;
+  return `${Math.floor(h / 24)} 天前`;
+}
+
+/** lastHeartbeat 5 分钟内视为在线 */
+function isOnline(iso?: string): boolean {
+  if (!iso) return false;
+  const t = new Date(iso).getTime();
+  if (!Number.isFinite(t)) return false;
+  return Date.now() - t < 5 * 60000;
 }
 
 function safeStr(v: unknown): string {

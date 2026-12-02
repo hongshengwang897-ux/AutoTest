@@ -1,22 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCw, ChevronDown, ChevronRight, Play, Activity } from "lucide-react";
+import { RefreshCw, ChevronDown, ChevronRight, Play, Activity, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { wharttestService } from "@/api/services";
 import type { UiExecution, UiTestcase } from "@/types/wharttest";
+import { TextAction, Tag } from "@/components/ui/DataTable";
+import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
 import { TextInput, Button } from "@/components/ui/Form";
 
-const STATUS_TEXT: Record<number, { label: string; cls: string }> = {
-  0: { label: "待执行", cls: "text-text-tertiary" },
-  1: { label: "执行中", cls: "text-accent" },
-  2: { label: "成功", cls: "text-success" },
-  3: { label: "失败", cls: "text-danger" },
-  4: { label: "错误", cls: "text-danger" },
+const STATUS_TEXT: Record<number, { label: string; color: "blue" | "green" | "red" | "gray" }> = {
+  0: { label: "等待", color: "gray" },
+  1: { label: "运行中", color: "blue" },
+  2: { label: "成功", color: "green" },
+  3: { label: "失败", color: "red" },
+  4: { label: "错误", color: "red" },
 };
 
 interface StepResult { stepId: string; name: string; stepType: number; status: string; message: string; duration: number; }
 
-/** 执行记录 + 批量执行 */
+/** 执行记录 + 批量执行（可展开行结构保留） */
 export default function ExecutionsManage({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
   const [items, setItems] = useState<UiExecution[]>([]);
@@ -58,6 +60,12 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
     } finally {
       setRunning(false);
     }
+  };
+
+  const remove = async (row: UiExecution) => {
+    const res = await wharttestService.uiExecutions.remove(row.id);
+    if (!res.ok) { toast.error(res.error || "删除失败"); return; }
+    toast.success("已删除"); void load();
   };
 
   const parseResults = (raw: unknown): StepResult[] => {
@@ -116,15 +124,15 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
                 <th className="text-left px-3 py-2 font-medium border-b border-border/50">触发</th>
                 <th className="text-left px-3 py-2 font-medium border-b border-border/50">耗时</th>
                 <th className="text-left px-3 py-2 font-medium border-b border-border/50">开始时间</th>
-                <th className="w-24 px-3 py-2 border-b border-border/50">操作</th>
+                <th className="w-32 px-3 py-2 border-b border-border/50">操作</th>
               </tr>
             </thead>
             <tbody>
               {items.map((row) => {
-                const st = STATUS_TEXT[Number(row.status)] || { label: String(row.status), cls: "" };
+                const st = STATUS_TEXT[Number(row.status)] || { label: String(row.status), color: "gray" as const };
                 const isOpen = expanded.has(row.id);
                 return (
-                  <ExecutionRow key={row.id} row={row} statusText={st} open={isOpen} onToggle={() => toggleExpand(row.id)} onTrace={() => navigate(`/ui-automation/trace/${row.id}`)} parseResults={parseResults} />
+                  <ExecutionRow key={row.id} row={row} status={st} open={isOpen} onToggle={() => toggleExpand(row.id)} onTrace={() => navigate(`/ui-automation/trace/${row.id}`)} onRemove={() => void remove(row)} parseResults={parseResults} />
                 );
               })}
               {items.length === 0 && <tr><td colSpan={7} className="px-3 py-10 text-center text-text-tertiary">暂无执行记录</td></tr>}
@@ -136,9 +144,9 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
   );
 }
 
-function ExecutionRow({ row, statusText, open, onToggle, onTrace, parseResults }: {
-  row: UiExecution; statusText: { label: string; cls: string }; open: boolean;
-  onToggle: () => void; onTrace: () => void; parseResults: (raw: unknown) => StepResult[];
+function ExecutionRow({ row, status, open, onToggle, onTrace, onRemove, parseResults }: {
+  row: UiExecution; status: { label: string; color: "blue" | "green" | "red" | "gray" }; open: boolean;
+  onToggle: () => void; onTrace: () => void; onRemove: () => void; parseResults: (raw: unknown) => StepResult[];
 }) {
   const results = parseResults(row.stepResults);
   return (
@@ -147,13 +155,18 @@ function ExecutionRow({ row, statusText, open, onToggle, onTrace, parseResults }
         <td className="px-2 py-2 border-b border-border/30">
           <button onClick={onToggle} className="p-0.5 text-text-tertiary hover:text-accent">{open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}</button>
         </td>
-        <td className="px-3 py-2 border-b border-border/30 font-mono text-text-secondary max-w-[10rem] truncate">{row.testCaseId}</td>
-        <td className={`px-3 py-2 border-b border-border/30 ${statusText.cls}`}>{statusText.label}</td>
+        <td className="px-3 py-2 border-b border-border/30 font-mono text-text-secondary max-w-[10rem] truncate" title={row.testCaseId}>{row.testCaseId}</td>
+        <td className="px-3 py-2 border-b border-border/30"><Tag color={status.color}>{status.label}</Tag></td>
         <td className="px-3 py-2 border-b border-border/30">{row.triggerType || "manual"}</td>
         <td className="px-3 py-2 border-b border-border/30">{Number(row.duration) || 0}ms</td>
         <td className="px-3 py-2 border-b border-border/30 text-text-secondary">{row.startTime || "—"}</td>
         <td className="px-3 py-2 border-b border-border/30 whitespace-nowrap">
-          <button onClick={onTrace} className="p-1 text-text-tertiary hover:text-accent" title="Trace"><Activity className="w-3.5 h-3.5" /></button>
+          <div className="inline-flex items-center gap-0.5">
+            <TextAction icon={<Activity className="w-3 h-3" />} label="Trace" onClick={onTrace} />
+            <Popconfirm title="确定删除该执行记录？" onConfirm={onRemove}>
+              <TextAction icon={<Trash2 className="w-3 h-3" />} label="删除" danger onClick={() => {}} />
+            </Popconfirm>
+          </div>
         </td>
       </tr>
       {open && (
