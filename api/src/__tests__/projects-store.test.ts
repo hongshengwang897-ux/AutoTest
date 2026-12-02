@@ -34,7 +34,7 @@ describe("projects store", () => {
     const store = createProjectStore(db);
     const created = store.create({ name: "旧名" });
     const updated = store.update(created.id, { name: "新名" });
-    expect(updated.name).toBe("新名");
+    expect(updated?.name).toBe("新名");
     expect(store.remove(created.id)).toBe(true);
     expect(store.list().some((p) => p.id === created.id)).toBe(false);
   });
