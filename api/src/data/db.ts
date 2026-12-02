@@ -586,6 +586,11 @@ export function compactRow(table: string, data: Record<string, any>): Record<str
   return result;
 }
 
+/** 获取数据库实例（供与 Express 解耦的 store 使用） */
+export function getDb(): DatabaseSync {
+  return db;
+}
+
 /** 关闭数据库（进程退出时调用） */
 export function closeDb(): void {
   db.close();
