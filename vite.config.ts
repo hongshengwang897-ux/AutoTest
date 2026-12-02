@@ -29,7 +29,8 @@ export default defineConfig(({ command }) => ({
     host: '0.0.0.0',
     port: 5173,
     proxy: {
-      '/api': {
+      // 用 ^/api/ 精确匹配 API 前缀，避免 /api-testing 等前端路由被误代理到后端
+      '^/api/': {
         target: 'http://127.0.0.1:3001',
         changeOrigin: true,
       },
