@@ -69,6 +69,10 @@ npm run dev
 | 性能测试 | `/api/performance-tests/*` | 性能场景、压测执行 |
 | 测试计划 | `/api/campaigns/*` | Campaign 编排 |
 | OpenAPI | `/api/docs/*` | API 文档 |
+| 项目 | `/api/projects/*` | 项目作用域管理 |
+| WHartTest 接口自动化 | `/api/wharttest/api/*` | 模块/接口/用例/任务/报告 |
+| WHartTest UI 自动化 | `/api/wharttest/ui/*` | 页面/元素/步骤/用例/执行/执行机 |
+| AI 能力 | `/api/ai/*` | LLM 配置/对话/用例生成 |
 
 ## 数据库
 
@@ -91,6 +95,12 @@ SQLite 单文件（`api/data/app.db`），共 **15 张表**：
 | `performance_runs` | 性能执行记录 |
 | `campaigns` | 测试计划 |
 | `settings` | 全局配置（key-value） |
+
+## WHartTest 改造
+
+- 接口自动化与 UI 自动化按 WHartTest 功能模型重构（模块树/接口定义/两类用例/步骤快照/任务报告；页面/元素/页面步骤/执行机/Trace）。
+- 旧数据迁移：`cd api && npm run build && node dist/migrate-wharttest.js`（可重复执行；回滚调用 rollbackMigration 或按 source_table 清理）。
+- AI 能力需在「AI 能力 → LLM 配置」页配置 OpenAI 兼容 API 后使用。
 
 ## 环境变量
 
@@ -118,6 +128,8 @@ cd api && npm run build
 │   │   ├── browser.ts    # Playwright 浏览器控制
 │   │   ├── scheduler.ts  # 定时调度
 │   │   ├── case-execution.ts  # 用例执行引擎
+│   │   ├── routes/wharttest-*.ts  # WHartTest 改造路由（接口/UI/AI）
+│   │   ├── migrate-wharttest.ts   # 旧数据迁移（可重复/可回滚）
 │   │   └── openapi.ts    # OpenAPI 自动生成
 │   └── data/app.db       # SQLite 数据库文件
 ├── src/                  # 前端
