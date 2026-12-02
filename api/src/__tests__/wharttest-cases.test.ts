@@ -38,4 +38,17 @@ describe("api case store", () => {
     expect(steps.map((s) => s.name)).toEqual(["step1", "step2"]);
     expect(steps[0].stepOrder).toBe(0);
   });
+
+  it("syncs only declared fields into step snapshot", () => {
+    const store = createCaseStore(db);
+    // 先创建接口定义（指定 id），再创建引用它的步骤
+    db.prepare("INSERT INTO api_interfaces (id, project_id, name, method, url, created_at, updated_at) VALUES (?,?,?,?,?,?,?)")
+      .run("i1", "p1", "login", "PUT", "/new", new Date().toISOString(), new Date().toISOString());
+    const tc = store.createScenario("p1", { name: "场景" });
+    const step = store.addScenarioStep("p1", tc.id, "login", snapshot("/old"), "i1");
+    store.syncStep("p1", step.id, ["method"]); // 仅同步 method
+    const updated = store.getScenarioStep("p1", step.id)!;
+    expect(updated.interfaceData.method).toBe("PUT");
+    expect(updated.interfaceData.url).toBe("/old");
+  });
 });

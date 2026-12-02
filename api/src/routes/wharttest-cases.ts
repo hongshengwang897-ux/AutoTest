@@ -186,7 +186,40 @@ export function createCaseStore(db: DatabaseSync) {
       return db.prepare("DELETE FROM api_interface_case_steps WHERE id=? AND project_id=?").run(stepId, projectId).changes > 0;
     },
 
-    // ── 同步（任务 5 扩展） ──
+    // ── 同步：接口定义 → 步骤快照（显式触发，字段白名单） ──
+    syncStep(projectId: string, stepId: string, fields: string[]) {
+      const step = this.getScenarioStep(projectId, stepId) || this.getInterfaceStep(projectId, stepId);
+      if (!step) return null;
+      const originId = step.originInterfaceId;
+      if (!originId) throw new Error("步骤未关联接口定义，无法同步");
+      const ifaceRow = db.prepare("SELECT * FROM api_interfaces WHERE id=? AND project_id=?").get(originId, projectId) as Record<string, any> | undefined;
+      if (!ifaceRow) throw new Error("关联的接口定义不存在");
+
+      const allowed = new Set(["method", "url", "headers", "params", "body"]);
+      const source: Record<string, any> = {
+        method: ifaceRow.method,
+        url: ifaceRow.url,
+        headers: parseJson(ifaceRow.headers, []),
+        params: parseJson(ifaceRow.params, []),
+        body: parseJson(ifaceRow.body, {}),
+      };
+      const oldData = { ...step.interfaceData };
+      const nextData = { ...oldData };
+      for (const field of fields) {
+        if (allowed.has(field) && field in source) nextData[field] = source[field];
+      }
+
+      const table = this.getScenarioStep(projectId, stepId) ? "api_testcase_steps" : "api_interface_case_steps";
+      const ts = now();
+      db.prepare(`UPDATE ${table} SET interface_data=?, sync_fields=?, last_sync_time=?, updated_at=? WHERE id=? AND project_id=?`)
+        .run(JSON.stringify(nextData), JSON.stringify(fields), ts, ts, stepId, projectId);
+      // 写同步审计历史
+      db.prepare(`INSERT INTO api_sync_history (id, project_id, config_id, old_data, new_data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)`)
+        .run(createId(), projectId, stepId, JSON.stringify(oldData), JSON.stringify(nextData), ts, ts);
+
+      return table === "api_testcase_steps" ? this.getScenarioStep(projectId, stepId) : this.getInterfaceStep(projectId, stepId);
+    },
+
     genericStore: (table: string) => createEntityStore(db, table),
   };
 }
