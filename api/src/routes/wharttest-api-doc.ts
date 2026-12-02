@@ -34,7 +34,7 @@ function toInterfaceRow(projectId: string, item: any, moduleId: string, opts: { 
     sql_params: "[]",
     sql_size: 0,
     status: "自测中",
-    constraints: "{}",
+    constraints: JSON.stringify(item.constraintSnapshot || {}),
     file_ids: "[]",
     created_at: now(),
     updated_at: now(),

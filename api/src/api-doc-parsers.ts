@@ -6,6 +6,7 @@
  * 解析结果统一为 ImportedInterface（对应 api_interfaces 表字段）。
  */
 import type { KeyValueItem } from "./api-test-runner.js";
+import { buildConstraintSnapshot } from "./wharttest/interface-detail.js";
 
 export interface ImportedInterface {
   name: string;
@@ -19,6 +20,8 @@ export interface ImportedInterface {
   body: string;
   /** 所属模块名（用于按标签/目录自动建模块） */
   moduleName: string;
+  /** 导入文档时固化的参数约束快照（WHartTest constraint_snapshot 语义） */
+  constraintSnapshot?: unknown;
 }
 
 export type ImportSourceType =
@@ -222,6 +225,17 @@ export function parseSwaggerDocument(doc: any): ImportedInterface[] {
       }
 
       result.push(item);
+      // 导入时固化参数约束快照（供详情页「预览」只读展示）
+      try {
+        item.constraintSnapshot = buildConstraintSnapshot({
+          method,
+          path,
+          operation: op,
+          documentFormat: String(doc.openapi ? "openapi" : "swagger"),
+          documentVersion: String(doc.openapi || doc.swagger || ""),
+          documentName: String(doc.info?.title || ""),
+        });
+      } catch { /* 快照失败不影响导入 */ }
     }
   }
   return result;
