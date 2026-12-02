@@ -9,6 +9,21 @@ import { toast } from "@/components/ui/Toast";
 import { Field, TextInput, TextArea, Select, Checkbox, Button, PageHeader } from "@/components/ui/Form";
 
 /** 环境配置管理 — baseURL / MySQL / 扩展配置（敏感字段后端自动脱敏，WHartTest 模式） */
+
+/** 后端脱敏标记（纯 ASCII，保证回传时能原样识别） */
+const SECRET_MASK = "__WHART_SECRET__";
+/** 展示用掩码 */
+const SECRET_DISPLAY = "••••••";
+
+/** 把 JSON 文本中的后端标记替换为展示掩码 */
+function toDisplayMask(text: string): string {
+  return text.split(SECRET_MASK).join(SECRET_DISPLAY);
+}
+/** 把展示掩码还原为后端标记（提交时） */
+function toBackendMask(text: string): string {
+  return text.split(SECRET_DISPLAY).join(SECRET_MASK);
+}
+
 export default function EnvConfigsManage({ projectId }: { projectId: string }) {
   const [items, setItems] = useState<UiEnvConfig[]>([]);
   const [loading, setLoading] = useState(false);
@@ -38,7 +53,7 @@ export default function EnvConfigsManage({ projectId }: { projectId: string }) {
     setErrors({});
     setForm({
       name: row.name, baseUrl: row.baseUrl, isDefault: !!row.isDefault, dbType: row.dbType || "mysql",
-      mysqlConfig: safeStr(row.mysqlConfig), extraConfig: safeStr(row.extraConfig),
+      mysqlConfig: toDisplayMask(safeStr(row.mysqlConfig)), extraConfig: toDisplayMask(safeStr(row.extraConfig)),
     });
     setShowForm(true);
   };
@@ -49,7 +64,8 @@ export default function EnvConfigsManage({ projectId }: { projectId: string }) {
     try {
       const payload = {
         projectId, name: form.name, baseUrl: form.baseUrl, isDefault: !!form.isDefault, dbType: form.dbType,
-        mysqlConfig: JSON.parse(form.mysqlConfig || "{}"), extraConfig: JSON.parse(form.extraConfig || "{}"),
+        // 展示掩码还原为后端标记；后端据此判定「保持原值不变」
+        mysqlConfig: JSON.parse(toBackendMask(form.mysqlConfig || "{}")), extraConfig: JSON.parse(toBackendMask(form.extraConfig || "{}")),
       };
       const res = editing ? await wharttestService.uiEnvConfigs.update(editing.id, payload) : await wharttestService.uiEnvConfigs.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
