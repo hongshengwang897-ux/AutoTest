@@ -21,6 +21,17 @@ const JSON_FIELDS: Record<string, string[]> = {
   api_reports: ["summary"],
   api_report_details: ["request", "response", "validators", "extracted_variables"],
   api_db_configs: ["connection_params"],
+  // SP3 UI 自动化表
+  ui_pages: [],
+  ui_elements: [],
+  ui_page_steps: ["flow_data", "file_ids"],
+  ui_page_step_details: ["ope_value"],
+  ui_testcases: ["front_custom", "front_sql", "posterior_sql", "parametrize", "file_ids"],
+  ui_case_step_details: ["case_data", "case_cache_data", "case_cache_ass", "result_data"],
+  ui_env_configs: ["mysql_config", "extra_config"],
+  ui_actuators: ["supported_browsers", "labels"],
+  ui_batch_executions: [],
+  ui_executions: ["environment", "step_results", "screenshots", "trace_data"],
 };
 
 const BOOLEAN_FIELDS: Record<string, string[]> = {
@@ -29,6 +40,13 @@ const BOOLEAN_FIELDS: Record<string, string[]> = {
   api_functions: ["is_active"],
   api_task_suites: ["fail_fast"],
   api_report_details: ["success"],
+  // SP3 UI 自动化表
+  ui_elements: ["is_iframe"],
+  ui_env_configs: ["is_default", "db_c_status", "db_rud_status"],
+  ui_actuators: ["supports_headed", "supports_headless", "is_open"],
+  ui_public_data: ["is_enabled"],
+  ui_auth_states: ["is_active"],
+  ui_page_steps: [],
 };
 
 const camel = (s: string) => s.replace(/_([a-z])/g, (_, c) => c.toUpperCase());

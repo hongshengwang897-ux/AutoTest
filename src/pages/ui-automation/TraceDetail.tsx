@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
 import { wharttestService } from "@/api/services";
+import { useProjectStore } from "@/store/projectStore";
 
 interface TraceStep { stepId: string; name: string; startedAt: string; endedAt: string; }
 
@@ -9,6 +10,7 @@ interface TraceStep { stepId: string; name: string; startedAt: string; endedAt: 
 export default function TraceDetail() {
   const { id } = useParams<{ id: string }>();
   const executionId = id || "";
+  const currentProjectId = useProjectStore((s) => s.currentProjectId);
   const [steps, setSteps] = useState<TraceStep[]>([]);
   const [log, setLog] = useState("");
   const [loading, setLoading] = useState(false);
@@ -17,7 +19,7 @@ export default function TraceDetail() {
   const load = async () => {
     if (!executionId) { setMessage("缺少执行 ID"); return; }
     setLoading(true);
-    const res = await wharttestService.getTrace(executionId);
+    const res = await wharttestService.getTrace(executionId, currentProjectId);
     if (res.ok) {
       let data: any = {};
       try { data = typeof res.data?.traceData === "string" ? JSON.parse(res.data.traceData) : (res.data?.traceData || {}); } catch { data = {}; }

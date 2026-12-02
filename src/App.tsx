@@ -8,6 +8,18 @@ import ConfirmDialogHost from "@/components/ConfirmDialog";
 import PromptDialogHost from "@/components/PromptDialog";
 import ComingSoon from "@/pages/ComingSoon";
 import ApiTestingHome from "@/pages/api-testing/ApiTestingHome";
+import UiAutomationHome from "@/pages/ui-automation/UiAutomationHome";
+import TraceDetail from "@/pages/ui-automation/TraceDetail";
+import AiChatPage from "@/pages/ai/AiChatPage";
+import AiConfigsPage from "@/pages/ai/AiConfigsPage";
+import { useProjectStore } from "@/store/projectStore";
+import type { ReactNode } from "react";
+
+/** 把当前 projectId 注入 WHartTest 新页面的路由包装器 */
+function ProjectAware({ children }: { children: (projectId: string) => ReactNode }) {
+  const projectId = useProjectStore((s) => s.currentProjectId);
+  return <>{children(projectId)}</>;
+}
 
 // 页面组件全部懒加载，配合 vite manualChunks 做代码分割，避免单 bundle 过大
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
@@ -131,12 +143,13 @@ function Layout() {
               {/* WHartTest 改造新路由 */}
               <Route path="/api-testing" element={<ApiTestingHome />} />
               <Route path="/api-testing/*" element={<ApiTestingHome />} />
-              <Route path="/ui-automation" element={<ComingSoon title="UI自动化" />} />
-              <Route path="/ui-automation/*" element={<ComingSoon title="UI自动化" />} />
+              <Route path="/ui-automation" element={<ProjectAware>{(pid) => <UiAutomationHome projectId={pid} />}</ProjectAware>} />
+              <Route path="/ui-automation/*" element={<ProjectAware>{(pid) => <UiAutomationHome projectId={pid} />}</ProjectAware>} />
+              <Route path="/ui-automation/trace/:id" element={<TraceDetail />} />
+              <Route path="/ai/chat" element={<ProjectAware>{(pid) => <AiChatPage projectId={pid} />}</ProjectAware>} />
+              <Route path="/ai/configs" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} />}</ProjectAware>} />
+              <Route path="/ai/prompts" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} />}</ProjectAware>} />
               <Route path="/task-center" element={<ComingSoon title="任务中心" />} />
-              <Route path="/ai/chat" element={<ComingSoon title="AI对话" />} />
-              <Route path="/ai/configs" element={<ComingSoon title="LLM 配置" />} />
-              <Route path="/ai/prompts" element={<ComingSoon title="提示词管理" />} />
             </Routes>
           </Suspense>
         </main>

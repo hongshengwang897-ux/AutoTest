@@ -135,7 +135,7 @@ export const wharttestService = {
     return post<Actuator>(`${API.wharttest.ui.actuators}/register`, data);
   },
   /** 获取执行 Trace（SP3 使用） */
-  getTrace(id: string) {
-    return get<{ traceData: string; log: string }>(API.wharttest.ui.trace(id));
+  getTrace(id: string, projectId: string) {
+    return get<{ traceData: string; log: string }>(API.wharttest.ui.trace(id), { params: { projectId } });
   },
 };
