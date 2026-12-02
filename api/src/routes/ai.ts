@@ -45,14 +45,28 @@ function messageItems(sessionId: string) {
     }));
 }
 
+/** 剔除 apiKey 明文，仅回传是否已配置标志 */
+function sanitizeConfig(item: any) {
+  if (!item) return item;
+  const { apiKey, ...rest } = item;
+  return { ...rest, apiKeyConfigured: !!apiKey };
+}
+
 // ── LLM 配置 ──
-router.get("/configs", (req, res) => res.json(configs.list(pid(req))));
+router.get("/configs", (req, res) => {
+  const { items, total } = configs.list(pid(req));
+  res.json({ items: items.map(sanitizeConfig), total });
+});
 router.get("/configs/:id", (req, res) => {
   const item = configs.get(pid(req), req.params.id);
   if (!item) { res.status(404).json({ error: "not found" }); return; }
-  res.json(item);
+  res.json(sanitizeConfig(item));
 });
-router.post("/configs", (req, res) => res.status(201).json(configs.create(req.body || {})));
+router.post("/configs", (req, res) => {
+  const projectId = pid(req);
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  res.status(201).json(sanitizeConfig(configs.create({ ...(req.body || {}), projectId })));
+});
 router.put("/configs/:id", (req, res) => {
   const item = configs.update(pid(req), req.params.id, req.body || {});
   if (!item) { res.status(404).json({ error: "not found" }); return; }
@@ -70,7 +84,11 @@ router.get("/prompts/:id", (req, res) => {
   if (!item) { res.status(404).json({ error: "not found" }); return; }
   res.json(item);
 });
-router.post("/prompts", (req, res) => res.status(201).json(prompts.create(req.body || {})));
+router.post("/prompts", (req, res) => {
+  const projectId = pid(req);
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  res.status(201).json(prompts.create({ ...(req.body || {}), projectId }));
+});
 router.put("/prompts/:id", (req, res) => {
   const item = prompts.update(pid(req), req.params.id, req.body || {});
   if (!item) { res.status(404).json({ error: "not found" }); return; }
@@ -108,6 +126,8 @@ router.delete("/sessions/:id", (req, res) => {
 
 // ── 会话消息 ──
 router.get("/sessions/:id/messages", (req, res) => {
+  const session = sessions.get(pid(req), req.params.id);
+  if (!session) { res.status(404).json({ error: "not found" }); return; }
   res.json({ items: messageItems(req.params.id) });
 });
 
@@ -182,6 +202,7 @@ router.post("/generate/api-case", async (req, res) => {
     let stepName = "";
     let lastInterfaceData: any = null;
     let repairNote = "";
+    let reportId = "";
 
     while (true) {
       attempt++;
@@ -223,6 +244,7 @@ router.post("/generate/api-case", async (req, res) => {
       });
       const report = await runApiTest(definition);
       finalStatus = report.status;
+      reportId = report.id || "";
 
       if (report.status === "success" || shouldStopRepair(attempt)) break;
 
@@ -230,14 +252,16 @@ router.post("/generate/api-case", async (req, res) => {
       repairNote = failed.length
         ? failed.map((a: any) => `${a.message || a.source}`).join("；")
         : (report.error_message || `执行状态 ${report.status}`);
+    }
 
-      // 用修复后的数据更新步骤
+    // 无论成功/失败，循环结束后统一把最后一次的 interfaceData 落库，避免修复结果未持久化
+    if (caseId && stepId && lastInterfaceData) {
       createCaseStore(getDb()).updateInterfaceStep(projectId, stepId, {
         interfaceData: lastInterfaceData,
       });
     }
 
-    res.json({ caseId, stepId, attempts: attempt, finalStatus, reportId: undefined });
+    res.json({ caseId, stepId, attempts: attempt, finalStatus, reportId });
   } catch (err: any) {
     res.status(400).json({ error: err?.message || "生成接口用例失败" });
   }

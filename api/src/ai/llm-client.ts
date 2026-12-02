@@ -65,7 +65,8 @@ function sleep(ms: number): Promise<void> {
 
 /**
  * 发起一次非流式对话补全。
- * 失败（网络错误 / 非 2xx）时重试 maxRetries 次（默认 2），重试间做简单退避。
+ * 网络错误 / 超时 / 429 / 5xx / 408 时重试 maxRetries 次（默认 2），重试间做简单退避；
+ * 其余 4xx 为确定性错误，直接抛出。
  */
 export async function chatComplete(
   config: LlmClientConfig,
@@ -94,6 +95,9 @@ export async function chatComplete(
       });
       if (!response.ok) {
         lastError = new Error(`LLM 返回 HTTP ${response.status}`);
+        // 仅对 429 / 5xx 重试；其余 4xx（除 408 请求超时）为确定性错误，直接抛出不重试
+        const retryableStatus = response.status === 429 || response.status === 408 || response.status >= 500;
+        if (!retryableStatus) throw lastError;
       } else {
         const data = (await response.json()) as any;
         const content = data?.choices?.[0]?.message?.content ?? "";
