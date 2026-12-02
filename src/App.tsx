@@ -7,6 +7,7 @@ import ErrorBoundary from "@/components/ErrorBoundary";
 import ConfirmDialogHost from "@/components/ConfirmDialog";
 import PromptDialogHost from "@/components/PromptDialog";
 import ComingSoon from "@/pages/ComingSoon";
+import ApiTestingHome from "@/pages/api-testing/ApiTestingHome";
 
 // 页面组件全部懒加载，配合 vite manualChunks 做代码分割，避免单 bundle 过大
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
@@ -127,9 +128,9 @@ function Layout() {
               <Route path="/schedules" element={<Schedules />} />
               <Route path="/alerts" element={<Alerts />} />
               <Route path="/settings" element={<Settings />} />
-              {/* WHartTest 改造新路由（占位页，SP2/SP3/SP4 替换） */}
-              <Route path="/api-testing" element={<ComingSoon title="接口自动化" />} />
-              <Route path="/api-testing/*" element={<ComingSoon title="接口自动化" />} />
+              {/* WHartTest 改造新路由 */}
+              <Route path="/api-testing" element={<ApiTestingHome />} />
+              <Route path="/api-testing/*" element={<ApiTestingHome />} />
               <Route path="/ui-automation" element={<ComingSoon title="UI自动化" />} />
               <Route path="/ui-automation/*" element={<ComingSoon title="UI自动化" />} />
               <Route path="/task-center" element={<ComingSoon title="任务中心" />} />
