@@ -5,10 +5,10 @@
 import { get, post, put, del } from "../client";
 import { API } from "../endpoints";
 import type {
-  ApiModule, UiModule, ApiInterface, ApiTestcase, ApiInterfaceCase,
+  ApiModule, UiModule, ApiInterface, ApiTestcase, ApiTestcaseStep, ApiInterfaceCase,
   ApiTaskSuite, ApiReport, UiPage, UiElement, UiPageSteps, UiTestcase,
   UiExecution, Actuator, UiPublicData, UiEnvConfig, UiAuthState,
-  LlmConfig, AiPrompt, ChatSession,
+  LlmConfig, AiPrompt, ChatSession, GlobalHeader, EnvVariable, DbConfig, CustomFunction,
 } from "@/types/wharttest";
 
 export type EntityKind = keyof typeof ENTITY_ENDPOINTS;
@@ -17,6 +17,12 @@ export type EntityKind = keyof typeof ENTITY_ENDPOINTS;
 export const ENTITY_ENDPOINTS = {
   apiModules: API.wharttest.api.modules,
   apiInterfaces: API.wharttest.api.interfaces,
+  apiGlobalHeaders: API.wharttest.api.globalHeaders,
+  apiEnvVariables: API.wharttest.api.envVariables,
+  apiDbConfigs: API.wharttest.api.dbConfigs,
+  apiFunctions: API.wharttest.api.functions,
+  apiTags: API.wharttest.api.tags,
+  apiCaseGroups: `${API.wharttest.api.caseGroups}`,
   apiTestcases: API.wharttest.api.testcases,
   apiInterfaceCases: API.wharttest.api.interfaceCases,
   apiTaskSuites: API.wharttest.api.taskSuites,
@@ -58,6 +64,17 @@ export function entityService<T extends { id: string }, K extends EntityKind>(ki
 export const wharttestService = {
   apiModules: entityService<ApiModule, "apiModules">("apiModules"),
   apiInterfaces: entityService<ApiInterface, "apiInterfaces">("apiInterfaces"),
+  apiGlobalHeaders: entityService<GlobalHeader, "apiGlobalHeaders">("apiGlobalHeaders"),
+  apiEnvVariables: entityService<EnvVariable, "apiEnvVariables">("apiEnvVariables"),
+  apiDbConfigs: entityService<DbConfig, "apiDbConfigs">("apiDbConfigs"),
+  apiFunctions: entityService<CustomFunction, "apiFunctions">("apiFunctions"),
+  apiTags: entityService<any, "apiTags">("apiTags"),
+  apiCaseGroups: entityService<any, "apiCaseGroups">("apiCaseGroups"),
+  apiTestcaseSteps: {
+    list(params?: Record<string, string | number | undefined>) {
+      return get<{ items: ApiTestcaseStep[]; total: number }>(API.wharttest.api.steps, { params });
+    },
+  },
   apiTestcases: entityService<ApiTestcase, "apiTestcases">("apiTestcases"),
   apiInterfaceCases: entityService<ApiInterfaceCase, "apiInterfaceCases">("apiInterfaceCases"),
   apiTaskSuites: entityService<ApiTaskSuite, "apiTaskSuites">("apiTaskSuites"),

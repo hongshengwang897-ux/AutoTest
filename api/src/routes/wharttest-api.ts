@@ -105,6 +105,18 @@ router.delete("/interface-steps/:stepId", (req, res) => {
   res.json({ ok: true });
 });
 
+// 所有步骤（供同步配置页选择）
+router.get("/steps", (req, res) => {
+  const pid = String(req.query.projectId || "");
+  const map = (r: Record<string, any>) => ({
+    id: (r as any).id || "", projectId: r.project_id || "", parentId: r.parentId || "",
+    name: r.name || "", interfaceData: (() => { try { return typeof r.interface_data === "string" ? JSON.parse(r.interface_data) : r.interface_data; } catch { return {}; } })(),
+  });
+  const scenarioWithId = (getDb().prepare("SELECT id, testcase_id AS parentId, name, interface_data, project_id FROM api_testcase_steps WHERE project_id=?").all(pid) as Record<string, any>[]).map(map);
+  const interfaceWithId = (getDb().prepare("SELECT id, case_id AS parentId, name, interface_data, project_id FROM api_interface_case_steps WHERE project_id=?").all(pid) as Record<string, any>[]).map(map);
+  res.json({ items: [...scenarioWithId, ...interfaceWithId] });
+});
+
 // ── 同步配置 ──
 router.use("/sync-configs", crudRouter("api_sync_configs"));
 router.post("/sync", (req, res) => {
