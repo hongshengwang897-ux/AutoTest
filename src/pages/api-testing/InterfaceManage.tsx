@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, RefreshCw, Upload } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Plus, Pencil, Trash2, RefreshCw, Upload, List, FileText } from "lucide-react";
 import ModuleTree from "@/components/ModuleTree";
 import { wharttestService } from "@/api/services";
 import type { ApiInterface, ApiModule } from "@/types/wharttest";
@@ -10,8 +10,9 @@ import { Field, TextInput, TextArea, Select, Button } from "@/components/ui/Form
 import { toast } from "@/components/ui/Toast";
 import ImportDialog from "@/components/ui/ImportDialog";
 import ExportMenu from "@/components/ui/ExportMenu";
+import InterfaceDetail, { toDraft, type InterfaceDraft, type RunResult } from "@/components/api/InterfaceDetail";
 
-/** 页签 1：接口管理 — 左侧模块树 + 右侧接口定义 CRUD */
+/** 页签 1：接口管理 — WHartTest 模式：列表 / 详情 双视图 */
 export default function InterfaceManage({ projectId }: { projectId: string }) {
   const [modules, setModules] = useState<ApiModule[]>([]);
   const [selectedModuleId, setSelectedModuleId] = useState("");
@@ -23,6 +24,12 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
   const [form, setForm] = useState<Record<string, any>>({});
   const [saving, setSaving] = useState(false);
 
+  // 详情视图状态
+  const [viewMode, setViewMode] = useState<"list" | "detail">("list");
+  const [activeId, setActiveId] = useState("");
+  const [draft, setDraft] = useState<InterfaceDraft | null>(null);
+  const [environmentId, setEnvironmentId] = useState("");
+
   const loadModules = async () => {
     const res = await wharttestService.apiModules.list({ projectId });
     if (res.ok) setModules(res.data.items);
@@ -32,9 +39,28 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
     if (res.ok) setItems(res.data.items);
     else toast.error(res.error || "加载接口失败");
   };
+  const loadEnvironments = async () => {
+    const res = await wharttestService.uiEnvConfigs.list({ projectId });
+    if (res.ok && res.data.items[0]) setEnvironmentId((prev) => prev || res.data.items[0].id);
+  };
 
   useEffect(() => { void loadModules(); }, [projectId]);
   useEffect(() => { void loadItems(); }, [projectId, selectedModuleId]);
+  useEffect(() => { void loadEnvironments(); }, [projectId]);
+
+  const filteredItems = useMemo(() => {
+    const kw = search.trim().toLowerCase();
+    if (!kw) return items;
+    return items.filter((i) => i.name.toLowerCase().includes(kw) || String(i.url || "").toLowerCase().includes(kw));
+  }, [items, search]);
+
+  const activeInterface = useMemo(() => items.find((i) => i.id === activeId) || null, [items, activeId]);
+
+  // 切换接口时载入草稿
+  useEffect(() => {
+    if (!activeInterface) { setDraft(null); return; }
+    setDraft(toDraft(activeInterface));
+  }, [activeInterface?.id]);
 
   const openNew = () => {
     setEditing(null);
@@ -53,7 +79,6 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
     setShowForm(true);
   };
   const save = async () => {
-    setSaving(true);
     try {
       const payload = {
         ...form, projectId, moduleId: form.moduleId || selectedModuleId,
@@ -63,14 +88,18 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
       };
       const res = editing ? await wharttestService.apiInterfaces.update(editing.id, payload) : await wharttestService.apiInterfaces.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
-      toast.success("已保存"); setShowForm(false); void loadItems();
+      toast.success(editing ? "已更新" : "已创建");
+      setShowForm(false);
+      void loadItems();
+      if (!editing) { setActiveId(res.data.id); setViewMode("detail"); }
     } catch { toast.error("JSON 字段格式错误，请检查"); }
-    finally { setSaving(false); }
   };
   const del = async (row: ApiInterface) => {
     const res = await wharttestService.apiInterfaces.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
-    toast.success("已删除"); void loadItems();
+    toast.success("已删除");
+    if (activeId === row.id) { setActiveId(""); setViewMode("list"); }
+    void loadItems();
   };
   const createModule = async (parentId: string, level: number) => {
     const name = window.prompt("新模块名称");
@@ -80,27 +109,68 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
     void loadModules();
   };
   const deleteModule = async (id: string) => {
-    await wharttestService.apiModules.remove(id);
+    const res = await wharttestService.apiModules.remove(id);
+    if (!res.ok) { toast.error(res.error || "删除模块失败"); return; }
     if (selectedModuleId === id) setSelectedModuleId("");
     void loadModules();
   };
 
-  const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((i) => i.name.toLowerCase().includes(q) || (i.url || "").toLowerCase().includes(q));
-  }, [items, search]);
+  /** 详情页保存 */
+  const saveDetail = async () => {
+    if (!draft) return;
+    if (!draft.name.trim()) { toast.warning("请输入接口名称"); return; }
+    if (!draft.moduleId) { toast.warning("请选择模块"); return; }
+    if (!draft.url.trim()) { toast.warning("请输入请求路径"); return; }
+    setSaving(true);
+    try {
+      const payload = {
+        projectId,
+        name: draft.name,
+        method: draft.method,
+        url: draft.url,
+        moduleId: draft.moduleId,
+        status: draft.status,
+        headers: JSON.stringify(draft.headers),
+        params: JSON.stringify(draft.params),
+        pathParams: JSON.stringify(draft.pathParams),
+        body: JSON.stringify(draft.body),
+        constraints: JSON.stringify(activeInterface?.constraints || {}),
+      };
+      const res = activeId
+        ? await wharttestService.apiInterfaces.update(activeId, payload)
+        : await wharttestService.apiInterfaces.create(payload);
+      if (!res.ok) { toast.error(res.error || "保存失败"); return; }
+      toast.success("保存成功");
+      if (!activeId) setActiveId(res.data.id);
+      void loadItems();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** 详情页调试 */
+  const runDetail = async (d: InterfaceDraft): Promise<RunResult | null> => {
+    const res = await wharttestService.runInterface(activeId, projectId, {
+      environmentId,
+      method: d.method,
+      url: d.url,
+      headers: d.headers,
+      params: d.params,
+      validators: d.validators,
+    });
+    if (!res.ok) { toast.error(res.error || "调试失败"); return null; }
+    return res.data as unknown as RunResult;
+  };
 
   const tableColumns: Column<ApiInterface>[] = [
-    { key: "name", title: "名称", render: (r) => <span className="text-text">{r.name || "-"}</span> },
+    { key: "name", title: "名称" },
     { key: "type", title: "类型", render: (r) => <Tag color="blue">{r.type}</Tag> },
-    { key: "method", title: "方法", render: (r) => (r.type === "http" ? <span className="font-mono text-accent">{r.method}</span> : <span className="text-text-tertiary">-</span>) },
+    { key: "method", title: "方法", render: (r) => <span className="font-mono text-accent">{r.method}</span> },
     {
-      key: "url", title: "URL / SQL",
+      key: "url", title: "URL",
       render: (r) => {
-        const val = r.type === "http" ? r.url : r.sql;
-        if (!val) return <span className="text-text-tertiary">-</span>;
-        return <span title={val} className="block max-w-xs truncate font-mono text-accent">{val}</span>;
+        const val = String(r.url || "");
+        return val ? <span title={val} className="block max-w-xs truncate font-mono text-accent">{val}</span> : <span className="text-text-tertiary">-</span>;
       },
     },
     { key: "status", title: "状态", render: (r) => (r.status ? <Tag color="gray">{r.status}</Tag> : <span className="text-text-tertiary">-</span>) },
@@ -114,14 +184,36 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
         <ModuleTree nodes={modules} selectedId={selectedModuleId} onSelect={(id) => setSelectedModuleId(id)} onCreate={(p, l) => void createModule(p, l)} onDelete={(id) => void deleteModule(id)} title="接口模块" />
         <button onClick={() => { setSelectedModuleId(""); void loadItems(); }} className="mt-2 w-full text-center text-[11px] text-text-tertiary hover:text-accent">显示全部接口</button>
       </aside>
+
       <section className="flex-1 min-w-0 flex flex-col">
+        {/* 工具栏 */}
         <div className="flex items-center justify-between mb-4 shrink-0">
           <div className="flex items-center gap-2">
-            <Select value={selectedModuleId} onChange={(e) => setSelectedModuleId(e.target.value)} className="!w-[180px]" aria-label="模块筛选">
-              <option value="">全部模块</option>
-              {modules.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </Select>
-            <TextInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索接口名称/URL" className="!w-[260px]" />
+            {/* 列表/详情切换 */}
+            <div className="flex gap-1 mr-1">
+              <button
+                onClick={() => setViewMode("list")}
+                className={`flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] transition-colors ${viewMode === "list" ? "bg-accent/10 text-accent font-medium" : "bg-bg-elevated text-text-tertiary hover:text-text"}`}
+              >
+                <List className="w-3.5 h-3.5" /> 列表
+              </button>
+              <button
+                onClick={() => setViewMode("detail")}
+                disabled={!activeId}
+                className={`flex items-center gap-1 rounded-md px-2.5 py-1.5 text-[11px] transition-colors disabled:opacity-40 ${viewMode === "detail" ? "bg-accent/10 text-accent font-medium" : "bg-bg-elevated text-text-tertiary hover:text-text"}`}
+              >
+                <FileText className="w-3.5 h-3.5" /> 详情
+              </button>
+            </div>
+            {viewMode === "list" && (
+              <>
+                <Select value={selectedModuleId} onChange={(e) => setSelectedModuleId(e.target.value)} className="!w-[180px]" aria-label="模块筛选">
+                  <option value="">全部模块</option>
+                  {modules.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </Select>
+                <TextInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索接口名称/URL" className="!w-[260px]" />
+              </>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-text-tertiary">{selectedModuleName} · 共 {filteredItems.length} 条</span>
@@ -131,20 +223,40 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
             <Button onClick={openNew} className="!py-1.5 !px-2.5"><Plus className="w-3.5 h-3.5" /> 新建接口</Button>
           </div>
         </div>
-        <DataTable
-          columns={tableColumns}
-          rows={filteredItems}
-          pagination
-          rowActions={(row) => (
-            <>
-              <TextAction icon={<Pencil className="w-3.5 h-3.5" />} label="编辑" onClick={() => openEdit(row)} />
-              <Popconfirm title="删除该接口定义？" okText="删除" onConfirm={() => void del(row)}>
-                <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => {}} />
-              </Popconfirm>
-            </>
-          )}
-          emptyText="暂无接口定义，点击「新建接口」开始"
-        />
+
+        {viewMode === "list" ? (
+          <DataTable
+            columns={tableColumns}
+            rows={filteredItems}
+            pagination
+            onRowClick={(row) => { setActiveId(row.id); setViewMode("detail"); }}
+            rowActions={(row) => (
+              <>
+                <TextAction icon={<Pencil className="w-3.5 h-3.5" />} label="编辑" onClick={() => openEdit(row)} />
+                <Popconfirm title="删除该接口定义？" okText="删除" onConfirm={() => void del(row)}>
+                  <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => {}} />
+                </Popconfirm>
+              </>
+            )}
+            emptyText="暂无接口定义，点击「新建接口」开始"
+          />
+        ) : (
+          draft ? (
+            <InterfaceDetail
+              projectId={projectId}
+              modules={modules}
+              environmentId={environmentId}
+              draft={draft}
+              onDraftChange={setDraft}
+              onSave={() => void saveDetail()}
+              saving={saving}
+              interfaceId={activeId}
+              onRun={runDetail}
+            />
+          ) : (
+            <div className="flex-1 flex items-center justify-center text-xs text-text-tertiary">请从列表中选择一个接口</div>
+          )
+        )}
       </section>
 
       <Modal

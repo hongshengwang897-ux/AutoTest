@@ -102,8 +102,29 @@ export const wharttestService = {
   aiPrompts: entityService<AiPrompt, "aiPrompts">("aiPrompts"),
   aiSessions: entityService<ChatSession, "aiSessions">("aiSessions"),
 
-  /** 接口文档导入（文本内容，WHartTest 契约） */
-  importApiDocument(payload: {
+  /** 接口调试（发送请求，返回状态码/耗时/响应/断言结果） */
+  runInterface(id: string, projectId: string, payload: {
+    environmentId?: string;
+    method?: string;
+    url?: string;
+    headers?: Array<{ key: string; value: string; enabled?: boolean }>;
+    params?: Array<{ key: string; value: string; enabled?: boolean }>;
+    validators?: Array<Record<string, any>>;
+    variables?: Record<string, string>;
+  }) {
+    return post<{
+      status_code: number | null;
+      elapsed: number;
+      response: { content: string; content_size: number; headers: Record<string, string> };
+      request: { method: string; url: string; headers: any[]; body: string };
+      validation_results: any[];
+      extracted_variables: Record<string, string>;
+      error_message: string;
+      status: string;
+    }>(API.wharttest.api.interfaceRun(id), { projectId, ...payload });
+  },
+
+  /** 接口文档导入（文本内容，WHartTest 契约） */  importApiDocument(payload: {
     projectId: string;
     sourceType: string;
     content?: string;
