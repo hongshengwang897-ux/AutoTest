@@ -4,6 +4,7 @@ import { crudRouter } from "./wharttest-entities.js";
 import { resolveEnvVariables, detectEnvCycle } from "./wharttest-env-resolve.js";
 import { createCaseStore } from "./wharttest-cases.js";
 import { createTaskStore } from "./wharttest-tasks.js";
+import apiDocRouter from "./wharttest-api-doc.js";
 
 const router = Router();
 const caseStore = createCaseStore(getDb());
@@ -11,6 +12,8 @@ const taskStore = createTaskStore(getDb());
 
 // 8 类实体通用 CRUD
 router.use("/modules", crudRouter("api_modules"));
+// 导入/导出必须先于通用 CRUD 注册，避免被 /interfaces/:id 拦截
+router.use("/interfaces", apiDocRouter);
 router.use("/interfaces", crudRouter("api_interfaces"));
 router.use("/global-headers", crudRouter("api_global_headers"));
 router.use("/db-configs", crudRouter("api_db_configs"));
