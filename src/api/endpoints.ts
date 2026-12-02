@@ -4,6 +4,53 @@
 const BASE = "/api";
 
 export const API = {
+  // Projects / 项目作用域（WHartTest 改造）
+  projects: `${BASE}/projects`,
+  project: (id: string) => `${BASE}/projects/${id}`,
+
+  // WHartTest 改造 — 接口自动化 / UI 自动化 / AI
+  wharttest: {
+    api: {
+      modules: `${BASE}/wharttest/api/modules`,
+      module: (id: string) => `${BASE}/wharttest/api/modules/${id}`,
+      interfaces: `${BASE}/wharttest/api/interfaces`,
+      interface: (id: string) => `${BASE}/wharttest/api/interfaces/${id}`,
+      globalHeaders: `${BASE}/wharttest/api/global-headers`,
+      envVariables: `${BASE}/wharttest/api/env-variables`,
+      dbConfigs: `${BASE}/wharttest/api/db-configs`,
+      functions: `${BASE}/wharttest/api/functions`,
+      tags: `${BASE}/wharttest/api/tags`,
+      testcases: `${BASE}/wharttest/api/testcases`,
+      testcase: (id: string) => `${BASE}/wharttest/api/testcases/${id}`,
+      interfaceCases: `${BASE}/wharttest/api/interface-cases`,
+      taskSuites: `${BASE}/wharttest/api/task-suites`,
+      reports: `${BASE}/wharttest/api/reports`,
+    },
+    ui: {
+      modules: `${BASE}/wharttest/ui/modules`,
+      module: (id: string) => `${BASE}/wharttest/ui/modules/${id}`,
+      pages: `${BASE}/wharttest/ui/pages`,
+      elements: `${BASE}/wharttest/ui/elements`,
+      pageSteps: `${BASE}/wharttest/ui/page-steps`,
+      testcases: `${BASE}/wharttest/ui/testcases`,
+      testcase: (id: string) => `${BASE}/wharttest/ui/testcases/${id}`,
+      executions: `${BASE}/wharttest/ui/executions`,
+      trace: (id: string) => `${BASE}/wharttest/ui/executions/${id}/trace`,
+      actuators: `${BASE}/wharttest/ui/actuators`,
+      publicData: `${BASE}/wharttest/ui/public-data`,
+      envConfigs: `${BASE}/wharttest/ui/env-configs`,
+      authStates: `${BASE}/wharttest/ui/auth-states`,
+    },
+  },
+  ai: {
+    configs: `${BASE}/ai/configs`,
+    prompts: `${BASE}/ai/prompts`,
+    sessions: `${BASE}/ai/sessions`,
+    chat: `${BASE}/ai/chat`,
+    generateApiCase: `${BASE}/ai/generate/api-case`,
+    generateUiCase: `${BASE}/ai/generate/ui-case`,
+  },
+
   // Dashboard
   stats: `${BASE}/stats`,
 
