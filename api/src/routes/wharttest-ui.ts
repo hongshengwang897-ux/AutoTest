@@ -22,6 +22,9 @@ router.use("/executions", crudRouter("ui_executions"));
 
 const pid = (req: any) => String(req.query.projectId || req.body?.projectId || "");
 
+// 别名：前端 service 的 uiCaseStepDetails 指向 /testcases-case-steps，与 /case-step-details 同源同表
+router.use("/testcases-case-steps", crudRouter("ui_case_step_details"));
+
 // ── 运行端点 ──
 
 /** POST /testcases/:id/run — 执行单个 UI 用例，产出一条 ui_executions 行 */
