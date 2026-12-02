@@ -1,0 +1,113 @@
+/**
+ * SP4 AI — LLM 客户端
+ *
+ * 面向 OpenAI 兼容的 /chat/completions 接口；apiUrl 已含 /v1 之类前缀，
+ * 直接拼接 /chat/completions。非流式即可（stream:false）。
+ * 网络错误 / 非 2xx 按 config.maxRetries 重试，用 AbortController 做超时。
+ */
+
+export interface ChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface LlmClientConfig {
+  apiUrl: string;
+  apiKey: string;
+  model: string;
+  maxRetries?: number;
+  requestTimeout?: number;
+}
+
+export interface ChatCompleteResult {
+  content: string;
+  tokensUsed: number;
+}
+
+const DEFAULT_MAX_RETRIES = 2;
+const DEFAULT_TIMEOUT_MS = 60000;
+
+/** system 提示词在最前，随后历史，最后用户消息 */
+export function buildChatMessages(
+  system: string,
+  history: ChatMessage[],
+  user: string
+): ChatMessage[] {
+  const messages: ChatMessage[] = [];
+  if (system) messages.push({ role: "system", content: system });
+  for (const item of history || []) messages.push({ role: item.role, content: item.content });
+  messages.push({ role: "user", content: user });
+  return messages;
+}
+
+/** 从 SSE 文本中提取 delta.content 序列，遇 data: [DONE] 结束 */
+export function extractSseDeltas(text: string): string[] {
+  const deltas: string[] = [];
+  for (const line of String(text || "").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) continue;
+    const payload = trimmed.slice(5).trim();
+    if (!payload || payload === "[DONE]") continue;
+    try {
+      const json = JSON.parse(payload) as any;
+      const delta = json?.choices?.[0]?.delta?.content;
+      if (typeof delta === "string" && delta.length > 0) deltas.push(delta);
+    } catch {
+      // 忽略无法解析的事件行
+    }
+  }
+  return deltas;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * 发起一次非流式对话补全。
+ * 失败（网络错误 / 非 2xx）时重试 maxRetries 次（默认 2），重试间做简单退避。
+ */
+export async function chatComplete(
+  config: LlmClientConfig,
+  messages: ChatMessage[]
+): Promise<ChatCompleteResult> {
+  const maxRetries = typeof config.maxRetries === "number" ? config.maxRetries : DEFAULT_MAX_RETRIES;
+  const timeoutMs = typeof config.requestTimeout === "number" && config.requestTimeout > 0
+    ? config.requestTimeout
+    : DEFAULT_TIMEOUT_MS;
+  const url = `${config.apiUrl.replace(/\/+$/, "")}/chat/completions`;
+  const body = JSON.stringify({ model: config.model, messages, stream: false });
+
+  let lastError: Error = new Error("LLM 请求失败");
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${config.apiKey}`,
+        },
+        body,
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        lastError = new Error(`LLM 返回 HTTP ${response.status}`);
+      } else {
+        const data = (await response.json()) as any;
+        const content = data?.choices?.[0]?.message?.content ?? "";
+        const tokensUsed = data?.usage?.total_tokens ?? 0;
+        return { content: String(content), tokensUsed: Number(tokensUsed) || 0 };
+      }
+    } catch (error: any) {
+      lastError = error?.name === "AbortError"
+        ? new Error(`LLM 请求超时（${timeoutMs}ms）`)
+        : (error instanceof Error ? error : new Error(String(error)));
+    } finally {
+      clearTimeout(timer);
+    }
+    if (attempt < maxRetries) await sleep(Math.min(500 * (attempt + 1), 2000));
+  }
+  throw lastError;
+}
