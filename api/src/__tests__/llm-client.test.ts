@@ -85,4 +85,26 @@ describe("chatComplete", () => {
     await expect(chatComplete({ ...config, maxRetries: 1, requestTimeout: 5000 }, [])).rejects.toThrow();
     expect(fn).toHaveBeenCalledTimes(2);
   });
+
+  it("does not retry deterministic 4xx (except 408/429)", async () => {
+    const fn = vi.fn(async () => ({
+      ok: false, status: 401, json: async () => ({}),
+    } as unknown as Response));
+    vi.stubGlobal("fetch", fn);
+    await expect(chatComplete({ ...config, maxRetries: 3, requestTimeout: 5000 }, [])).rejects.toThrow("HTTP 401");
+    expect(fn).toHaveBeenCalledTimes(1); // 确定性错误立即失败，不重试
+  });
+
+  it("retries on 429 and 5xx", async () => {
+    const fn = vi.fn()
+      .mockImplementationOnce(async () => ({ ok: false, status: 429, json: async () => ({}) } as unknown as Response))
+      .mockImplementationOnce(async () => ({ ok: false, status: 503, json: async () => ({}) } as unknown as Response))
+      .mockImplementationOnce(async () => ({
+        ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "ok" } }], usage: { total_tokens: 1 } }),
+      } as unknown as Response));
+    vi.stubGlobal("fetch", fn);
+    const res = await chatComplete({ ...config, maxRetries: 2, requestTimeout: 5000 }, []);
+    expect(res.content).toBe("ok");
+    expect(fn).toHaveBeenCalledTimes(3);
+  });
 });

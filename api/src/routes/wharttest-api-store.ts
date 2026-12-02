@@ -32,6 +32,11 @@ const JSON_FIELDS: Record<string, string[]> = {
   ui_actuators: ["supported_browsers", "labels"],
   ui_batch_executions: [],
   ui_executions: ["environment", "step_results", "screenshots", "trace_data"],
+  // SP4 AI 表
+  ai_llm_configs: [],
+  ai_prompts: [],
+  ai_chat_sessions: [],
+  ai_chat_messages: ["metadata"],
 };
 
 const BOOLEAN_FIELDS: Record<string, string[]> = {
@@ -39,6 +44,9 @@ const BOOLEAN_FIELDS: Record<string, string[]> = {
   api_db_configs: ["is_active"],
   api_functions: ["is_active"],
   api_task_suites: ["fail_fast"],
+  // SP4 AI 表
+  ai_llm_configs: ["supports_vision", "enable_streaming", "is_active"],
+  ai_prompts: ["is_active"],
   api_report_details: ["success"],
   // SP3 UI 自动化表
   ui_elements: ["is_iframe"],

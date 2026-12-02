@@ -24,4 +24,54 @@ describe("wharttest ui store", () => {
     expect(Number(fetched?.busySlots)).toBe(1);
     expect(Number(fetched?.maxSlots)).toBe(2);
   });
+
+  it("ui_env_configs JSON 字段与布尔字段读写回环（P1 修复回归）", () => {
+    const store = createEntityStore(db, "ui_env_configs");
+    const created = store.create({
+      projectId: "p1", name: "dev", baseUrl: "http://x",
+      mysqlConfig: { host: "h", password: "secret" },
+      extraConfig: { token: "abc" },
+      isDefault: true, dbCStatus: 1, dbRudStatus: 0,
+    });
+    expect(created.mysqlConfig).toEqual({ host: "h", password: "secret" });
+    expect(created.extraConfig).toEqual({ token: "abc" });
+    const fetched = store.get("p1", created.id);
+    expect(fetched?.mysqlConfig).toEqual({ host: "h", password: "secret" });
+    expect(fetched?.isDefault).toBe(true); // 布尔（0/1 存储，expand 转回）
+    expect(fetched?.dbCStatus).toBe(true);
+    expect(fetched?.dbRudStatus).toBe(false);
+  });
+
+  it("ui_actuators JSON 字段与布尔字段读写回环（P1 修复回归）", () => {
+    const store = createEntityStore(db, "ui_actuators");
+    const created = store.create({
+      projectId: "p1", name: "local",
+      supportedBrowsers: ["chromium", "firefox"], labels: ["win", "v1"],
+      supportsHeaded: true, supportsHeadless: false, isOpen: true,
+      maxSlots: 3, busySlots: 1,
+    });
+    expect(created.supportedBrowsers).toEqual(["chromium", "firefox"]);
+    expect(created.labels).toEqual(["win", "v1"]);
+    const fetched = store.get("p1", created.id);
+    expect(fetched?.supportedBrowsers).toEqual(["chromium", "firefox"]);
+    expect(fetched?.supportsHeaded).toBe(true);
+    expect(fetched?.supportsHeadless).toBe(false);
+    expect(fetched?.isOpen).toBe(true);
+  });
+
+  it("ui_executions JSON 字段（environment/step_results/trace_data）读写回环", () => {
+    const store = createEntityStore(db, "ui_executions");
+    const created = store.create({
+      projectId: "p1", testCaseId: "tc1", status: 2, triggerType: "manual",
+      environment: { baseUrl: "http://x" },
+      stepResults: [{ stepId: "s1", name: "n", status: "success", duration: 5 }],
+      traceData: { steps: [{ stepId: "s1" }] },
+      log: "line1\nline2",
+    });
+    expect(created.stepResults).toEqual([{ stepId: "s1", name: "n", status: "success", duration: 5 }]);
+    const fetched = store.get("p1", created.id);
+    expect(fetched?.environment).toEqual({ baseUrl: "http://x" });
+    expect(fetched?.traceData).toEqual({ steps: [{ stepId: "s1" }] });
+    expect(fetched?.log).toBe("line1\nline2");
+  });
 });

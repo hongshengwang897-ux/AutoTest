@@ -80,6 +80,8 @@ export async function chatComplete(
   const body = JSON.stringify({ model: config.model, messages, stream: false });
 
   let lastError: Error = new Error("LLM 请求失败");
+  // 确定性 4xx（除 408/429）不应重试：置位后在循环外抛出，避免 throw 被自身 catch 吞掉
+  let fatalStatus = false;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -95,9 +97,9 @@ export async function chatComplete(
       });
       if (!response.ok) {
         lastError = new Error(`LLM 返回 HTTP ${response.status}`);
-        // 仅对 429 / 5xx 重试；其余 4xx（除 408 请求超时）为确定性错误，直接抛出不重试
+        // 仅对 429 / 408 / 5xx 重试；其余 4xx 为确定性错误，直接失败
         const retryableStatus = response.status === 429 || response.status === 408 || response.status >= 500;
-        if (!retryableStatus) throw lastError;
+        if (!retryableStatus) { fatalStatus = true; break; }
       } else {
         const data = (await response.json()) as any;
         const content = data?.choices?.[0]?.message?.content ?? "";
@@ -111,7 +113,7 @@ export async function chatComplete(
     } finally {
       clearTimeout(timer);
     }
-    if (attempt < maxRetries) await sleep(Math.min(500 * (attempt + 1), 2000));
+    if (attempt < maxRetries && !fatalStatus) await sleep(Math.min(500 * (attempt + 1), 2000));
   }
   throw lastError;
 }
