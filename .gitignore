@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# 本地临时构建目录（TEMP 指向工作区时产生）
+.tmp-build/
+
 # Thesis / writing materials (kept out of the code repo)
 论文/
 
