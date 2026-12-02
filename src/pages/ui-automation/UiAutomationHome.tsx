@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { wharttestService } from "@/api/services";
 import ModuleTree from "@/components/ModuleTree";
 import type { UiModule } from "@/types/wharttest";
 import { confirmAction } from "@/components/ConfirmDialog";
 import { promptAction } from "@/components/PromptDialog";
 import { toast } from "@/components/ui/Toast";
+import FullscreenButton from "@/components/ui/FullscreenButton";
 import PagesManage from "./PagesManage";
 import PageStepsManage from "./PageStepsManage";
 import TestCasesManage from "./TestCasesManage";
@@ -31,6 +32,8 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
   const [modules, setModules] = useState<UiModule[]>([]);
   const [selectedModuleId, setSelectedModuleId] = useState("");
   const [activeTab, setActiveTab] = useState<TabKey>("pages");
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLElement>(null);
 
   const loadModules = async () => {
     const res = await wharttestService.uiModules.list({ projectId });
@@ -69,24 +72,32 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
   };
 
   return (
-    <div className="h-full flex gap-3">
-      <aside className="w-56 shrink-0 rounded-lg border border-border/60 bg-bg-card p-2 flex flex-col">
+    <div ref={layoutRef} className="h-full flex gap-2.5">
+      {/* 左侧模块面板（WHartTest ModulePanel：280px 卡片 + 阴影） */}
+      <aside className="w-[280px] shrink-0 rounded-lg bg-bg-card shadow-[0_0_10px_rgba(0,0,0,0.15)] overflow-hidden">
         <ModuleTree
           nodes={modules}
           selectedId={selectedModuleId}
           onSelect={(id) => setSelectedModuleId(id)}
           onCreate={(p, l) => void createModule(p, l)}
           onDelete={(id) => void deleteModule(id)}
-          title="UI 模块"
+          title="模块管理"
         />
       </aside>
-      <section className="flex-1 min-w-0 flex flex-col">
-        <div className="flex flex-wrap gap-1 mb-3 shrink-0">
-          {TABS.map((t) => (
+      {/* 右侧内容卡片（圆角 8px + 阴影 + padding 20px + 全屏按钮） */}
+      <section ref={contentRef} className="relative flex-1 min-w-0 flex flex-col rounded-lg bg-bg-card shadow-[0_0_10px_rgba(0,0,0,0.15)] p-5">
+        <FullscreenButton targetRef={contentRef} />
+        {/* card-gutter 页签（WHartTest a-tabs type=card-gutter 风格） */}
+        <div className="flex items-center gap-1 mb-3 shrink-0 border-b border-border/60 pr-10">
+          {TABS.map((t, i) => (
             <button
               key={t.key}
               onClick={() => setActiveTab(t.key)}
-              className={`rounded-lg px-3 py-1.5 text-xs border-b-2 transition-colors ${activeTab === t.key ? "bg-accent/10 text-accent border-accent font-medium" : "border-transparent text-text-secondary hover:text-accent"}`}
+              className={`whitespace-nowrap rounded-t-md border border-b-0 px-3.5 py-1.5 text-xs transition-colors ${
+                i > 0 ? "-ml-px" : ""
+              } ${activeTab === t.key
+                ? "border-border/60 bg-bg-card text-accent font-medium"
+                : "border-transparent bg-bg-elevated/60 text-text-tertiary hover:text-accent"}`}
             >
               {t.label}
             </button>

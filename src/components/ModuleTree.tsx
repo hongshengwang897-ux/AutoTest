@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { ChevronRight, Folder, FolderOpen, Plus, Pencil, Trash2, GripVertical } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronRight, Folder, FolderOpen, Pencil, Trash2, Search, MoreHorizontal } from "lucide-react";
 import type { ModuleNode } from "@/types/wharttest";
 import { promptAction } from "@/components/PromptDialog";
+import { confirmAction } from "@/components/ConfirmDialog";
 
 export interface ModuleNodeInput {
   id: string;
@@ -80,13 +81,30 @@ interface ModuleTreeProps {
   title?: string;
 }
 
-/** 通用 5 级模块树：支持展开/选择/新建/重命名/删除/排序 */
+/** 通用 5 级模块树（WHartTest ModulePanel 风格：标题 + 搜索 + 「操作」下拉 + show-line 树） */
 export default function ModuleTree({
-  nodes, selectedId, onSelect, onCreate, onRename, onDelete, onReorder, title,
+  nodes, selectedId, onSelect, onCreate, onRename, onDelete, onReorder, title = "模块管理",
 }: ModuleTreeProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [keyword, setKeyword] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
   const tree = buildModuleTree(nodes);
+
+  // 搜索过滤（保留含关键词的节点及其祖先链）
+  const filtered = useMemo(() => {
+    const kw = keyword.trim().toLowerCase();
+    if (!kw) return tree;
+    const filter = (list: ModuleNode[]): ModuleNode[] =>
+      list.reduce<ModuleNode[]>((acc, n) => {
+        const children = filter(n.children);
+        if (n.name.toLowerCase().includes(kw) || children.length) acc.push({ ...n, children });
+        return acc;
+      }, []);
+    return filter(tree);
+  }, [tree, keyword]);
+
   const canCreate = (level: number) => level < MAX_LEVEL;
+  const selectedNode = useMemo(() => flattenTree(tree).find((n) => n.id === selectedId) || null, [tree, selectedId]);
 
   const toggle = (id: string) => setCollapsed((prev) => {
     const next = new Set(prev);
@@ -94,55 +112,115 @@ export default function ModuleTree({
     return next;
   });
 
+  // 「操作」下拉动作（WHartTest：添加根模块/添加子模块/编辑模块/删除模块）
+  const runAction = async (action: "addRoot" | "addChild" | "edit" | "delete") => {
+    if (action === "addRoot") { await onCreate?.("", 1); return; }
+    if (!selectedNode) { await confirmAction({ title: "提示", message: "请先选择一个模块", confirmLabel: "知道了" }); return; }
+    if (action === "addChild") {
+      if (!canCreate(selectedNode.level)) return;
+      await onCreate?.(selectedNode.id, selectedNode.level + 1);
+      return;
+    }
+    if (action === "edit") {
+      const name = await promptAction({ title: "编辑模块", label: "模块名称", initialValue: selectedNode.name });
+      if (name?.trim()) onRename?.(selectedNode.id, name.trim());
+      return;
+    }
+    if (action === "delete") {
+      if (selectedNode.children.length > 0) { await confirmAction({ title: "无法删除", message: "该模块下存在子模块，请先删除子模块。", confirmLabel: "知道了" }); return; }
+      const ok = await confirmAction({ title: "确认删除", message: `确定要删除模块 "${selectedNode.name}" 吗？`, confirmLabel: "确认" });
+      if (ok) onDelete?.(selectedNode.id);
+    }
+  };
+
   const renderNode = (node: ModuleNode): React.ReactNode => {
     const expanded = !collapsed.has(node.id);
     const hasChildren = node.children.length > 0;
     return (
-      <div key={node.id} className="mb-0.5">
-        <div
-          className={`group flex items-center rounded hover:bg-bg-elevated/70 ${selectedId === node.id ? "bg-accent/10" : ""}`}
-        >
+      <div key={node.id} className="relative">
+        <div className={`group relative flex items-center rounded-md pr-1 transition-colors ${selectedId === node.id ? "bg-accent/10" : "hover:bg-bg-elevated/70"}`}>
+          {/* show-line 连接线 */}
+          <div className="absolute left-[13px] top-0 h-full w-px bg-border/50" aria-hidden />
           <button type="button" onClick={() => toggle(node.id)} disabled={!hasChildren}
-            className="flex h-7 w-6 shrink-0 items-center justify-center text-text-tertiary disabled:opacity-30"
+            className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center bg-bg-card text-text-tertiary disabled:opacity-0 ${hasChildren ? "" : "opacity-0"}`}
             aria-label={expanded ? "折叠" : "展开"}>
             <ChevronRight className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-90" : ""}`} />
           </button>
           <button type="button" onClick={() => onSelect?.(node.id)}
-            className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left text-xs">
-            {expanded ? <FolderOpen className="h-4 w-4 shrink-0 text-accent" /> : <Folder className="h-4 w-4 shrink-0 text-text-secondary" />}
+            className={`relative z-10 flex min-w-0 flex-1 items-center gap-1.5 bg-bg-card py-1.5 text-left text-xs ${selectedId === node.id ? "font-medium text-accent" : "text-text-secondary"}`}>
+            {expanded ? <FolderOpen className="h-4 w-4 shrink-0 text-accent" /> : <Folder className="h-4 w-4 shrink-0 text-text-tertiary" />}
             <span className="min-w-0 flex-1 truncate">{node.name}</span>
-            <span className="text-[10px] text-text-tertiary">L{node.level}</span>
           </button>
-          {onReorder && (
-            <span className="hidden group-hover:flex items-center">
-              <button type="button" onClick={() => onReorder(node.id, "up")} title="上移" className="px-1 text-text-tertiary hover:text-accent">↑</button>
-              <button type="button" onClick={() => onReorder(node.id, "down")} title="下移" className="px-1 text-text-tertiary hover:text-accent">↓</button>
-            </span>
-          )}
-          {onCreate && canCreate(node.level) && (
-            <button type="button" onClick={() => onCreate(node.id, node.level + 1)} title="新建子模块" className="hidden group-hover:flex p-1 text-text-tertiary hover:text-accent"><Plus className="h-3.5 w-3.5" /></button>
-          )}
           {onRename && (
-            <button type="button" onClick={async () => { const name = await promptAction({ title: "重命名模块", label: "模块名称", initialValue: node.name }); if (name?.trim()) onRename(node.id, name.trim()); }} title="重命名" className="hidden group-hover:flex p-1 text-text-tertiary hover:text-accent"><Pencil className="h-3.5 w-3.5" /></button>
+            <button type="button" onClick={async () => { const name = await promptAction({ title: "编辑模块", label: "模块名称", initialValue: node.name }); if (name?.trim()) onRename(node.id, name.trim()); }} title="编辑" className="relative z-10 hidden group-hover:flex bg-bg-card p-1 text-text-tertiary hover:text-accent"><Pencil className="h-3 w-3" /></button>
           )}
           {onDelete && (
-            <button type="button" onClick={() => onDelete(node.id)} title="删除" className="hidden group-hover:flex p-1 text-text-tertiary hover:text-danger"><Trash2 className="h-3.5 w-3.5" /></button>
+            <button type="button" onClick={() => onDelete(node.id)} title="删除" className="relative z-10 hidden group-hover:flex bg-bg-card p-1 text-text-tertiary hover:text-danger"><Trash2 className="h-3 w-3" /></button>
           )}
-          <GripVertical className="h-3.5 w-3.5 text-text-tertiary opacity-40" />
         </div>
-        {expanded && hasChildren && <div className="ml-4 border-l border-border/50 pl-1">{node.children.map(renderNode)}</div>}
+        {expanded && hasChildren && <div className="ml-[13px] border-l border-border/50 pl-0">{node.children.map(renderNode)}</div>}
       </div>
     );
   };
 
   return (
-    <div className="h-full overflow-auto">
-      {title && <div className="mb-2 flex items-center justify-between px-1">
-        <span className="text-xs font-semibold text-text-secondary">{title}</span>
-        {onCreate && <button type="button" onClick={() => onCreate("", 1)} className="flex items-center gap-1 text-xs text-text-tertiary hover:text-accent"><Plus className="h-3.5 w-3.5" /> 新建</button>}
-      </div>}
-      {tree.length === 0 && <div className="py-8 text-center text-xs text-text-tertiary">暂无模块</div>}
-      {tree.map(renderNode)}
+    <div className="flex h-full flex-col">
+      {/* 标题栏（WHartTest 卡片标题风） */}
+      <div className="flex items-center justify-between border-b border-border/60 px-4 py-3 shrink-0">
+        <span className="text-xs font-semibold text-text">{title}</span>
+      </div>
+      {/* 搜索 + 操作下拉 */}
+      <div className="space-y-2.5 border-b border-border/60 px-4 py-3 shrink-0">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-tertiary" />
+          <input
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            placeholder="请输入模块名称"
+            className="w-full rounded-md border border-border/60 bg-bg-elevated py-1.5 pl-8 pr-2 text-xs text-text outline-none transition-colors focus:border-accent"
+          />
+        </div>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setMenuOpen((v) => !v)}
+            className="flex w-20 items-center justify-center gap-1 rounded-md bg-accent px-2 py-1 text-xs font-medium text-white transition-colors hover:bg-accent-hover"
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" /> 操作
+          </button>
+          {menuOpen && (
+            <>
+              <div className="fixed inset-0 z-20" onClick={() => setMenuOpen(false)} />
+              <div className="absolute left-0 top-full z-30 mt-1 w-32 overflow-hidden rounded-md border border-border bg-bg-card py-1 shadow-lg">
+                {([
+                  ["addRoot", "添加根模块", true],
+                  ["addChild", "添加子模块", !!selectedNode && canCreate(selectedNode.level)],
+                  ["edit", "编辑模块", !!selectedNode],
+                  ["delete", "删除模块", !!selectedNode],
+                ] as const).map(([action, label, enabled]) => (
+                  <button
+                    key={action}
+                    disabled={!enabled}
+                    onClick={() => { setMenuOpen(false); void runAction(action); }}
+                    className="block w-full px-3 py-1.5 text-center text-xs text-text-secondary transition-colors hover:bg-bg-elevated hover:text-text disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      {/* 树 */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3">
+        {filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-10 text-text-tertiary">
+            <Folder className="mb-2 h-8 w-8 opacity-40" />
+            <div className="text-xs">{keyword ? "无匹配模块" : "暂无模块数据"}</div>
+          </div>
+        ) : filtered.map(renderNode)}
+      </div>
     </div>
   );
 }
