@@ -51,9 +51,11 @@ const promptFields: FieldDef[] = [
   { key: "isActive", label: "启用", type: "checkbox" },
 ];
 
-/** SP4：LLM 配置 + 提示词管理（两个页签） */
-export default function AiConfigsPage({ projectId }: { projectId: string }) {
-  const [tab, setTab] = useState<"llm" | "prompts">("llm");
+/** SP4：LLM 配置 + 提示词管理（两个页签；侧边栏两个菜单分别定位到对应页签） */
+export default function AiConfigsPage({ projectId, initialTab = "llm" }: { projectId: string; initialTab?: "llm" | "prompts" }) {
+  const [tab, setTab] = useState<"llm" | "prompts">(initialTab);
+  // 路由变化时跟随菜单定位（同一组件在 /ai/configs 与 /ai/prompts 间复用）
+  useEffect(() => { setTab(initialTab); setShowForm(false); setEditing(null); }, [initialTab]);
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<any | null>(null);

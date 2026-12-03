@@ -62,8 +62,8 @@ const pageTitles: Record<string, string[]> = {
   "/task-center": ["首页", "任务中心"],
   "/testcases": ["首页", "测试用例"],
   "/ai/chat": ["首页", "AI 会话"],
-  "/ai/configs": ["首页", "系统设置", "LLM 配置"],
-  "/ai/prompts": ["首页", "系统设置", "提示词管理"],
+  "/ai/configs": ["首页", "AI 能力", "LLM 配置"],
+  "/ai/prompts": ["首页", "AI 能力", "提示词管理"],
 };
 
 /** AutoTest 新增路由：精确/前缀匹配面包屑 */
@@ -138,8 +138,8 @@ function Layout() {
               <Route path="/ui-automation/*" element={<ProjectAware>{(pid) => <UiAutomationHome projectId={pid} />}</ProjectAware>} />
               <Route path="/ui-automation/trace/:id" element={<TraceDetail />} />
               <Route path="/ai/chat" element={<ProjectAware>{(pid) => <AiChatPage projectId={pid} />}</ProjectAware>} />
-              <Route path="/ai/configs" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} />}</ProjectAware>} />
-              <Route path="/ai/prompts" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} />}</ProjectAware>} />
+              <Route path="/ai/configs" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} initialTab="llm" />}</ProjectAware>} />
+              <Route path="/ai/prompts" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} initialTab="prompts" />}</ProjectAware>} />
               <Route path="/task-center" element={<ProjectAware>{(pid) => <TaskCenter projectId={pid} />}</ProjectAware>} />
               <Route path="/testcases" element={<ProjectAware>{(pid) => <TestCaseCenter projectId={pid} />}</ProjectAware>} />
             </Routes>
