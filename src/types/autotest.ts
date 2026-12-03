@@ -459,3 +459,12 @@ export interface TestSuite extends EntityBase {
   maxConcurrentTasks: number;
   caseIds: string[];
 }
+
+// ── 提示词模板库 ──
+export interface PromptTemplate {
+  id?: string;
+  name: string;
+  type: string;
+  description: string;
+  content: string;
+}

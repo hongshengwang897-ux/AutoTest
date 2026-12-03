@@ -60,6 +60,7 @@ export const API = {
     configs: `${BASE}/ai/configs`,
     config: (id: string) => `${BASE}/ai/configs/${id}`,
     configTest: (id: string) => `${BASE}/ai/configs/${id}/test`,
+    promptTemplates: `${BASE}/ai/prompt-templates`,
     prompts: `${BASE}/ai/prompts`,
     prompt: (id: string) => `${BASE}/ai/prompts/${id}`,
     sessions: `${BASE}/ai/sessions`,

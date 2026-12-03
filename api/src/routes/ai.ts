@@ -12,6 +12,7 @@ import { toApiTestDefinition } from "./autotest-tasks.js";
 import { runApiTest } from "../api-test-runner.js";
 import { chatComplete, buildChatMessages, fetchModels } from "../ai/llm-client.js";
 import { buildApiCasePrompt, buildUiCasePrompt, parseModelJson, shouldStopRepair } from "./ai-orchestrator.js";
+import { PROMPT_TEMPLATES } from "../data/prompt-templates.js";
 
 const router = Router();
 const configs = createEntityStore(getDb(), "ai_llm_configs");
@@ -118,6 +119,11 @@ router.post("/configs/:id/test", async (req, res) => {
 });
 
 // ── 提示词 ──
+/** GET /prompt-templates — 内置提示词模板库（只读，供一键导入） */
+router.get("/prompt-templates", (_req, res) => {
+  res.json({ items: PROMPT_TEMPLATES.map((t, i) => ({ id: String(i), ... t })), total: PROMPT_TEMPLATES.length });
+});
+
 router.get("/prompts", (req, res) => res.json(prompts.list(pid(req))));
 router.get("/prompts/:id", (req, res) => {
   const item = prompts.get(pid(req), req.params.id);

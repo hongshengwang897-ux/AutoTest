@@ -10,7 +10,7 @@ import type {
   UiExecution, Actuator, UiPublicData, UiEnvConfig, UiAuthState,
   LlmConfig, AiPrompt, ChatSession, GlobalHeader, EnvVariable, DbConfig, CustomFunction,
   ScheduledTask, TaskFormData, TaskExecution,
-  TestcaseModule, TestcaseStep, FunctionalTestcase, TestSuite, ReviewStatus,
+  TestcaseModule, TestcaseStep, FunctionalTestcase, TestSuite, ReviewStatus, PromptTemplate,
 } from "@/types/autotest";
 
 /** 测试用例保存载荷（表单字段为宽松 string，后端做合法值兜底） */
@@ -115,6 +115,12 @@ export const autotestService = {
   uiBatchExecutions: entityService<any, "uiBatchExecutions">("uiBatchExecutions"),
   aiConfigs: entityService<LlmConfig, "aiConfigs">("aiConfigs"),
   aiPrompts: entityService<AiPrompt, "aiPrompts">("aiPrompts"),
+  /** 内置提示词模板库（只读） */
+  promptTemplates: {
+    list() {
+      return get<{ items: Array<PromptTemplate & { id: string }>; total: number }>(API.ai.promptTemplates);
+    },
+  },
   aiSessions: entityService<ChatSession, "aiSessions">("aiSessions"),
 
   /** 接口调试（发送请求，返回状态码/耗时/响应/断言结果） */

@@ -6,7 +6,8 @@ import { toast } from "@/components/ui/Toast";
 import Modal from "@/components/ui/Modal";
 import DataTable, { type Column } from "@/components/ui/DataTable";
 import { Field, TextInput, TextArea, Select, Checkbox, Button, PageHeader } from "@/components/ui/Form";
-import type { LlmConfig, AiPrompt } from "@/types/autotest";
+import type { LlmConfig, AiPrompt, PromptTemplate } from "@/types/autotest";
+import PromptTemplateModal from "./PromptTemplateModal";
 
 const PROVIDER_OPTIONS = [
   { value: "openai_compatible", label: "OpenAI 兼容" },
@@ -62,6 +63,7 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
   const [testing, setTesting] = useState<string | null>(null);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [fetchingModels, setFetchingModels] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
 
   const fields = tab === "llm" ? llmFields : promptFields;
 
@@ -154,6 +156,15 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
     void load();
   };
 
+  /** 从模板库导入：填充到新建表单 */
+  const useTemplate = (tpl: PromptTemplate) => {
+    setTab("prompts");
+    setEditing(null);
+    setForm({ name: tpl.name, type: tpl.type, content: tpl.content, isActive: true });
+    setShowForm(true);
+    toast.success("模板已填入，可修改后保存");
+  };
+
   const columns: Column<any>[] = tab === "llm"
     ? [
         { key: "name", title: "名称" },
@@ -187,6 +198,9 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
         count={items.length}
         actions={
           <>
+            {tab === "prompts" && (
+              <Button variant="secondary" onClick={() => setTemplateOpen(true)} className="!py-1.5 !px-2.5">模板库</Button>
+            )}
             <Button variant="secondary" onClick={() => void load()} title="刷新"><RefreshCw className="w-3.5 h-3.5" /></Button>
             <Button onClick={openNew}><Plus className="w-3.5 h-3.5" /> 新建</Button>
           </>
@@ -267,6 +281,8 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
           )}
         </div>
       </Modal>
+
+      <PromptTemplateModal open={templateOpen} onClose={() => setTemplateOpen(false)} onUse={useTemplate} />
     </div>
   );
 }
