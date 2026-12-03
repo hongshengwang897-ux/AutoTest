@@ -50,10 +50,10 @@ export default function PromptDialogHost() {
     if (normalized) finish(request, normalized);
   };
 
-  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true" aria-labelledby="global-prompt-title" onMouseDown={(event) => { if (event.target === event.currentTarget) finish(request, null); }}>
+  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true" aria-labelledby="global-prompt-title">
     <div className="w-full max-w-md rounded-2xl border border-border bg-bg-card p-5 shadow-2xl">
       <div className="flex items-center gap-3"><div className="flex h-10 w-10 items-center justify-center rounded-full bg-accent/10 text-accent"><FolderPlus className="h-5 w-5" /></div><h3 id="global-prompt-title" className="font-semibold">{request.title}</h3></div>
-      <label className="mt-5 block text-sm"><span className="mb-2 block text-text-secondary">{request.label || "名称"}</span><input className="input w-full" autoFocus value={value} placeholder={request.placeholder} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") submit(); if (event.key === "Escape") finish(request, null); }} /></label>
+      <label className="mt-5 block text-sm"><span className="mb-2 block text-text-secondary">{request.label || "名称"}</span><input className="input w-full" autoFocus value={value} placeholder={request.placeholder} onChange={(event) => setValue(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") submit(); }} /></label>
       <div className="mt-6 flex justify-end gap-2"><button className="btn-secondary" onClick={() => finish(request, null)}>取消</button><button className="btn-primary" disabled={!value.trim()} onClick={submit}>{request.confirmLabel}</button></div>
     </div>
   </div>;

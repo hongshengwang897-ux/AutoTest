@@ -166,8 +166,8 @@ export default function ElementsManage({ projectId }: { projectId: string }) {
 
       {/* 快速新建（不打开抽屉时的简化表单） */}
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setShowForm(false)}>
-          <div className="w-full max-w-xl rounded-xl border border-border bg-bg-card shadow-2xl flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-xl rounded-xl border border-border bg-bg-card shadow-2xl flex flex-col">
             <div className="px-5 py-3.5 border-b border-border/60 font-semibold text-sm">{editing ? "编辑" : "新建"}元素</div>
             <div className="p-5 space-y-3 overflow-auto">
               <Field label="名称" required><TextInput value={form.name || ""} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>

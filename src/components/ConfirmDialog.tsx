@@ -55,18 +55,9 @@ export default function ConfirmDialogHost() {
     return () => { listeners.delete(setRequest); };
   }, []);
 
-  useEffect(() => {
-    if (!request) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") finish(request, false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [request]);
-
   if (!request) return null;
 
-  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true" aria-labelledby="global-confirm-title" onMouseDown={(event) => { if (event.target === event.currentTarget) finish(request, false); }}>
+  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true" aria-labelledby="global-confirm-title">
     <div className="w-full max-w-md rounded-2xl border border-border bg-bg-card p-5 shadow-2xl">
       <div className="flex items-start gap-3">
         <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${request.danger ? "bg-danger/10 text-danger" : "bg-warning/10 text-warning"}`}><AlertTriangle className="h-5 w-5" /></div>

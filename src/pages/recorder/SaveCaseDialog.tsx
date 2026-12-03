@@ -18,8 +18,8 @@ export function SaveCaseDialog({
   onGoToAutomation: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
-      <div className="card p-6 w-full max-w-md mx-4 animate-scale-in" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+      <div className="card p-6 w-full max-w-md mx-4 animate-scale-in">
         <div className="flex items-center justify-between mb-4">
           <h3 className="font-semibold text-lg">
             {savedCaseId ? "保存成功" : "保存为用例"}

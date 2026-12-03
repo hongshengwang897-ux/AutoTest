@@ -12,28 +12,22 @@ interface ModalProps {
   width?: string;
 }
 
-/** 统一弹窗：ESC/遮罩关闭、右上角关闭按钮、标准标题与 footer 结构 */
+/** 统一弹窗：仅可通过右上角关闭按钮或 footer 按钮关闭（ESC 与点击遮罩不关闭） */
 export default function Modal({ open, title, onClose, children, footer, width = "max-w-xl" }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [open, onClose]);
+    return () => { document.body.style.overflow = prev; };
+  }, [open]);
 
   if (!open) return null;
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px] animate-fade-in"
       role="dialog" aria-modal="true" aria-label={title}
-      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
         ref={panelRef}

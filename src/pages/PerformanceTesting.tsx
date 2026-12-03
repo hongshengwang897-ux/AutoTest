@@ -583,7 +583,7 @@ export default function PerformanceTesting() {
 
       {message && <div className={`fixed right-5 top-20 z-50 rounded-lg border px-4 py-3 text-sm shadow-xl ${message.error ? "bg-danger/15 border-danger/30 text-danger" : "bg-success/15 border-success/30 text-success"}`}>{message.text}</div>}
 
-      {scenarioPendingDelete && <div className="fixed inset-0 z-[60] bg-slate-950/35 backdrop-blur-[1px] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="delete-scenario-title" onMouseDown={(event) => { if (event.target === event.currentTarget && !deletingScenario) setScenarioPendingDelete(undefined); }}>
+      {scenarioPendingDelete && <div className="fixed inset-0 z-[60] bg-slate-950/35 backdrop-blur-[1px] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="delete-scenario-title">
         <div className="w-full max-w-md rounded-2xl border border-border bg-bg-card p-5 shadow-2xl">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 shrink-0 rounded-full bg-danger/10 text-danger flex items-center justify-center"><AlertTriangle className="w-5 h-5" /></div>
