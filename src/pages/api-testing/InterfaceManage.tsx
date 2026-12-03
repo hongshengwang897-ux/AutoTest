@@ -8,6 +8,7 @@ import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTab
 import Popconfirm from "@/components/ui/Popconfirm";
 import { Field, TextInput, TextArea, Select, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
+import { promptAction } from "@/components/PromptDialog";
 import ImportDialog from "@/components/ui/ImportDialog";
 import ExportMenu from "@/components/ui/ExportMenu";
 import InterfaceDetail, { toDraft, type InterfaceDraft, type RunResult } from "@/components/api/InterfaceDetail";
@@ -143,7 +144,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
     void loadItems();
   };
   const createModule = async (parentId: string, level: number) => {
-    const name = window.prompt("新模块名称");
+    const name = await promptAction({ title: "新建模块", label: "模块名称", placeholder: "输入模块名称" });
     if (!name?.trim()) return;
     const res = await autotestService.apiModules.create({ projectId, name: name.trim(), parentId, level, sortOrder: modules.length + 1 });
     if (!res.ok) { toast.error(res.error || "创建模块失败"); return; }

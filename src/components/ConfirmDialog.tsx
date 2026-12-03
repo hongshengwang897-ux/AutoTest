@@ -57,13 +57,22 @@ export default function ConfirmDialogHost() {
 
   if (!request) return null;
 
-  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-[1px]" role="dialog" aria-modal="true" aria-labelledby="global-confirm-title">
-    <div className="w-full max-w-md rounded-2xl border border-border bg-bg-card p-5 shadow-2xl">
-      <div className="flex items-start gap-3">
-        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${request.danger ? "bg-danger/10 text-danger" : "bg-warning/10 text-warning"}`}><AlertTriangle className="h-5 w-5" /></div>
-        <div className="min-w-0"><h3 id="global-confirm-title" className="font-semibold">{request.title || "请确认操作"}</h3><p className="mt-2 break-words text-sm text-text-secondary">{request.message}</p>{request.detail && <p className={`mt-2 text-xs ${request.danger ? "text-danger" : "text-text-tertiary"}`}>{request.detail}</p>}</div>
+  return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-[2px] animate-fade-in" role="dialog" aria-modal="true" aria-labelledby="global-confirm-title">
+    <div className="w-full max-w-md rounded-xl border border-border bg-bg-card shadow-2xl animate-slide-up">
+      <div className="px-5 py-3.5 border-b border-border/60"><h3 id="global-confirm-title" className="text-sm font-semibold text-text">{request.title || "请确认操作"}</h3></div>
+      <div className="px-5 py-4">
+        <div className="flex items-start gap-3">
+          <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${request.danger ? "bg-danger/10 text-danger" : "bg-warning/10 text-warning"}`}><AlertTriangle className="h-4.5 w-4.5" /></div>
+          <div className="min-w-0">
+            <p className="break-words text-sm text-text-secondary">{request.message}</p>
+            {request.detail && <p className={`mt-2 text-xs ${request.danger ? "text-danger" : "text-text-tertiary"}`}>{request.detail}</p>}
+          </div>
+        </div>
       </div>
-      <div className="mt-6 flex justify-end gap-2"><button className="btn-secondary" autoFocus onClick={() => finish(request, false)}>{request.cancelLabel}</button><button className={`btn-primary ${request.danger ? "!border-danger !bg-danger hover:!bg-danger/90" : ""}`} onClick={() => finish(request, true)}>{request.confirmLabel}</button></div>
+      <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-border/60 bg-bg-elevated/30 rounded-b-xl">
+        <button className="btn-secondary" autoFocus onClick={() => finish(request, false)}>{request.cancelLabel}</button>
+        <button className={`btn-primary ${request.danger ? "!border-danger !bg-danger hover:!bg-danger/90" : ""}`} onClick={() => finish(request, true)}>{request.confirmLabel}</button>
+      </div>
     </div>
   </div>;
 }

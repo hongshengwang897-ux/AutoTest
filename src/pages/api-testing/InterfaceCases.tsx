@@ -8,6 +8,7 @@ import Popconfirm from "@/components/ui/Popconfirm";
 import { TextAction, Tag } from "@/components/ui/DataTable";
 import { PageHeader, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
+import { promptAction } from "@/components/PromptDialog";
 import type { ApiInterface, ApiInterfaceCase } from "@/types/autotest";
 
 /** 页签 2：接口用例 — 单接口用例（precondition + 唯一 main） */
@@ -35,7 +36,7 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
   useEffect(() => { void loadSteps(); }, [projectId, activeId]);
 
   const createCase = async () => {
-    const name = window.prompt("单接口用例名称");
+    const name = await promptAction({ title: "新建单接口用例", label: "用例名称", placeholder: "输入单接口用例名称" });
     if (!name?.trim()) return;
     const ifaceId = interfaces[0]?.id || "";
     const res = await autotestService.apiInterfaceCases.create({ projectId, name: name.trim(), interfaceId: ifaceId });

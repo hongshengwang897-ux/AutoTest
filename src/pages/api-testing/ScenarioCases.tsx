@@ -10,6 +10,7 @@ import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTab
 import Popconfirm from "@/components/ui/Popconfirm";
 import { PageHeader, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
+import { promptAction } from "@/components/PromptDialog";
 import type { ApiTestcase } from "@/types/autotest";
 
 /** 页签 3：场景用例 — 用例列表 + 步骤快照编辑（含排序） */
@@ -36,7 +37,7 @@ export default function ScenarioCases({ projectId }: { projectId: string }) {
   useEffect(() => { void loadSteps(); }, [projectId, activeId]);
 
   const createCase = async () => {
-    const name = window.prompt("场景用例名称");
+    const name = await promptAction({ title: "新建场景用例", label: "用例名称", placeholder: "输入场景用例名称" });
     if (!name?.trim()) return;
     const res = await autotestService.apiTestcases.create({ projectId, name: name.trim() });
     if (!res.ok) { toast.error(res.error || "创建失败"); return; }

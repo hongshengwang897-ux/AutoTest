@@ -7,6 +7,7 @@ import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTab
 import Popconfirm from "@/components/ui/Popconfirm";
 import { Field, Select, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
+import { promptAction } from "@/components/PromptDialog";
 import type { ApiTaskSuite } from "@/types/autotest";
 
 interface SuiteCaseRow { id: string; caseType: string; testcaseId: string; interfaceCaseId: string; stepOrder: number }
@@ -39,7 +40,7 @@ export default function TaskManage({ projectId }: { projectId: string }) {
   useEffect(() => { void loadSuiteCases(); }, [projectId, activeId]);
 
   const createSuite = async () => {
-    const name = window.prompt("任务套件名称");
+    const name = await promptAction({ title: "新建任务套件", label: "套件名称", placeholder: "输入任务套件名称" });
     if (!name?.trim()) return;
     const res = await autotestService.apiTaskSuites.create({ projectId, name: name.trim(), failFast: false });
     if (!res.ok) { toast.error(res.error || "创建失败"); return; }
