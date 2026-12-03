@@ -131,7 +131,7 @@ router.get("/sessions/:id/messages", (req, res) => {
   res.json({ items: messageItems(req.params.id) });
 });
 
-// ── AI 对话（非流式） ──
+// ── AI 会话（非流式） ──
 router.post("/chat", async (req, res) => {
   try {
     const { sessionId, content } = req.body || {};

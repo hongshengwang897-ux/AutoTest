@@ -122,21 +122,28 @@ cd api && npm run build
 ## 项目结构
 
 ```
-├── api/                  # 后端
+├── api/                        # 后端
 │   ├── src/
-│   │   ├── routes/       # 路由模块（14 个）
-│   │   ├── data/db.ts    # 数据库（SQLite + 建表 + 种子数据）
-│   │   ├── browser.ts    # Playwright 浏览器控制
-│   │   ├── scheduler.ts  # 定时调度
-│   │   ├── case-execution.ts  # 用例执行引擎
-│   │   ├── routes/autotest-*.ts  # AutoTest 改造路由（接口/UI/AI）
-│   │   ├── migrate-autotest.ts   # 旧数据迁移（可重复/可回滚）
-│   │   └── openapi.ts    # OpenAPI 自动生成
-│   └── data/app.db       # SQLite 数据库文件
-├── src/                  # 前端
-│   ├── pages/            # 页面组件（14 个）
-│   ├── components/       # 通用组件
-│   └── store/            # Zustand 状态管理
-├── local-runner-package/ # 本地执行器（远程节点跑用例）
-└── 启动.bat              # 一键启动前后端
+│   │   ├── routes/             # 路由模块（31 个，含 autotest-*.ts 接口/UI/AI 改造路由）
+│   │   ├── autotest/           # AutoTest 纯函数辅助（接口详情等）
+│   │   ├── data/db.ts          # 数据库（SQLite + 建表 + 种子数据）
+│   │   ├── browser.ts          # Playwright 浏览器控制
+│   │   ├── scheduler.ts        # 定时调度
+│   │   ├── case-execution.ts   # 用例执行引擎
+│   │   ├── api-test-runner.ts  # 接口测试执行器
+│   │   ├── api-doc-parsers.ts  # 接口文档解析（多格式导入）
+│   │   ├── api-doc-exporters.ts  # 接口文档导出（多格式）
+│   │   ├── migrate-autotest.ts # 旧数据迁移（可重复/可回滚）
+│   │   └── openapi.ts          # OpenAPI 自动生成
+│   └── data/app.db             # SQLite 数据库文件
+├── src/                        # 前端
+│   ├── pages/                  # 页面组件（42 个）
+│   │   ├── api-testing/        #   接口自动化（10 个）
+│   │   ├── ui-automation/      #   UI 自动化（10 个）
+│   │   ├── ai/                 #   AI 会话 / 配置（2 个）
+│   │   └── recorder/           #   录制器模块（组件 + hooks + 脚本生成）
+│   ├── components/             # 通用组件（api/、ui/）
+│   └── store/                  # Zustand 状态管理（project / element）
+├── local-runner-package/       # 本地执行器（远程节点跑用例）
+└── 启动.bat                    # 一键启动前后端
 ```

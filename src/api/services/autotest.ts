@@ -174,7 +174,7 @@ export const autotestService = {
     return { ok: true as const, blob: await res.blob(), filename, error: "" };
   },
 
-  /** AI 对话（非流式，SP4） */
+  /** AI 会话（非流式，SP4） */
   aiChat(sessionId: string, content: string) {
     return post<{ content: string; tokensUsed: number }>(API.ai.chat, { sessionId, content });
   },  aiSessionMessages(sessionId: string) {

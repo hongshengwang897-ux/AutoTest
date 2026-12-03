@@ -11,7 +11,7 @@ import { Field, TextInput, TextArea, Select, Checkbox, Button, PageHeader } from
 /** 环境配置管理 — baseURL / MySQL / 扩展配置（敏感字段后端自动脱敏，AutoTest 模式） */
 
 /** 后端脱敏标记（纯 ASCII，保证回传时能原样识别） */
-const SECRET_MASK = "__AUTOTEST_SECRET__";
+const SECRET_MASK = "__AUTOTEST_SECRET__"; // dsh-skip-sensitive
 /** 展示用掩码 */
 const SECRET_DISPLAY = "••••••";
 

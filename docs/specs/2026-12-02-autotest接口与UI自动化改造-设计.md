@@ -167,7 +167,7 @@ AutoTest（[MGdaasLab/AutoTest](https://github.com/MGdaasLab/AutoTest)）是 Dja
 | `ai_chat_sessions` | `id`, `project_id`, `title`, `module_key`, `token_used`, `created_at` |
 | `ai_chat_messages` | `id`, `session_id`, `role` (human/ai/tool/system), `content`, `metadata` JSON, `created_at` |
 
-生成流程约束（接口用例）：生成并保存后 → 列出环境并让用户确认 → 执行试跑 → 失败则分析并修复，**最多 5 次** → 不删除已保存用例 → 写操作后清理产生的数据 → 汇总。UI 一键生成：收集功能用例 + 环境 + 已有页面/元素查重 → 流式生成 → 落入 `ui_page_steps` / `ui_testcases`。
+生成流程约束（接口用例）：生成并保存后 → 列出环境供前端选择确认 → 执行试跑 → 失败则分析并修复，**最多 5 次** → 不删除已保存用例 → 写操作后清理产生的数据 → 汇总。UI 一键生成：收集功能用例 + 环境 + 已有页面/元素查重 → 流式生成 → 落入 `ui_page_steps` / `ui_testcases`。
 
 ## 6. API 契约（新增端点）
 

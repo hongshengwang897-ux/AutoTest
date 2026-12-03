@@ -48,134 +48,153 @@ function parseJson<T>(raw: any, fallback: T): T {
   try { return JSON.parse(raw) as T; } catch { return fallback; }
 }
 
-export function createTaskStore(db: DatabaseSync) {
-  const insert = (table: string, row: Record<string, any>) => {
-    const allowed = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
-    const ts = now();
-    const full: Record<string, any> = { id: createId(), created_at: ts, updated_at: ts, ...row };
-    const keys = Object.keys(full).filter((k) => allowed.has(k));
-    db.prepare(`INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`)
-      .run(...keys.map((k) => full[k]));
-    return full.id;
-  };
+function insert(db: DatabaseSync, table: string, row: Record<string, any>): string {
+  const allowed = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
+  const ts = now();
+  const full: Record<string, any> = { id: createId(), created_at: ts, updated_at: ts, ...row };
+  const keys = Object.keys(full).filter((k) => allowed.has(k));
+  db.prepare(`INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`)
+    .run(...keys.map((k) => full[k]));
+  return full.id;
+}
 
-  const suiteApi = (row: Record<string, any>) => ({
+function suiteApi(row: Record<string, any>) {
+  return {
     id: row.id, projectId: row.project_id || "", name: row.name || "",
     description: row.description || "", failFast: !!row.fail_fast, priority: row.priority || "P2",
-  });
+  };
+}
 
-  const reportApi = (row: Record<string, any>) => ({
+function reportApi(row: Record<string, any>) {
+  return {
     id: row.id, projectId: row.project_id || "", name: row.name || "", status: row.status || "success",
     totalCount: Number(row.total_count) || 0, passedCount: Number(row.passed_count) || 0,
     failedCount: Number(row.failed_count) || 0, duration: Number(row.duration) || 0,
     startTime: row.start_time || "", summary: parseJson(row.summary, {}), testcaseId: row.testcase_id || "",
     environmentId: row.environment_id || "",
-  });
+  };
+}
 
+// ── 套件 ──
+function createSuite(db: DatabaseSync, projectId: string, data: Record<string, any>) {
+  const id = insert(db, "api_task_suites", {
+    project_id: projectId, name: data.name || "未命名任务", description: data.description || "",
+    fail_fast: data.failFast ? 1 : 0, priority: data.priority || "P2",
+  });
+  return suiteApi(db.prepare("SELECT * FROM api_task_suites WHERE id=?").get(id) as Record<string, any>);
+}
+
+function listSuites(db: DatabaseSync, projectId: string) {
+  return (db.prepare("SELECT * FROM api_task_suites WHERE project_id=? ORDER BY created_at DESC").all(projectId) as Record<string, any>[]).map(suiteApi);
+}
+
+function addSuiteCase(db: DatabaseSync, projectId: string, suiteId: string, caseType: "scenario" | "interface", caseId: string) {
+  const count = (db.prepare("SELECT COUNT(*) AS n FROM api_task_suite_cases WHERE suite_id=?").get(suiteId) as { n: number }).n;
+  const id = insert(db, "api_task_suite_cases", {
+    project_id: projectId, suite_id: suiteId, case_type: caseType,
+    testcase_id: caseType === "scenario" ? caseId : "",
+    interface_case_id: caseType === "interface" ? caseId : "",
+    step_order: count,
+  });
+  return id;
+}
+
+function listSuiteCases(db: DatabaseSync, projectId: string, suiteId: string) {
+  return (db.prepare("SELECT * FROM api_task_suite_cases WHERE suite_id=? AND project_id=? ORDER BY step_order ASC").all(suiteId, projectId) as Record<string, any>[]).map((r) => ({
+    id: r.id, caseType: r.case_type, testcaseId: r.testcase_id || "", interfaceCaseId: r.interface_case_id || "", stepOrder: Number(r.step_order) || 0,
+  }));
+}
+
+// ── 执行（逐个步骤调用既有 runner） ──
+async function runSuite(db: DatabaseSync, projectId: string, suiteId: string, environmentId: string) {
+  const suite = db.prepare("SELECT * FROM api_task_suites WHERE id=? AND project_id=?").get(suiteId, projectId) as Record<string, any> | undefined;
+  if (!suite) throw new Error("任务套件不存在");
+  const caseStore = createCaseStore(db);
+  const suiteCases = listSuiteCases(db, projectId, suiteId);
+  const executionId = insert(db, "api_task_executions", {
+    project_id: projectId, suite_id: suiteId, status: "running", environment_id: environmentId,
+    start_time: now(), total_count: suiteCases.length,
+  });
+  let passed = 0, failed = 0, errored = 0;
+  const details: any[] = [];
+
+  for (const sc of suiteCases) {
+    const steps = sc.caseType === "scenario"
+      ? caseStore.listScenarioSteps(projectId, sc.testcaseId)
+      : caseStore.listInterfaceSteps(projectId, sc.interfaceCaseId);
+    for (const step of steps) {
+      const def = toApiTestDefinition(step);
+      def.environmentId = environmentId;
+      let result: any;
+      try {
+        result = await runApiTest(def);
+      } catch (err: any) {
+        result = { status: "error", errorMessage: err?.message || "执行异常", responseBody: "", assertionResults: [] };
+      }
+      const status = result.status === "success" ? "success" : result.status === "failed" ? "failed" : "error";
+      if (status === "success") passed += 1; else if (status === "failed") failed += 1; else errored += 1;
+      insert(db, "api_task_case_results", {
+        project_id: projectId, execution_id: executionId, case_type: sc.caseType,
+        case_id: sc.caseType === "scenario" ? sc.testcaseId : sc.interfaceCaseId,
+        status, start_time: now(), end_time: now(), error_message: result.errorMessage || "",
+      });
+      details.push({
+        stepId: step.id, stepName: step.name, status,
+        request: { method: def.method, url: def.url, headers: def.headers, body: def.body },
+        response: { body: result.responseBody || "", statusCode: result.statusCode ?? null },
+        validators: result.assertionResults || [],
+        extractedVariables: result.extractedVariables || {},
+      });
+      if (shouldStop(!!suite.fail_fast, status)) break;
+    }
+    if (suite.fail_fast && (failed > 0 || errored > 0)) break;
+  }
+
+  const duration = 0;
+  db.prepare("UPDATE api_task_executions SET status=?, success_count=?, fail_count=?, error_count=?, end_time=? WHERE id=?")
+    .run(failed + errored > 0 ? "failed" : "success", passed, failed, errored, now(), executionId);
+  const reportId = insert(db, "api_reports", {
+    project_id: projectId, name: suite.name, status: failed + errored > 0 ? "failed" : "success",
+    total_count: passed + failed + errored, passed_count: passed, failed_count: failed + errored,
+    duration, start_time: now(), summary: JSON.stringify({ executionId, suiteId }),
+  });
+  for (const d of details) {
+    insert(db, "api_report_details", {
+      project_id: projectId, report_id: reportId, step_id: d.stepId, success: d.status === "success" ? 1 : 0,
+      elapsed: 0, request: JSON.stringify(d.request), response: JSON.stringify(d.response),
+      validators: JSON.stringify(d.validators), extracted_variables: JSON.stringify(d.extractedVariables),
+    });
+  }
+  return { executionId, reportId, status: failed + errored > 0 ? "failed" : "success", total: passed + failed + errored, passed, failed: failed + errored };
+}
+
+// ── 报告 ──
+function listReports(db: DatabaseSync, projectId: string) {
+  return (db.prepare("SELECT * FROM api_reports WHERE project_id=? ORDER BY created_at DESC").all(projectId) as Record<string, any>[]).map(reportApi);
+}
+
+function getReport(db: DatabaseSync, projectId: string, id: string) {
+  const row = db.prepare("SELECT * FROM api_reports WHERE id=? AND project_id=?").get(id, projectId) as Record<string, any> | undefined;
+  if (!row) return null;
+  const details = (db.prepare("SELECT * FROM api_report_details WHERE report_id=? ORDER BY created_at ASC").all(id) as Record<string, any>[]).map((r) => ({
+    id: r.id, stepId: r.step_id || "", success: !!r.success,
+    request: parseJson(r.request, {}), response: parseJson(r.response, {}),
+    validators: parseJson(r.validators, []), extractedVariables: parseJson(r.extracted_variables, {}),
+  }));
+  return { ...reportApi(row), details };
+}
+
+export function createTaskStore(db: DatabaseSync) {
   return {
     // ── 套件 ──
-    createSuite(projectId: string, data: Record<string, any>) {
-      const id = insert("api_task_suites", {
-        project_id: projectId, name: data.name || "未命名任务", description: data.description || "",
-        fail_fast: data.failFast ? 1 : 0, priority: data.priority || "P2",
-      });
-      return suiteApi(db.prepare("SELECT * FROM api_task_suites WHERE id=?").get(id) as Record<string, any>);
-    },
-    listSuites(projectId: string) {
-      return (db.prepare("SELECT * FROM api_task_suites WHERE project_id=? ORDER BY created_at DESC").all(projectId) as Record<string, any>[]).map(suiteApi);
-    },
-    addSuiteCase(projectId: string, suiteId: string, caseType: "scenario" | "interface", caseId: string) {
-      const count = (db.prepare("SELECT COUNT(*) AS n FROM api_task_suite_cases WHERE suite_id=?").get(suiteId) as { n: number }).n;
-      const id = insert("api_task_suite_cases", {
-        project_id: projectId, suite_id: suiteId, case_type: caseType,
-        testcase_id: caseType === "scenario" ? caseId : "",
-        interface_case_id: caseType === "interface" ? caseId : "",
-        step_order: count,
-      });
-      return id;
-    },
-    listSuiteCases(projectId: string, suiteId: string) {
-      return (db.prepare("SELECT * FROM api_task_suite_cases WHERE suite_id=? AND project_id=? ORDER BY step_order ASC").all(suiteId, projectId) as Record<string, any>[]).map((r) => ({
-        id: r.id, caseType: r.case_type, testcaseId: r.testcase_id || "", interfaceCaseId: r.interface_case_id || "", stepOrder: Number(r.step_order) || 0,
-      }));
-    },
-
-    // ── 执行（逐个步骤调用既有 runner） ──
-    async runSuite(projectId: string, suiteId: string, environmentId: string) {
-      const suite = db.prepare("SELECT * FROM api_task_suites WHERE id=? AND project_id=?").get(suiteId, projectId) as Record<string, any> | undefined;
-      if (!suite) throw new Error("任务套件不存在");
-      const caseStore = createCaseStore(db);
-      const suiteCases = this.listSuiteCases(projectId, suiteId);
-      const executionId = insert("api_task_executions", {
-        project_id: projectId, suite_id: suiteId, status: "running", environment_id: environmentId,
-        start_time: now(), total_count: suiteCases.length,
-      });
-      let passed = 0, failed = 0, errored = 0;
-      const details: any[] = [];
-
-      for (const sc of suiteCases) {
-        const steps = sc.caseType === "scenario"
-          ? caseStore.listScenarioSteps(projectId, sc.testcaseId)
-          : caseStore.listInterfaceSteps(projectId, sc.interfaceCaseId);
-        for (const step of steps) {
-          const def = toApiTestDefinition(step);
-          def.environmentId = environmentId;
-          let result: any;
-          try {
-            result = await runApiTest(def);
-          } catch (err: any) {
-            result = { status: "error", errorMessage: err?.message || "执行异常", responseBody: "", assertionResults: [] };
-          }
-          const status = result.status === "success" ? "success" : result.status === "failed" ? "failed" : "error";
-          if (status === "success") passed += 1; else if (status === "failed") failed += 1; else errored += 1;
-          insert("api_task_case_results", {
-            project_id: projectId, execution_id: executionId, case_type: sc.caseType,
-            case_id: sc.caseType === "scenario" ? sc.testcaseId : sc.interfaceCaseId,
-            status, start_time: now(), end_time: now(), error_message: result.errorMessage || "",
-          });
-          details.push({
-            stepId: step.id, stepName: step.name, status,
-            request: { method: def.method, url: def.url, headers: def.headers, body: def.body },
-            response: { body: result.responseBody || "", statusCode: result.statusCode ?? null },
-            validators: result.assertionResults || [],
-            extractedVariables: result.extractedVariables || {},
-          });
-          if (shouldStop(!!suite.fail_fast, status)) break;
-        }
-        if (suite.fail_fast && (failed > 0 || errored > 0)) break;
-      }
-
-      const duration = 0;
-      db.prepare("UPDATE api_task_executions SET status=?, success_count=?, fail_count=?, error_count=?, end_time=? WHERE id=?")
-        .run(failed + errored > 0 ? "failed" : "success", passed, failed, errored, now(), executionId);
-      const reportId = insert("api_reports", {
-        project_id: projectId, name: suite.name, status: failed + errored > 0 ? "failed" : "success",
-        total_count: passed + failed + errored, passed_count: passed, failed_count: failed + errored,
-        duration, start_time: now(), summary: JSON.stringify({ executionId, suiteId }),
-      });
-      for (const d of details) {
-        insert("api_report_details", {
-          project_id: projectId, report_id: reportId, step_id: d.stepId, success: d.status === "success" ? 1 : 0,
-          elapsed: 0, request: JSON.stringify(d.request), response: JSON.stringify(d.response),
-          validators: JSON.stringify(d.validators), extracted_variables: JSON.stringify(d.extractedVariables),
-        });
-      }
-      return { executionId, reportId, status: failed + errored > 0 ? "failed" : "success", total: passed + failed + errored, passed, failed: failed + errored };
-    },
-
+    createSuite: (projectId: string, data: Record<string, any>) => createSuite(db, projectId, data),
+    listSuites: (projectId: string) => listSuites(db, projectId),
+    addSuiteCase: (projectId: string, suiteId: string, caseType: "scenario" | "interface", caseId: string) => addSuiteCase(db, projectId, suiteId, caseType, caseId),
+    listSuiteCases: (projectId: string, suiteId: string) => listSuiteCases(db, projectId, suiteId),
+    // ── 执行 ──
+    runSuite: async (projectId: string, suiteId: string, environmentId: string) => runSuite(db, projectId, suiteId, environmentId),
     // ── 报告 ──
-    listReports(projectId: string) {
-      return (db.prepare("SELECT * FROM api_reports WHERE project_id=? ORDER BY created_at DESC").all(projectId) as Record<string, any>[]).map(reportApi);
-    },
-    getReport(projectId: string, id: string) {
-      const row = db.prepare("SELECT * FROM api_reports WHERE id=? AND project_id=?").get(id, projectId) as Record<string, any> | undefined;
-      if (!row) return null;
-      const details = (db.prepare("SELECT * FROM api_report_details WHERE report_id=? ORDER BY created_at ASC").all(id) as Record<string, any>[]).map((r) => ({
-        id: r.id, stepId: r.step_id || "", success: !!r.success,
-        request: parseJson(r.request, {}), response: parseJson(r.response, {}),
-        validators: parseJson(r.validators, []), extractedVariables: parseJson(r.extracted_variables, {}),
-      }));
-      return { ...reportApi(row), details };
-    },
+    listReports: (projectId: string) => listReports(db, projectId),
+    getReport: (projectId: string, id: string) => getReport(db, projectId, id),
   };
 }

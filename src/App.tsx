@@ -62,7 +62,7 @@ const pageTitles: Record<string, string[]> = {
   "/ui-automation": ["首页", "UI自动化"],
   "/ui-automation/trace": ["首页", "UI自动化", "Trace 详情"],
   "/task-center": ["首页", "任务中心"],
-  "/ai/chat": ["首页", "AI对话"],
+  "/ai/chat": ["首页", "AI 会话"],
   "/ai/configs": ["首页", "系统设置", "LLM 配置"],
   "/ai/prompts": ["首页", "系统设置", "提示词管理"],
 };
@@ -72,7 +72,7 @@ const newRouteTitles: Record<string, string> = {
   "/api-testing": "接口自动化",
   "/ui-automation": "UI自动化",
   "/task-center": "任务中心",
-  "/ai/chat": "AI对话",
+  "/ai/chat": "AI 会话",
   "/ai/configs": "LLM 配置",
   "/ai/prompts": "提示词管理",
 };

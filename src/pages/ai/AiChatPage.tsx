@@ -18,7 +18,7 @@ const fmtTime = (s: string) => {
   return isNaN(d.getTime()) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 };
 
-/** SP4：AI 对话页 — 左侧会话列表 + 右侧消息流 + 底部输入框 */
+/** SP4：AI 会话页 — 左侧会话列表 + 右侧消息流 + 底部输入框 */
 export default function AiChatPage({ projectId }: { projectId: string }) {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeId, setActiveId] = useState("");

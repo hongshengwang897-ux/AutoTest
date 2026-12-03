@@ -151,20 +151,118 @@ export function parseCurlCommand(text: string): ImportedInterface[] {
 
 // ── Swagger / OpenAPI ──
 
-export function parseSwaggerDocument(doc: any): ImportedInterface[] {
-  if (!doc || typeof doc !== "object") return [];
-  const paths = doc.paths;
-  if (!paths || typeof paths !== "object") return [];
-
-  // 服务基址：OpenAPI3 用 servers[0].url；Swagger2 用 host + basePath
+/** 解析服务基址：OpenAPI3 用 servers[0].url；Swagger2 用 host + basePath */
+function resolveSwaggerBaseUrl(doc: any): string {
   const server0 = Array.isArray(doc.servers) ? doc.servers[0] : null;
   let baseUrl = String(server0?.url || "");
   if (!baseUrl && (doc.host || doc.basePath)) {
     const scheme = Array.isArray(doc.schemes) && doc.schemes.length ? doc.schemes[0] : "https";
     baseUrl = `${scheme}://${doc.host}${doc.basePath || ""}`;
   }
-  baseUrl = baseUrl.replace(/\/+$/, "");
+  return baseUrl.replace(/\/+$/, "");
+}
 
+/** 把 parameters 按 in 位置分发到 pathParams/params/headers，返回 pathParams */
+function applySwaggerParameters(
+  item: ImportedInterface,
+  parameters: any[],
+): KeyValueItem[] {
+  const pathParams: KeyValueItem[] = [];
+  for (const p of parameters) {
+    if (!p || !p.name) continue;
+    const where = String(p.in || "query");
+    const value = p.example ?? p.schema?.example ?? p.schema?.default ?? "";
+    if (where === "path") pathParams.push(kv(String(p.name), String(value ?? "")));
+    else if (where === "query") item.params.push(kv(String(p.name), String(value ?? "")));
+    else if (where === "header") item.headers.push(kv(String(p.name), String(value ?? "")));
+  }
+  return pathParams;
+}
+
+/** 解析请求体：优先 OpenAPI3 requestBody.content，回退 Swagger2 body 参数 */
+function applySwaggerRequestBody(
+  item: ImportedInterface,
+  op: any,
+  parameters: any[],
+): void {
+  // requestBody（OpenAPI3）
+  const content = op.requestBody?.content;
+  if (content && typeof content === "object") {
+    const jsonSchema = content["application/json"];
+    if (jsonSchema) {
+      item.bodyType = "json";
+      item.body = JSON.stringify(buildExample(jsonSchema.schema), null, 2);
+    } else {
+      const first = Object.values(content)[0] as any;
+      if (first) {
+        item.bodyType = /x-www-form-urlencoded/i.test(first.mimeType || "") ? "form" : "text";
+        item.body = String(buildExample(first.schema) ?? "");
+      }
+    }
+  }
+  // Swagger2 body param
+  if (!item.body) {
+    const bodyParam = parameters.find((p: any) => p?.in === "body");
+    if (bodyParam) {
+      item.bodyType = "json";
+      item.body = JSON.stringify(buildExample(bodyParam.schema), null, 2);
+    }
+  }
+}
+
+/** 导入时固化参数约束快照（供详情页「预览」只读展示）；失败不影响导入 */
+function attachConstraintSnapshot(
+  item: ImportedInterface,
+  doc: any,
+  op: any,
+  method: string,
+  path: string,
+): void {
+  try {
+    item.constraintSnapshot = buildConstraintSnapshot({
+      method,
+      path,
+      operation: op,
+      documentFormat: String(doc.openapi ? "openapi" : "swagger"),
+      documentVersion: String(doc.openapi || doc.swagger || ""),
+      documentName: String(doc.info?.title || ""),
+    });
+  } catch { /* 快照失败不影响导入 */ }
+}
+
+/** 解析单个 operation → 填充 ImportedInterface */
+function parseSwaggerOperation(
+  item: ImportedInterface,
+  doc: any,
+  op: any,
+  method: string,
+  path: string,
+  sharedParams: any[],
+  baseUrl: string,
+): void {
+  item.method = method.toUpperCase();
+  item.name = String(op.summary || op.operationId || `${method.toUpperCase()} ${path}`);
+  item.description = String(op.description || "");
+  item.moduleName = Array.isArray(op.tags) && op.tags.length ? String(op.tags[0]) : "";
+
+  const { path: cleanPath, params: urlParams } = splitQuery(path);
+  // 相对路径补全基址（保留 servers 域名，便于导出完整地址与创建环境）
+  item.url = baseUrl && cleanPath.startsWith("/") ? `${baseUrl}${cleanPath}` : cleanPath;
+  item.params = urlParams;
+
+  const parameters = [...sharedParams, ...(Array.isArray(op.parameters) ? op.parameters : [])];
+  item.pathParams = applySwaggerParameters(item, parameters);
+
+  applySwaggerRequestBody(item, op, parameters);
+  attachConstraintSnapshot(item, doc, op, method, path);
+}
+
+export function parseSwaggerDocument(doc: any): ImportedInterface[] {
+  if (!doc || typeof doc !== "object") return [];
+  const paths = doc.paths;
+  if (!paths || typeof paths !== "object") return [];
+
+  const baseUrl = resolveSwaggerBaseUrl(doc);
   const result: ImportedInterface[] = [];
   const methods = ["get", "post", "put", "patch", "delete", "head", "options"];
 
@@ -178,64 +276,8 @@ export function parseSwaggerDocument(doc: any): ImportedInterface[] {
       const op = ops[method];
       if (!op || typeof op !== "object") continue;
       const item = emptyInterface();
-      item.method = method.toUpperCase();
-      item.name = String(op.summary || op.operationId || `${method.toUpperCase()} ${path}`);
-      item.description = String(op.description || "");
-      item.moduleName = Array.isArray(op.tags) && op.tags.length ? String(op.tags[0]) : "";
-
-      const { path: cleanPath, params: urlParams } = splitQuery(path);
-      // 相对路径补全基址（保留 servers 域名，便于导出完整地址与创建环境）
-      item.url = baseUrl && cleanPath.startsWith("/") ? `${baseUrl}${cleanPath}` : cleanPath;
-      item.params = urlParams;
-
-      const parameters = [...sharedParams, ...(Array.isArray(op.parameters) ? op.parameters : [])];
-      const pathParams: KeyValueItem[] = [];
-      for (const p of parameters) {
-        if (!p || !p.name) continue;
-        const where = String(p.in || "query");
-        const value = p.example ?? p.schema?.example ?? p.schema?.default ?? "";
-        if (where === "path") pathParams.push(kv(String(p.name), String(value ?? "")));
-        else if (where === "query") item.params.push(kv(String(p.name), String(value ?? "")));
-        else if (where === "header") item.headers.push(kv(String(p.name), String(value ?? "")));
-      }
-      item.pathParams = pathParams;
-
-      // requestBody（OpenAPI3）
-      const content = op.requestBody?.content;
-      if (content && typeof content === "object") {
-        const jsonSchema = content["application/json"];
-        if (jsonSchema) {
-          item.bodyType = "json";
-          item.body = JSON.stringify(buildExample(jsonSchema.schema), null, 2);
-        } else {
-          const first = Object.values(content)[0] as any;
-          if (first) {
-            item.bodyType = /x-www-form-urlencoded/i.test(first.mimeType || "") ? "form" : "text";
-            item.body = String(buildExample(first.schema) ?? "");
-          }
-        }
-      }
-      // Swagger2 body param
-      if (!item.body) {
-        const bodyParam = parameters.find((p: any) => p?.in === "body");
-        if (bodyParam) {
-          item.bodyType = "json";
-          item.body = JSON.stringify(buildExample(bodyParam.schema), null, 2);
-        }
-      }
-
+      parseSwaggerOperation(item, doc, op, method, path, sharedParams, baseUrl);
       result.push(item);
-      // 导入时固化参数约束快照（供详情页「预览」只读展示）
-      try {
-        item.constraintSnapshot = buildConstraintSnapshot({
-          method,
-          path,
-          operation: op,
-          documentFormat: String(doc.openapi ? "openapi" : "swagger"),
-          documentVersion: String(doc.openapi || doc.swagger || ""),
-          documentName: String(doc.info?.title || ""),
-        });
-      } catch { /* 快照失败不影响导入 */ }
     }
   }
   return result;
