@@ -73,10 +73,11 @@ npm run dev
 | AutoTest 接口自动化 | `/api/autotest/api/*` | 模块/接口/用例/任务/报告 |
 | AutoTest UI 自动化 | `/api/autotest/ui/*` | 页面/元素/步骤/用例/执行/执行机 |
 | AI 能力 | `/api/ai/*` | LLM 配置/对话/用例生成 |
+| 任务中心 | `/api/task-center/*` | 定时任务配置/启停/立即执行/执行记录与日志 |
 
 ## 数据库
 
-SQLite 单文件（`api/data/app.db`），共 **15 张表**：
+SQLite 单文件（`api/data/app.db`）。**基础表 15 张**（下表），另有 AutoTest 改造新增的 40 张表（项目/接口/UI/AI/任务中心，见 `api/src/data/autotest-tables.ts`），含任务中心的 `scheduled_tasks`（定时任务配置）与 `task_executions`（执行记录）。
 
 | 表 | 说明 |
 |----|------|
@@ -101,6 +102,7 @@ SQLite 单文件（`api/data/app.db`），共 **15 张表**：
 - 接口自动化与 UI 自动化按 AutoTest 功能模型重构（模块树/接口定义/两类用例/步骤快照/任务报告；页面/元素/页面步骤/执行机/Trace）。
 - 旧数据迁移：`cd api && npm run build && node dist/migrate-autotest.js`（可重复执行；回滚调用 rollbackMigration 或按 source_table 清理）。
 - AI 能力需在「AI 能力 → LLM 配置」页配置 OpenAI 兼容 API 后使用。
+- **任务中心**（`/task-center`）：按项目配置定时任务，支持 UI 自动化 / 接口任务套件两类模块、一次性/每小时/每天/每周四种调度策略、失败重试、UI 失败自愈；可启用/关闭/立即执行，并查看执行记录与日志。服务启动自动恢复运行中的任务调度。
 - 数据清理（仅保留种子数据）：`cd api && npx tsx src/clean-data.ts`，加 `--dry-run` 可先预览将删除的行数；已自动备份 `api/data/app.db.bak-clean-*`。
 
 ## 环境变量
@@ -128,7 +130,9 @@ cd api && npm run build
 │   │   ├── autotest/           # AutoTest 纯函数辅助（接口详情等）
 │   │   ├── data/db.ts          # 数据库（SQLite + 建表 + 种子数据）
 │   │   ├── browser.ts          # Playwright 浏览器控制
-│   │   ├── scheduler.ts        # 定时调度
+│   │   ├── scheduler.ts        # 定时调度（旧 schedules）
+│   │   ├── task-center-scheduler.ts # 任务中心调度（4 种策略 + 重试 + 执行分派）
+│   │   ├── routes/task-center.ts    # 任务中心路由（15 条端点）
 │   │   ├── case-execution.ts   # 用例执行引擎
 │   │   ├── api-test-runner.ts  # 接口测试执行器
 │   │   ├── api-doc-parsers.ts  # 接口文档解析（多格式导入）
@@ -140,6 +144,7 @@ cd api && npm run build
 │   ├── pages/                  # 页面组件（42 个）
 │   │   ├── api-testing/        #   接口自动化（10 个）
 │   │   ├── ui-automation/      #   UI 自动化（10 个）
+│   │   ├── task-center/        #   任务中心（定时任务配置 + 执行记录）
 │   │   ├── ai/                 #   AI 会话 / 配置（2 个）
 │   │   └── recorder/           #   录制器模块（组件 + hooks + 脚本生成）
 │   ├── components/             # 通用组件（api/、ui/）

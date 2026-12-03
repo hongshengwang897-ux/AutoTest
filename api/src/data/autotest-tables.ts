@@ -16,6 +16,7 @@ export const AUTOTEST_TABLES = [
   "ui_elements", "ui_page_steps", "ui_page_step_details", "ui_testcases", "ui_case_step_details",
   "ui_public_data", "ui_env_configs", "ui_auth_states", "ui_actuators", "ui_batch_executions",
   "ui_executions", "ai_llm_configs", "ai_prompts", "ai_chat_sessions", "ai_chat_messages",
+  "scheduled_tasks", "task_executions",
 ] as const;
 
 const COMMON = `id TEXT PRIMARY KEY, project_id TEXT DEFAULT '', source_id TEXT DEFAULT '', source_table TEXT DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL`;
@@ -66,6 +67,10 @@ const STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS ai_prompts (${COMMON}, name TEXT NOT NULL, type TEXT DEFAULT 'general', content TEXT DEFAULT '', is_active INTEGER DEFAULT 1)`,
   `CREATE TABLE IF NOT EXISTS ai_chat_sessions (${COMMON}, title TEXT DEFAULT '', module_key TEXT DEFAULT '', token_used INTEGER DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS ai_chat_messages (${COMMON}, session_id TEXT DEFAULT '', role TEXT DEFAULT 'human', content TEXT DEFAULT '', metadata TEXT DEFAULT '{}')`,
+
+  // ── 任务中心（定时任务配置 + 执行记录）──
+  `CREATE TABLE IF NOT EXISTS scheduled_tasks (${COMMON}, name TEXT NOT NULL, description TEXT DEFAULT '', module TEXT DEFAULT 'ui_automation', execution_target TEXT DEFAULT 'actuator', test_suite_id TEXT DEFAULT '', ui_testcase_ids TEXT DEFAULT '[]', actuator_id TEXT DEFAULT '', schedule_type TEXT DEFAULT 'daily', once_datetime TEXT DEFAULT '', daily_time TEXT DEFAULT '', weekly_days TEXT DEFAULT '[]', weekly_time TEXT DEFAULT '', hourly_minute INTEGER DEFAULT 0, retry_enabled INTEGER DEFAULT 0, retry_count INTEGER DEFAULT 3, retry_interval INTEGER DEFAULT 2, auto_heal_enabled INTEGER DEFAULT 0, heal_case_limit INTEGER DEFAULT 5, status TEXT DEFAULT 'disabled', last_run_at TEXT DEFAULT '', next_run_at TEXT DEFAULT '')`,
+  `CREATE TABLE IF NOT EXISTS task_executions (${COMMON}, task_id TEXT DEFAULT '', execution_id TEXT DEFAULT '', trigger_type TEXT DEFAULT 'scheduled', status TEXT DEFAULT 'running', test_status TEXT DEFAULT 'pending', batch_id TEXT DEFAULT '', suite_execution_id TEXT DEFAULT '', report_id TEXT DEFAULT '', started_at TEXT DEFAULT '', finished_at TEXT DEFAULT '', duration TEXT DEFAULT '', log TEXT DEFAULT '', error_message TEXT DEFAULT '')`,
 ];
 
 /** 对已存在的旧表补充新列（幂等；旧表不存在时跳过，便于独立建库测试） */

@@ -32,12 +32,14 @@ import projectsRouter from "./routes/projects.js";
 import autotestApiRouter from "./routes/autotest-api.js";
 import autotestUiRouter from "./routes/autotest-ui.js";
 import aiRouter from "./routes/ai.js";
+import { createTaskCenterRouter } from "./routes/task-center.js";
 import apiTestsRouter from "./routes/api-tests.js";
 import performanceTestsRouter from "./routes/performance-tests.js";
 import campaignsRouter from "./routes/campaigns.js";
 import { markInterruptedExecutions } from "./case-execution.js";
 import { markInterruptedPerformanceRuns } from "./performance-runner.js";
 import { initializeScheduler, shutdownScheduler } from "./scheduler.js";
+import { initializeTaskCenterScheduler, shutdownTaskCenterScheduler } from "./task-center-scheduler.js";
 import { registerOpenApiDocs } from "./openapi.js";
 import { closeAllSessions as closeAllRecordingSessions } from "./recorder.js";
 
@@ -86,6 +88,7 @@ app.use("/api/projects", projectsRouter);
 app.use("/api/autotest/api", autotestApiRouter);
 app.use("/api/autotest/ui", autotestUiRouter);
 app.use("/api/ai", aiRouter);
+app.use("/api/task-center", createTaskCenterRouter());
 app.use("/api/campaigns", campaignsRouter);
 app.use("/api/api-tests", apiTestsRouter);
 app.use("/api/performance-tests", performanceTestsRouter);
@@ -213,6 +216,7 @@ const server: Server = app.listen(PORT, "0.0.0.0", () => {
   markInterruptedExecutions();
   markInterruptedPerformanceRuns();
   initializeScheduler();
+  initializeTaskCenterScheduler();
 });
 
 // ---- 优雅停机 ----
@@ -227,6 +231,9 @@ async function gracefulShutdown(signal: string): Promise<void> {
   // 1. 停止定时调度器，避免停机期间再触发新任务
   try { shutdownScheduler(); } catch (error) {
     console.error("[API] 停止调度器失败:", error instanceof Error ? error.message : error);
+  }
+  try { shutdownTaskCenterScheduler(); } catch (error) {
+    console.error("[API] 停止任务中心调度器失败:", error instanceof Error ? error.message : error);
   }
 
   // 2. 停止接收新请求，等待在途请求结束（最多 SHUTDOWN_TIMEOUT_MS，之后强制退出）

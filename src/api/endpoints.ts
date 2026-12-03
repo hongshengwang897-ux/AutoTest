@@ -69,6 +69,18 @@ export const API = {
     generateUiCase: `${BASE}/ai/generate/ui-case`,
   },
 
+  // Task Center / 任务中心
+  taskCenter: {
+    scheduledTasks: `${BASE}/task-center/scheduled-tasks`,
+    scheduledTask: (id: string) => `${BASE}/task-center/scheduled-tasks/${id}`,
+    enable: (id: string) => `${BASE}/task-center/scheduled-tasks/${id}/enable`,
+    disable: (id: string) => `${BASE}/task-center/scheduled-tasks/${id}/disable`,
+    runNow: (id: string) => `${BASE}/task-center/scheduled-tasks/${id}/run-now`,
+    executions: (id: string) => `${BASE}/task-center/scheduled-tasks/${id}/executions`,
+    executionLog: (id: string) => `${BASE}/task-center/task-executions/${id}/log`,
+    execution: (id: string) => `${BASE}/task-center/task-executions/${id}`,
+  },
+
   // Dashboard
   stats: `${BASE}/stats`,
 

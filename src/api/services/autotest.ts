@@ -9,6 +9,7 @@ import type {
   ApiTaskSuite, ApiReport, UiPage, UiElement, UiPageSteps, UiTestcase,
   UiExecution, Actuator, UiPublicData, UiEnvConfig, UiAuthState,
   LlmConfig, AiPrompt, ChatSession, GlobalHeader, EnvVariable, DbConfig, CustomFunction,
+  ScheduledTask, TaskFormData, TaskExecution,
 } from "@/types/autotest";
 
 export type EntityKind = keyof typeof ENTITY_ENDPOINTS;
@@ -208,5 +209,38 @@ export const autotestService = {
   /** 获取执行 Trace（SP3 使用） */
   getTrace(id: string, projectId: string) {
     return get<{ traceData: string; log: string }>(API.autotest.ui.trace(id), { params: { projectId } });
+  },
+
+  // ── 任务中心 ──
+  scheduledTasks: {
+    list(params?: Record<string, string | number | undefined>) {
+      return get<{ items: ScheduledTask[]; total: number }>(API.taskCenter.scheduledTasks, { params });
+    },
+    get(id: string, params?: Record<string, string | number | undefined>) {
+      return get<ScheduledTask>(API.taskCenter.scheduledTask(id), { params });
+    },
+    create(data: Partial<TaskFormData>) {
+      return post<ScheduledTask>(API.taskCenter.scheduledTasks, data);
+    },
+    update(id: string, data: Partial<TaskFormData>) {
+      return put<ScheduledTask>(API.taskCenter.scheduledTask(id), data);
+    },
+    remove(id: string) {
+      return del(`${API.taskCenter.scheduledTask(id)}`);
+    },
+    enable(id: string) { return post<ScheduledTask>(API.taskCenter.enable(id), {}); },
+    disable(id: string) { return post<ScheduledTask>(API.taskCenter.disable(id), {}); },
+    runNow(id: string) { return post<{ message: string }>(API.taskCenter.runNow(id), {}); },
+    executions(id: string, projectId?: string) {
+      return get<{ items: TaskExecution[]; total: number }>(API.taskCenter.executions(id), { params: projectId ? { projectId } : undefined });
+    },
+  },
+  taskExecutionLog(id: string, projectId: string) {
+    return get<{ executionId: string; log: string; errorMessage: string; status: string; duration: string }>(
+      API.taskCenter.executionLog(id), { params: { projectId } }
+    );
+  },
+  removeTaskExecution(id: string, projectId: string) {
+    return del(API.taskCenter.execution(id), { params: { projectId } });
   },
 };

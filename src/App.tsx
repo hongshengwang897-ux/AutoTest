@@ -13,6 +13,7 @@ import UiAutomationHome from "@/pages/ui-automation/UiAutomationHome";
 import TraceDetail from "@/pages/ui-automation/TraceDetail";
 import AiChatPage from "@/pages/ai/AiChatPage";
 import AiConfigsPage from "@/pages/ai/AiConfigsPage";
+import TaskCenter from "@/pages/task-center/TaskCenter";
 import { useProjectStore } from "@/store/projectStore";
 import type { ReactNode } from "react";
 
@@ -142,7 +143,7 @@ function Layout() {
               <Route path="/ai/chat" element={<ProjectAware>{(pid) => <AiChatPage projectId={pid} />}</ProjectAware>} />
               <Route path="/ai/configs" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} />}</ProjectAware>} />
               <Route path="/ai/prompts" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} />}</ProjectAware>} />
-              <Route path="/task-center" element={<ComingSoon title="任务中心" />} />
+              <Route path="/task-center" element={<ProjectAware>{(pid) => <TaskCenter projectId={pid} />}</ProjectAware>} />
             </Routes>
           </Suspense>
         </main>

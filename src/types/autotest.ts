@@ -353,3 +353,72 @@ export interface ChatMessage extends EntityBase {
   content: string;
   metadata: string;
 }
+
+// ── 任务中心 ──
+export type ScheduleType = "once" | "hourly" | "daily" | "weekly";
+export type TaskModule = "ui_automation" | "test_suite";
+export type ScheduledTaskStatus = "disabled" | "running";
+export type TriggerType = "scheduled" | "manual" | "api";
+export type ExecutionStatus = "running" | "success" | "failed";
+
+export interface ScheduledTask extends EntityBase {
+  name: string;
+  description: string;
+  module: TaskModule;
+  executionTarget: string;
+  testSuiteId: string;
+  uiTestcaseIds: string[];
+  actuatorId: string;
+  scheduleType: ScheduleType;
+  onceDatetime: string;
+  dailyTime: string;
+  weeklyDays: number[];
+  weeklyTime: string;
+  hourlyMinute: number;
+  retryEnabled: boolean;
+  retryCount: number;
+  retryInterval: number;
+  autoHealEnabled: boolean;
+  healCaseLimit: number;
+  status: ScheduledTaskStatus;
+  lastRunAt: string;
+  nextRunAt: string;
+  scheduleDisplay: string;
+}
+
+export interface TaskFormData {
+  name: string;
+  description: string;
+  module: TaskModule;
+  executionTarget: string;
+  scheduleType: ScheduleType;
+  onceDatetime?: string;
+  dailyTime?: string;
+  weeklyDays?: number[];
+  weeklyTime?: string;
+  hourlyMinute?: number;
+  retryEnabled: boolean;
+  retryCount: number;
+  retryInterval: number;
+  autoHealEnabled?: boolean;
+  healCaseLimit?: number;
+  testSuiteId?: string;
+  uiTestcaseIds?: string[];
+  actuatorId?: string;
+}
+
+export interface TaskExecution extends EntityBase {
+  taskId: string;
+  executionId: string;
+  triggerType: TriggerType;
+  status: ExecutionStatus;
+  testStatus: string;
+  batchId: string;
+  suiteExecutionId: string;
+  reportId: string;
+  startedAt: string;
+  finishedAt: string;
+  duration: string;
+  log: string;
+  errorMessage: string;
+}
