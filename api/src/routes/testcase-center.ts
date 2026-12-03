@@ -136,8 +136,15 @@ function moduleRoutes(db: DatabaseSync, pid: Pid): Router {
 
   router.get("/modules", (req, res) => res.json(store().list(pid(req))));
 
+  router.get("/modules/:id", (req, res) => {
+    const item = store().get(pid(req), req.params.id);
+    if (!item) { res.status(404).json({ error: "not found" }); return; }
+    res.json(item);
+  });
+
   router.post("/modules", (req, res) => {
     const projectId = pid(req);
+    if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
     const body = req.body || {};
     const parentId = String(body.parentId || "");
     const depthErr = assertModuleDepth(db, parentId);
@@ -220,6 +227,12 @@ function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
     const projectId = pid(req);
     if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
     res.status(201).json(upsertTestcase(db, projectId, req.body || {}));
+  });
+
+  router.get("/testcases/:id", (req, res) => {
+    const row = db.prepare("SELECT * FROM testcases WHERE id=?").get(req.params.id) as Row | undefined;
+    if (!row) { res.status(404).json({ error: "not found" }); return; }
+    res.json(testcaseApi(row, db));
   });
 
   router.put("/testcases/:id", (req, res) => {
@@ -333,6 +346,12 @@ function suiteRoutes(db: DatabaseSync, pid: Pid): Router {
   router.get("/suites", (req, res) => {
     const rows = db.prepare("SELECT * FROM test_suites WHERE project_id=? ORDER BY created_at DESC").all(pid(req)) as Row[];
     res.json({ items: rows.map((r) => suiteApi(r)), total: rows.length });
+  });
+
+  router.get("/suites/:id", (req, res) => {
+    const row = db.prepare("SELECT * FROM test_suites WHERE id=?").get(req.params.id) as Row | undefined;
+    if (!row) { res.status(404).json({ error: "not found" }); return; }
+    res.json(suiteApi(row));
   });
 
   router.post("/suites", (req, res) => {

@@ -126,7 +126,8 @@ function insertTask(db: DatabaseSync, projectId: string, body: Row): Row {
     Number(body.hourlyMinute) || 0,
     body.retryEnabled ? 1 : 0, Number(body.retryCount) || 3, Number(body.retryInterval) || 2,
     body.autoHealEnabled ? 1 : 0, Number(body.healCaseLimit) || 5,
-    "running",
+    // 新建任务默认停用，由用户手动启用（创建即 running 会导致调度器立即生效且无法再 enable）
+    "disabled",
   );
   return getTask(db, projectId, id)!;
 }
