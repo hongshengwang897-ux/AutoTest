@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Braces,
   CheckCircle2,
+  CloudUpload,
   Clock3,
   Copy,
   ChevronRight,
@@ -654,6 +655,7 @@ export default function ApiTesting() {
   const [savingVariableDraft, setSavingVariableDraft] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const envFileInputRef = useRef<HTMLInputElement>(null);
 
   const flash = (type: "success" | "error", text: string) => {
     setMessage({ type, text });
@@ -978,6 +980,34 @@ export default function ApiTesting() {
     }
   };
 
+  /** 导入 Postman 环境 JSON（单环境对象或多环境数组），成功后自动选中第一个环境 */
+  const importEnvironmentFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      flash("error", "Postman 环境文件不能超过 10 MB");
+      return;
+    }
+    setImporting(true);
+    try {
+      let collection: unknown;
+      try { collection = JSON.parse(await file.text()); }
+      catch { flash("error", "文件不是有效的 JSON"); return; }
+      const result = await environmentsService.importPostman(collection, "api");
+      if (!result.ok) { flash("error", result.error || "Postman 环境导入失败"); return; }
+      const data = result.data;
+      setEnvironments((current) => {
+        const imported = data.environments.filter((env) => !current.some((item) => item.id === env.id));
+        return [...imported, ...current];
+      });
+      setImportWarnings(data.warnings);
+      if (data.environments[0]) selectEnvironment(data.environments[0].id);
+      flash("success", `已导入 ${data.imported} 个环境${data.updated ? `，更新 ${data.updated} 个` : ""}${data.skipped ? `，跳过 ${data.skipped} 个` : ""}`);
+    } finally {
+      setImporting(false);
+      if (envFileInputRef.current) envFileInputRef.current.value = "";
+    }
+  };
+
   const requestTabs = [
     { id: "params", label: "Params", count: active.queryParams.filter((item) => item.enabled && item.key).length },
     { id: "headers", label: "Headers", count: active.headers.filter((item) => item.enabled && item.key).length },
@@ -1022,23 +1052,38 @@ export default function ApiTesting() {
             data-testid="postman-file-input"
             onChange={(event) => void importPostman(event.target.files?.[0])}
           />
-          <button onClick={() => fileInputRef.current?.click()} disabled={importing} className="btn-secondary !px-3 !py-1.5" title="导入 Postman Collection JSON" data-testid="postman-import-button">
+          <input
+            ref={envFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            data-testid="postman-env-file-input"
+            onChange={(event) => void importEnvironmentFile(event.target.files?.[0])}
+          />
+          <button onClick={() => fileInputRef.current?.click()} disabled={importing} className="btn-secondary !px-3 !py-1.5" title="导入 Postman Collection（接口定义）或环境 JSON" data-testid="postman-import-button">
             {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
             <span className="hidden xl:inline">导入 Postman</span>
           </button>
           <select value={selectedEnvironmentId} onChange={(event) => selectEnvironment(event.target.value)} className="hidden sm:block max-w-52 bg-bg-elevated border border-border/50 rounded px-2 py-1.5 text-xs" title="全局接口测试环境，刷新后仍保留">
             <option value="">不使用环境</option>{environments.map((env) => <option key={env.id} value={env.id}>{env.name}</option>)}
           </select>
+          <button onClick={() => envFileInputRef.current?.click()} disabled={importing} className="btn-secondary !px-2.5 !py-1.5" title="导入 Postman 导出的环境 JSON（单环境或多环境），导入后自动选中" data-testid="postman-env-import-button">
+            <CloudUpload className="w-4 h-4" />
+            <span className="hidden xl:inline">导入环境</span>
+          </button>
           <button onClick={saveCase} disabled={saving} className="btn-secondary !px-3 !py-1.5" data-testid="api-save"><Save className="w-4 h-4" /><span className="hidden sm:inline">保存</span></button>
           <button onClick={runCase} disabled={running} className="btn-primary !px-3 !py-1.5" data-testid="api-run">{running ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}<span className="hidden sm:inline">发送</span></button>
         </div>
       </header>
 
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border/50 bg-bg-card px-3 sm:hidden">
-        <span className="text-[11px] text-text-tertiary">全局环境</span>
+        <span className="text-[11px] text-text-tertiary shrink-0">全局环境</span>
         <select value={selectedEnvironmentId} onChange={(event) => selectEnvironment(event.target.value)} className="min-w-0 flex-1 rounded border border-border/50 bg-bg-elevated px-2 py-1 text-xs" title="全局接口测试环境，刷新后仍保留">
           <option value="">不使用环境</option>{environments.map((env) => <option key={env.id} value={env.id}>{env.name}</option>)}
         </select>
+        <button onClick={() => envFileInputRef.current?.click()} disabled={importing} className="shrink-0 rounded border border-border/50 p-1.5 text-text-tertiary hover:bg-bg-elevated hover:text-text" title="导入 Postman 环境 JSON">
+          <CloudUpload className="w-3.5 h-3.5" />
+        </button>
       </div>
 
       <div className="flex-1 min-h-0 flex">
