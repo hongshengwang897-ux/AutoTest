@@ -55,6 +55,20 @@ export const API = {
       authStates: `${BASE}/autotest/ui/auth-states`,
       batchExecutions: `${BASE}/autotest/ui/batch-executions`,
     },
+    app: {
+      devices: `${BASE}/autotest/app/devices`,
+      device: (id: string) => `${BASE}/autotest/app/devices/${id}`,
+      apps: `${BASE}/autotest/app/apps`,
+      app: (id: string) => `${BASE}/autotest/app/apps/${id}`,
+      modules: `${BASE}/autotest/app/modules`,
+      module: (id: string) => `${BASE}/autotest/app/modules/${id}`,
+      testcases: `${BASE}/autotest/app/testcases`,
+      testcase: (id: string) => `${BASE}/autotest/app/testcases/${id}`,
+      testcaseRun: (id: string) => `${BASE}/autotest/app/testcases/${id}/run`,
+      batchRun: `${BASE}/autotest/app/batch-run`,
+      executions: `${BASE}/autotest/app/executions`,
+      execution: (id: string) => `${BASE}/autotest/app/executions/${id}`,
+    },
   },
   ai: {
     configs: `${BASE}/ai/configs`,
@@ -72,6 +86,7 @@ export const API = {
     tokenUsage: `${BASE}/ai/token-usage`,
     generateApiCase: `${BASE}/ai/generate/api-case`,
     generateUiCase: `${BASE}/ai/generate/ui-case`,
+    generateTestcase: `${BASE}/ai/generate/testcase`,
   },
 
   // Task Center / 任务中心

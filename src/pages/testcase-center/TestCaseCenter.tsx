@@ -11,6 +11,7 @@ import { Field, Select, Button, PageHeader, TextInput } from "@/components/ui/Fo
 import type { FunctionalTestcase, TestcaseModule } from "@/types/autotest";
 import TestcaseFormModal, { TEST_TYPES, REVIEW_STATUS_LABELS, LEVELS, type TestcaseFormState } from "./TestcaseFormModal";
 import SuiteManageModal from "./SuiteManageModal";
+import AiGenerateCaseModal from "./AiGenerateCaseModal";
 
 const STATUS_TAG_COLOR: Record<string, "blue" | "green" | "orange" | "gray" | "red"> = {
   pending_review: "orange", approved: "green", needs_optimization: "blue",
@@ -53,6 +54,8 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
   const [importResult, setImportResult] = useState<{ imported: number; total: number; errors: string[] } | null>(null);
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState("");
+  // AI 生成用例弹窗
+  const [aiOpen, setAiOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -252,29 +255,45 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
           title="测试用例"
           count={cases.length}
           actions={
-            <>
-              <div className="relative shrink-0">
-                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary" />
-                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索用例名称" className="input pl-7 w-40 !py-1.5" aria-label="搜索用例名称" />
+            <div className="flex flex-wrap items-center gap-2">
+              {/* 搜索与筛选：统一字号/高度，收窄宽度以保证单行显示 */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="relative shrink-0">
+                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary pointer-events-none" />
+                  <TextInput
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="搜索用例名称"
+                    className="!py-1.5 pl-7 w-44"
+                    aria-label="搜索用例名称"
+                  />
+                </div>
+                <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="!py-1.5 w-24" aria-label="测试类型筛选">
+                  <option value="">全部类型</option>
+                  {TEST_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </Select>
+                <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="!py-1.5 w-24" aria-label="审核状态筛选">
+                  <option value="">全部状态</option>
+                  {Object.entries(REVIEW_STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </Select>
+                <Select value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} className="!py-1.5 w-20" aria-label="等级筛选">
+                  <option value="">全部等级</option>
+                  {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+                </Select>
               </div>
-              <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="!py-1.5 w-28" aria-label="测试类型筛选">
-                <option value="">全部类型</option>
-                {TEST_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-              </Select>
-              <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="!py-1.5 w-28" aria-label="审核状态筛选">
-                <option value="">全部状态</option>
-                {Object.entries(REVIEW_STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </Select>
-              <Select value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} className="!py-1.5 w-20" aria-label="等级筛选">
-                <option value="">全部等级</option>
-                {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
-              </Select>
-              <Button variant="secondary" onClick={() => void loadCases()} className="!py-1.5 !px-2.5" title="刷新"><RefreshCw className="w-3.5 h-3.5" /></Button>
-              <Button variant="secondary" onClick={() => setSuiteOpen(true)} className="!py-1.5 !px-2.5"><Layers className="w-3.5 h-3.5" /> 套件管理</Button>
-              <Button variant="secondary" onClick={() => { setImportFile(null); setImportResult(null); setImportOpen(true); }} className="!py-1.5 !px-2.5"><Upload className="w-3.5 h-3.5" /> 导入</Button>
-              <Button variant="secondary" onClick={() => void exportExcel()} className="!py-1.5 !px-2.5"><Download className="w-3.5 h-3.5" /> 导出</Button>
-              <Button onClick={openCreate} className="!py-1.5 !px-2.5"><Plus className="w-3.5 h-3.5" /> 新建用例</Button>
-            </>
+
+              {/* 操作按钮 */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button onClick={() => setAiOpen(true)} className="!py-1.5 !px-2.5" title="AI 根据需求描述智能生成测试用例">
+                  <Sparkles className="w-3.5 h-3.5" /> AI 生成
+                </Button>
+                <Button variant="secondary" onClick={() => void loadCases()} className="!py-1.5 !px-2.5" title="刷新"><RefreshCw className="w-3.5 h-3.5" /></Button>
+                <Button variant="secondary" onClick={() => setSuiteOpen(true)} className="!py-1.5 !px-2.5"><Layers className="w-3.5 h-3.5" /> 套件管理</Button>
+                <Button variant="secondary" onClick={() => { setImportFile(null); setImportResult(null); setImportOpen(true); }} className="!py-1.5 !px-2.5"><Upload className="w-3.5 h-3.5" /> 导入</Button>
+                <Button variant="secondary" onClick={() => void exportExcel()} className="!py-1.5 !px-2.5"><Download className="w-3.5 h-3.5" /> 导出</Button>
+                <Button variant="secondary" onClick={openCreate} className="!py-1.5 !px-2.5"><Plus className="w-3.5 h-3.5" /> 新建用例</Button>
+              </div>
+            </div>
           }
         />
 
@@ -321,6 +340,15 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
         saving={saving}
         onClose={() => setFormOpen(false)}
         onSave={(form) => void saveCase(form)}
+      />
+
+      <AiGenerateCaseModal
+        open={aiOpen}
+        projectId={projectId}
+        modules={modules}
+        defaultModuleId={selectedModuleId}
+        onClose={() => setAiOpen(false)}
+        onSaved={() => { void loadCases(); void loadModules(); }}
       />
 
       <SuiteManageModal open={suiteOpen} projectId={projectId} cases={cases} onClose={() => setSuiteOpen(false)} />

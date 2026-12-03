@@ -19,6 +19,7 @@ import {
   FileText,
   Bot,
   ListChecks,
+  Smartphone,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -35,6 +36,7 @@ const navGroups: NavGroup[] = [
       { path: "/testcases", icon: ListChecks, label: "测试用例" },
       { path: "/api-testing", icon: Braces, label: "接口自动化" },
       { path: "/ui-automation", icon: FileCode, label: "UI自动化" },
+      { path: "/app-automation", icon: Smartphone, label: "APP自动化" },
       { path: "/performance-testing", icon: Gauge, label: "性能测试" },
     ],
   },

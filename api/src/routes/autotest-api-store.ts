@@ -37,6 +37,13 @@ const JSON_FIELDS: Record<string, string[]> = {
   ai_prompts: [],
   ai_chat_sessions: [],
   ai_chat_messages: ["metadata"],
+  // APP 自动化表
+  app_devices: [],
+  app_apps: [],
+  app_modules: [],
+  app_testcases: ["tags"],
+  app_case_steps: [],
+  app_executions: ["step_results", "screenshots"],
 };
 
 const BOOLEAN_FIELDS: Record<string, string[]> = {
@@ -55,6 +62,13 @@ const BOOLEAN_FIELDS: Record<string, string[]> = {
   ui_public_data: ["is_enabled"],
   ui_auth_states: ["is_active"],
   ui_page_steps: [],
+  // APP 自动化表
+  app_devices: ["is_online"],
+  app_apps: ["is_active"],
+  app_modules: [],
+  app_testcases: [],
+  app_case_steps: [],
+  app_executions: [],
 };
 
 const camel = (s: string) => s.replace(/_([a-z])/g, (_, c) => c.toUpperCase());

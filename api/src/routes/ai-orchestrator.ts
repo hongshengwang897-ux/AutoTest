@@ -20,6 +20,101 @@ export interface ApiCaseStepDraft {
   };
 }
 
+/** 功能测试用例的步骤草稿（与 testcase_steps 对齐） */
+export interface FunctionalCaseStepDraft {
+  description: string;
+  expectedResult: string;
+}
+
+/** 功能测试用例草稿（与 testcases / testcase_steps 对齐） */
+export interface FunctionalCaseDraft {
+  name: string;
+  precondition: string;
+  level: string;
+  testType: string;
+  notes: string;
+  steps: FunctionalCaseStepDraft[];
+}
+
+/** 可选的生成约束（测试类型 / 等级 / 数量） */
+export interface FunctionalCaseOptions {
+  testType?: string;
+  level?: string;
+  count?: number;
+}
+
+/**
+ * 构建功能测试用例生成的中文提示词，要求模型只输出指定 JSON 结构。
+ *
+ * 与 buildApiCasePrompt / buildUiCasePrompt 的差异：这里面向"人写给测试人员看的"
+ * 功能用例（描述 + 预期结果），而非可执行的自动化脚本。
+ */
+export function buildFunctionalCasePrompt(
+  requirement: string,
+  options: FunctionalCaseOptions = {},
+  userHint = ""
+): string {
+  const testType = options.testType || "functional";
+  const level = options.level || "P2";
+  const count = Math.max(1, Math.min(Number(options.count) || 1, 20));
+  const hintLine = userHint && userHint.trim() ? `\n用户补充要求：${userHint.trim()}` : "";
+  return [
+    "你是资深测试工程师。请根据下面的需求描述设计功能测试用例。",
+    `需求描述：${(requirement || "").trim() || "（未提供）"}`,
+    `测试类型：${testType}；用例等级：${level}；生成数量：${count}`,
+    "要求：",
+    "1. 每条用例的步骤要具体可执行（包含输入值、操作动作），预期结果要可判定（可观察、可断言）。",
+    "2. 覆盖正常流程、异常/边界场景；步骤之间保持先后依赖关系。",
+    "3. 只输出 JSON，不要输出任何解释文字或 Markdown 代码块标记。",
+    "4. 输出结构固定为：",
+    '{"testcases":[{"name":"用例名称","precondition":"前置条件","level":"P2","testType":"functional","notes":"备注","steps":[{"description":"步骤描述","expectedResult":"预期结果"}]}]}',
+    "5. 数组长度必须等于生成数量。",
+    hintLine,
+  ].join("\n");
+}
+
+/**
+ * 校验并归一化模型返回的功能用例草稿。
+ *
+ * 模型输出不可信：字段可能缺失、类型不对、步骤为空。
+ * 这里统一过滤非法草稿并补齐默认值，返回可安全入库的结构。
+ */
+export function normalizeFunctionalCases(
+  parsed: any,
+  options: FunctionalCaseOptions = {}
+): FunctionalCaseDraft[] {
+  const rawList: any[] = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.testcases) ? parsed.testcases : [];
+  const wantCount = Math.max(1, Math.min(Number(options.count) || 1, 20));
+  const out: FunctionalCaseDraft[] = [];
+
+  for (const item of rawList) {
+    if (!item || typeof item !== "object") continue;
+    const name = String(item.name || "").trim();
+    if (!name) continue;
+
+    const steps: FunctionalCaseStepDraft[] = (Array.isArray(item.steps) ? item.steps : [])
+      .filter((s: any) => s && typeof s === "object")
+      .map((s: any) => ({
+        description: String(s.description ?? s.step ?? "").trim(),
+        expectedResult: String(s.expectedResult ?? s.expected ?? s.result ?? "").trim(),
+      }))
+      .filter((s: FunctionalCaseStepDraft) => s.description || s.expectedResult);
+    // 没有步骤的用例没有执行价值，直接丢弃
+    if (!steps.length) continue;
+
+    out.push({
+      name,
+      precondition: String(item.precondition ?? "").trim(),
+      level: String(item.level || options.level || "P2").trim(),
+      testType: String(item.testType || options.testType || "functional").trim(),
+      notes: String(item.notes ?? "").trim(),
+      steps,
+    });
+    if (out.length >= wantCount) break;
+  }
+  return out;
+}
+
 /** 构建接口用例生成的中文提示词，要求模型只输出指定 JSON 结构 */
 export function buildApiCasePrompt(
   iface: Record<string, any>,

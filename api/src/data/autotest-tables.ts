@@ -18,6 +18,7 @@ export const AUTOTEST_TABLES = [
   "ui_executions", "ai_llm_configs", "ai_prompts", "ai_chat_sessions", "ai_chat_messages", "ai_token_usage",
   "scheduled_tasks", "task_executions",
   "testcase_modules", "testcases", "testcase_steps", "test_suites", "test_suite_cases",
+  "app_devices", "app_apps", "app_modules", "app_testcases", "app_case_steps", "app_executions",
 ] as const;
 
 const COMMON = `id TEXT PRIMARY KEY, project_id TEXT DEFAULT '', source_id TEXT DEFAULT '', source_table TEXT DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL`;
@@ -81,6 +82,20 @@ const STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS testcase_steps (${COMMON}, testcase_id TEXT DEFAULT '', step_number INTEGER DEFAULT 1, description TEXT DEFAULT '', expected_result TEXT DEFAULT '')`,
   `CREATE TABLE IF NOT EXISTS test_suites (${COMMON}, name TEXT NOT NULL, description TEXT DEFAULT '', max_concurrent_tasks INTEGER DEFAULT 1)`,
   `CREATE TABLE IF NOT EXISTS test_suite_cases (${COMMON}, suite_id TEXT DEFAULT '', testcase_id TEXT DEFAULT '')`,
+
+  // ── APP 自动化（移动端）──
+  // 设备：真机 / 模拟器，Appium 通过 udid 定位
+  `CREATE TABLE IF NOT EXISTS app_devices (${COMMON}, name TEXT NOT NULL, udid TEXT DEFAULT '', platform TEXT DEFAULT 'Android', device_name TEXT DEFAULT '', os_version TEXT DEFAULT '', device_type TEXT DEFAULT 'emulator', screen_width INTEGER DEFAULT 0, screen_height INTEGER DEFAULT 0, appium_port INTEGER DEFAULT 4723, appium_server TEXT DEFAULT '', is_online INTEGER DEFAULT 0, last_seen TEXT DEFAULT '', remark TEXT DEFAULT '')`,
+  // 应用：被测 APK/IPA
+  `CREATE TABLE IF NOT EXISTS app_apps (${COMMON}, name TEXT NOT NULL, package_name TEXT NOT NULL, platform TEXT DEFAULT 'Android', version TEXT DEFAULT '', app_path TEXT DEFAULT '', activity_name TEXT DEFAULT '', is_active INTEGER DEFAULT 1, remark TEXT DEFAULT '')`,
+  // 模块树：APP 用例的业务模块（支持多级）
+  `CREATE TABLE IF NOT EXISTS app_modules (${COMMON}, app_id TEXT DEFAULT '', name TEXT NOT NULL, parent_id TEXT DEFAULT '', level INTEGER DEFAULT 1, sort_order INTEGER DEFAULT 0)`,
+  // APP 用例
+  `CREATE TABLE IF NOT EXISTS app_testcases (${COMMON}, module_id TEXT DEFAULT '', app_id TEXT DEFAULT '', name TEXT NOT NULL, description TEXT DEFAULT '', level TEXT DEFAULT 'P2', status TEXT DEFAULT 'draft', precondition TEXT DEFAULT '', expected_result TEXT DEFAULT '', tags TEXT DEFAULT '[]', file_ids TEXT DEFAULT '[]')`,
+  // APP 用例步骤：action = click/input/swipe/back/wait/assert/launch_app/screenshot
+  `CREATE TABLE IF NOT EXISTS app_case_steps (${COMMON}, testcase_id TEXT DEFAULT '', step_order INTEGER DEFAULT 0, action TEXT DEFAULT 'click', locator_strategy TEXT DEFAULT 'accessibility id', locator_value TEXT DEFAULT '', text TEXT DEFAULT '', timeout INTEGER DEFAULT 10, description TEXT DEFAULT '', expected_result TEXT DEFAULT '')`,
+  // APP 执行记录
+  `CREATE TABLE IF NOT EXISTS app_executions (${COMMON}, batch_id TEXT DEFAULT '', testcase_id TEXT DEFAULT '', device_id TEXT DEFAULT '', app_id TEXT DEFAULT '', executor TEXT DEFAULT '', status TEXT DEFAULT 'pending', trigger_type TEXT DEFAULT 'manual', step_results TEXT DEFAULT '[]', screenshots TEXT DEFAULT '[]', log TEXT DEFAULT '', error_message TEXT DEFAULT '', start_time TEXT DEFAULT '', end_time TEXT DEFAULT '', duration INTEGER DEFAULT 0)`,
 ];
 
 /** 对已存在的旧表补充新列（幂等；旧表不存在时跳过，便于独立建库测试） */

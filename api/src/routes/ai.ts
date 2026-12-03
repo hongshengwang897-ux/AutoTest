@@ -11,9 +11,10 @@ import { createCaseStore } from "./autotest-cases.js";
 import { toApiTestDefinition } from "./autotest-tasks.js";
 import { runApiTest } from "../api-test-runner.js";
 import { chatComplete, chatCompleteStream, buildChatMessages, fetchModels } from "../ai/llm-client.js";
-import { buildApiCasePrompt, buildUiCasePrompt, parseModelJson, shouldStopRepair } from "./ai-orchestrator.js";
+import { buildApiCasePrompt, buildUiCasePrompt, buildFunctionalCasePrompt, parseModelJson, normalizeFunctionalCases, shouldStopRepair } from "./ai-orchestrator.js";
 import { PROMPT_TEMPLATES } from "../data/prompt-templates.js";
 import { createId, now } from "../data/db-util.js";
+import { upsertTestcase } from "./testcase-center.js";
 
 const router = Router();
 const configs = createEntityStore(getDb(), "ai_llm_configs");
@@ -502,6 +503,81 @@ router.post("/generate/ui-case", async (req, res) => {
     res.json({ caseId: testcase.id, pageStepId: pageStep.id });
   } catch (err: any) {
     res.status(400).json({ error: err?.message || "生成 UI 用例失败" });
+  }
+});
+
+/**
+ * AI 生成功能测试用例（测试用例管理模块）
+ *
+ * 与 /generate/api-case、/generate/ui-case 的差异：生成的是「人读的功能用例」
+ * （名称/前置/步骤描述/预期结果），落库到 testcases + testcase_steps。
+ *
+ * 支持 preview=true 只返回草稿不入库，供前端「预览 → 勾选 → 入库」使用。
+ */
+router.post("/generate/testcase", async (req, res) => {
+  try {
+    const projectId = String(req.body?.projectId || "");
+    const requirement = String(req.body?.requirement || "");
+    const userHint = String(req.body?.userHint || "");
+    const moduleId = String(req.body?.moduleId || "");
+    const preview = req.body?.preview !== false;
+    const options = {
+      testType: String(req.body?.testType || "functional"),
+      level: String(req.body?.level || "P2"),
+      count: Math.max(1, Math.min(Number(req.body?.count) || 3, 20)),
+    };
+
+    if (!requirement.trim()) { res.status(400).json({ error: "请填写需求描述" }); return; }
+    if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+
+    const config = activeConfig(projectId);
+    if (!config) { res.status(400).json({ error: "未配置可用 LLM" }); return; }
+
+    // 模块必须属于当前项目（为空则挂根级）
+    let targetModuleId = "";
+    if (moduleId) {
+      const module = (all("testcase_modules") as any[]).find(
+        (r) => String(r.id) === moduleId && String(r.project_id || "") === projectId
+      );
+      if (!module) { res.status(404).json({ error: "模块不存在" }); return; }
+      targetModuleId = moduleId;
+    }
+
+    const system = activeSystemPrompt(projectId, "你是资深测试工程师，只输出 JSON。");
+    const userPrompt = buildFunctionalCasePrompt(requirement, options, userHint);
+    const completion = await chatComplete(config, buildChatMessages(system, [], userPrompt));
+    recordTokenUsage(projectId, config, "", "functional_case_gen", { totalTokens: completion.tokensUsed });
+
+    const parsed = parseModelJson(completion.content);
+    if (!parsed) { res.status(400).json({ error: "模型未返回合法 JSON" }); return; }
+
+    const drafts = normalizeFunctionalCases(parsed, options);
+    if (!drafts.length) { res.status(400).json({ error: "模型未生成有效的测试用例" }); return; }
+
+    // preview：只返回草稿，不写库
+    if (preview) {
+      res.json({
+        ok: true, preview: true, count: drafts.length,
+        tokensUsed: completion.tokensUsed,
+        testcases: drafts.map((d) => ({
+          name: d.name, precondition: d.precondition, level: d.level,
+          testType: d.testType, notes: d.notes, steps: d.steps,
+        })),
+      });
+      return;
+    }
+
+    // 直接入库
+    const created: string[] = [];
+    for (const draft of drafts) {
+      const api = upsertTestcase(getDb(), projectId, {
+        ...draft, moduleId: targetModuleId, reviewStatus: "pending_review",
+      });
+      created.push(api.id);
+    }
+    res.status(201).json({ ok: true, preview: false, created: created.length, ids: created, tokensUsed: completion.tokensUsed });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "生成功能测试用例失败" });
   }
 });
 

@@ -11,6 +11,7 @@ import ComingSoon from "@/pages/ComingSoon";
 import ApiTestingHome from "@/pages/api-testing/ApiTestingHome";
 import UiAutomationHome from "@/pages/ui-automation/UiAutomationHome";
 import TraceDetail from "@/pages/ui-automation/TraceDetail";
+import AppAutomationHome from "@/pages/app-automation/AppAutomationHome";
 import AiChatPage from "@/pages/ai/AiChatPage";
 import AiConfigsPage from "@/pages/ai/AiConfigsPage";
 import TaskCenter from "@/pages/task-center/TaskCenter";
@@ -59,6 +60,7 @@ const pageTitles: Record<string, string[]> = {
   "/api-testing": ["首页", "接口自动化"],
   "/ui-automation": ["首页", "UI自动化"],
   "/ui-automation/trace": ["首页", "UI自动化", "Trace 详情"],
+  "/app-automation": ["首页", "APP自动化"],
   "/task-center": ["首页", "任务中心"],
   "/testcases": ["首页", "测试用例"],
   "/ai/chat": ["首页", "AI 会话"],
@@ -70,6 +72,7 @@ const pageTitles: Record<string, string[]> = {
 const newRouteTitles: Record<string, string> = {
   "/api-testing": "接口自动化",
   "/ui-automation": "UI自动化",
+  "/app-automation": "APP自动化",
   "/task-center": "任务中心",
   "/testcases": "测试用例",
   "/ai/chat": "AI 会话",
@@ -137,6 +140,8 @@ function Layout() {
               <Route path="/ui-automation" element={<ProjectAware>{(pid) => <UiAutomationHome projectId={pid} />}</ProjectAware>} />
               <Route path="/ui-automation/*" element={<ProjectAware>{(pid) => <UiAutomationHome projectId={pid} />}</ProjectAware>} />
               <Route path="/ui-automation/trace/:id" element={<TraceDetail />} />
+              <Route path="/app-automation" element={<ProjectAware>{(pid) => <AppAutomationHome projectId={pid} />}</ProjectAware>} />
+              <Route path="/app-automation/*" element={<ProjectAware>{(pid) => <AppAutomationHome projectId={pid} />}</ProjectAware>} />
               <Route path="/ai/chat" element={<ProjectAware>{(pid) => <AiChatPage projectId={pid} />}</ProjectAware>} />
               <Route path="/ai/configs" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} initialTab="llm" />}</ProjectAware>} />
               <Route path="/ai/prompts" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} initialTab="prompts" />}</ProjectAware>} />

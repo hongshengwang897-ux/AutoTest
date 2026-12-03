@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 const inputCls = "w-full bg-bg-elevated border border-border/60 rounded-lg px-3 py-2 text-xs text-text outline-none transition-colors focus:border-accent focus:ring-1 focus:ring-accent/30 placeholder:text-text-tertiary/60 disabled:opacity-50";
 
@@ -31,15 +32,15 @@ export function Field({ label, hint, error, required, className = "", children }
 }
 
 export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={`${inputCls} ${props.className || ""}`} />;
+  return <input {...props} className={cn(inputCls, props.className)} />;
 }
 
 export function TextArea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea {...props} className={`${inputCls} font-mono ${props.className || ""}`} />;
+  return <textarea {...props} className={cn(inputCls, "font-mono", props.className)} />;
 }
 
 export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={`${inputCls} ${props.className || ""}`} />;
+  return <select {...props} className={cn(inputCls, props.className)} />;
 }
 
 export function Checkbox({ label, ...props }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
@@ -94,12 +95,12 @@ export function Button({ variant = "primary", loading, children, className = "",
 export function PageHeader({ title, count, actions }: { title: string; count?: number; actions?: ReactNode }) {
   return (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
-      <h2 className="text-sm font-semibold text-text">
+      <h2 className="text-sm font-semibold text-text shrink-0">
         {title}
         {count !== undefined && <span className="ml-1.5 text-[10px] font-normal text-text-tertiary">({count})</span>}
       </h2>
       {/* 操作区放不下时整体换行，子元素不压缩（避免按钮被挤成竖排） */}
-      <div className="flex flex-wrap items-center gap-2 [&>*]:shrink-0">{actions}</div>
+      {actions ? <div className="flex flex-wrap items-center gap-2 min-w-0">{actions}</div> : null}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import type {
   LlmConfig, AiPrompt, ChatSession, GlobalHeader, EnvVariable, DbConfig, CustomFunction,
   ScheduledTask, TaskFormData, TaskExecution,
   TestcaseModule, TestcaseStep, FunctionalTestcase, TestSuite, ReviewStatus, PromptTemplate,
+  AppDevice, AppInfo, AppModule, AppTestcase, AppExecution,
 } from "@/types/autotest";
 
 /** 测试用例保存载荷（表单字段为宽松 string，后端做合法值兜底） */
@@ -272,6 +273,28 @@ export const autotestService = {
   generateUiCase(payload: { projectId: string; pageId: string; userHint?: string }) {
     return post<{ caseId: string; pageStepId: string }>(API.ai.generateUiCase, payload);
   },
+  /** AI 生成功能测试用例（草稿预览，preview=true 不入库） */
+  generateTestcaseDrafts(payload: {
+    projectId: string; requirement: string; moduleId?: string;
+    testType?: string; level?: string; count?: number; userHint?: string;
+  }) {
+    return post<{
+      ok: boolean; preview: boolean; count: number; tokensUsed?: number;
+      testcases: Array<{
+        name: string; precondition: string; level: string; testType: string; notes: string;
+        steps: Array<{ description: string; expectedResult: string }>;
+      }>;
+    }>(API.ai.generateTestcase, { ...payload, preview: true });
+  },
+  /** AI 生成功能测试用例并直接入库 */
+  generateTestcases(payload: {
+    projectId: string; requirement: string; moduleId?: string;
+    testType?: string; level?: string; count?: number; userHint?: string;
+  }) {
+    return post<{ ok: boolean; created: number; ids: string[]; tokensUsed?: number }>(
+      API.ai.generateTestcase, { ...payload, preview: false },
+    );
+  },
   /** 测试 LLM 配置连通性 */
   testAiConfig(id: string) {
     return post<{ ok: boolean; model?: string; content?: string; tokensUsed?: number; error?: string }>(API.ai.configTest(id), {});
@@ -383,6 +406,89 @@ export const autotestService = {
   /** 获取执行 Trace（SP3 使用） */
   getTrace(id: string, projectId: string) {
     return get<{ traceData: string; log: string }>(API.autotest.ui.trace(id), { params: { projectId } });
+  },
+
+  // ── APP 自动化（移动端）──
+  appAutomation: {
+    devices: {
+      list(projectId: string) {
+        return get<{ items: AppDevice[]; total: number }>(API.autotest.app.devices, { params: { projectId } });
+      },
+      create(data: Partial<AppDevice> & { projectId: string }) {
+        return post<AppDevice>(API.autotest.app.devices, data);
+      },
+      update(id: string, data: Partial<AppDevice> & { projectId?: string }) {
+        return put<AppDevice>(API.autotest.app.device(id), data);
+      },
+      remove(id: string, projectId: string) {
+        return del(API.autotest.app.device(id), { params: { projectId } });
+      },
+    },
+    apps: {
+      list(projectId: string) {
+        return get<{ items: AppInfo[]; total: number }>(API.autotest.app.apps, { params: { projectId } });
+      },
+      create(data: Partial<AppInfo> & { projectId: string }) {
+        return post<AppInfo>(API.autotest.app.apps, data);
+      },
+      update(id: string, data: Partial<AppInfo> & { projectId?: string }) {
+        return put<AppInfo>(API.autotest.app.app(id), data);
+      },
+      remove(id: string, projectId: string) {
+        return del(API.autotest.app.app(id), { params: { projectId } });
+      },
+    },
+    modules: {
+      list(projectId: string) {
+        return get<{ items: AppModule[]; total: number }>(API.autotest.app.modules, { params: { projectId } });
+      },
+      create(data: Partial<AppModule> & { projectId: string }) {
+        return post<AppModule>(API.autotest.app.modules, data);
+      },
+      update(id: string, data: Partial<AppModule> & { projectId?: string }) {
+        return put<AppModule>(API.autotest.app.module(id), data);
+      },
+      remove(id: string, projectId: string) {
+        return del(API.autotest.app.module(id), { params: { projectId } });
+      },
+    },
+    testcases: {
+      list(params: Record<string, string | number | undefined>) {
+        return get<{ items: AppTestcase[]; total: number }>(API.autotest.app.testcases, { params });
+      },
+      get(id: string) {
+        return get<AppTestcase>(API.autotest.app.testcase(id));
+      },
+      create(data: Partial<AppTestcase> & { projectId: string }) {
+        return post<AppTestcase>(API.autotest.app.testcases, data);
+      },
+      update(id: string, data: Partial<AppTestcase> & { projectId?: string }) {
+        return put<AppTestcase>(API.autotest.app.testcase(id), data);
+      },
+      remove(id: string) {
+        return del(API.autotest.app.testcase(id));
+      },
+    },
+    /** 执行单条 APP 用例（dryRun=true 只做结构装配，不连设备） */
+    runTestcase(id: string, payload: { projectId: string; deviceId: string; appId?: string; dryRun?: boolean }) {
+      return post<{ id: string; status: string; failedCount: number; totalSteps: number; log: string }>(
+        API.autotest.app.testcaseRun(id), payload,
+      );
+    },
+    /** 批量执行 APP 用例 */
+    batchRun(payload: { projectId: string; deviceId: string; appId?: string; testcaseIds: string[]; dryRun?: boolean }) {
+      return post<{ batchId: string; total: number; passed: number; failed: number }>(
+        API.autotest.app.batchRun, payload,
+      );
+    },
+    executions: {
+      list(params: Record<string, string | number | undefined>) {
+        return get<{ items: AppExecution[]; total: number }>(API.autotest.app.executions, { params });
+      },
+      get(id: string) {
+        return get<AppExecution>(API.autotest.app.execution(id));
+      },
+    },
   },
 
   // ── 任务中心 ──

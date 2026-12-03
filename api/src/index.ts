@@ -31,6 +31,7 @@ import modulesRouter from "./routes/modules.js";
 import projectsRouter from "./routes/projects.js";
 import autotestApiRouter from "./routes/autotest-api.js";
 import autotestUiRouter from "./routes/autotest-ui.js";
+import { createAppAutomationRouter } from "./routes/autotest-app.js";
 import aiRouter from "./routes/ai.js";
 import { createTaskCenterRouter } from "./routes/task-center.js";
 import { createTestcaseCenterRouter } from "./routes/testcase-center.js";
@@ -50,7 +51,7 @@ const PORT = parseInt(process.env.PORT || "3001", 10);
 // 凭据类接口（登录态）只允许来自前端开发/预览地址或同源请求，避免任意网站跨域读取 cookie。
 // 本机无 Origin 的请求（curl / vite proxy / 管理脚本）同样放行。
 const allowedOrigins = new Set((process.env.AUTOTEST_ALLOWED_ORIGINS ||
-  "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173")
+  "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173,http://172.16.18.40:5173,http://172.16.18.40:4173,http://172.16.18.40:5174,http://172.16.18.40:4174")
   .split(",").map((item) => item.trim()).filter(Boolean));
 
 app.use(cors({
@@ -88,6 +89,7 @@ app.use("/api/modules", modulesRouter);
 app.use("/api/projects", projectsRouter);
 app.use("/api/autotest/api", autotestApiRouter);
 app.use("/api/autotest/ui", autotestUiRouter);
+app.use("/api/autotest/app", createAppAutomationRouter());
 app.use("/api/ai", aiRouter);
 app.use("/api/task-center", createTaskCenterRouter());
 app.use("/api/testcase-center", createTestcaseCenterRouter());

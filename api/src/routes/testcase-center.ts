@@ -94,7 +94,7 @@ function assertModuleDepth(db: DatabaseSync, parentId: string, moduleId = ""): s
 }
 
 /** 写入用例 + 步骤（步骤全量替换）；existingId 为空时新建 */
-function upsertTestcase(db: DatabaseSync, projectId: string, body: Row, existingId?: string) {
+export function upsertTestcase(db: DatabaseSync, projectId: string, body: Row, existingId?: string) {
   const ts = now();
   let caseId = existingId || "";
   if (caseId) {

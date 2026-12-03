@@ -468,3 +468,102 @@ export interface PromptTemplate {
   description: string;
   content: string;
 }
+
+// ── APP 自动化（移动端）──
+
+/** APP 步骤动作（与后端 APP_ACTIONS 保持一致） */
+export type AppAction =
+  | "launch_app" | "click" | "input" | "swipe" | "back"
+  | "wait" | "assert" | "screenshot" | "close_app";
+
+/** APP 定位策略（与后端 LOCATOR_STRATEGIES 保持一致） */
+export type AppLocatorStrategy =
+  | "accessibility id" | "id" | "xpath" | "class name"
+  | "android uiautomator" | "ios predicate string" | "ios class chain";
+
+export interface AppDevice extends EntityBase {
+  name: string;
+  udid: string;
+  platform: "Android" | "iOS";
+  deviceName: string;
+  osVersion: string;
+  deviceType: "emulator" | "real";
+  screenWidth: number;
+  screenHeight: number;
+  appiumPort: number;
+  appiumServer: string;
+  isOnline: boolean;
+  lastSeen: string;
+  remark: string;
+}
+
+export interface AppInfo extends EntityBase {
+  name: string;
+  packageName: string;
+  platform: "Android" | "iOS";
+  version: string;
+  appPath: string;
+  activityName: string;
+  isActive: boolean;
+  remark: string;
+}
+
+export interface AppModule extends EntityBase {
+  appId: string;
+  name: string;
+  parentId: string;
+  level: number;
+  sortOrder: number;
+}
+
+export interface AppCaseStep {
+  id?: string;
+  order: number;
+  action: AppAction;
+  locatorStrategy: AppLocatorStrategy;
+  locatorValue: string;
+  text: string;
+  timeout: number;
+  description: string;
+  expectedResult: string;
+}
+
+export interface AppTestcase extends EntityBase {
+  moduleId: string;
+  appId: string;
+  name: string;
+  description: string;
+  level: "P0" | "P1" | "P2" | "P3";
+  status: string;
+  precondition: string;
+  expectedResult: string;
+  tags: string[];
+  steps: AppCaseStep[];
+}
+
+export interface AppStepResult {
+  stepId: string;
+  order: number;
+  action: string;
+  status: "success" | "failed" | "error" | "skipped";
+  message: string;
+  duration: number;
+  screenshot?: string;
+}
+
+export interface AppExecution extends EntityBase {
+  batchId: string;
+  testcaseId: string;
+  deviceId: string;
+  appId: string;
+  executor: string;
+  status: "pending" | "success" | "failed";
+  triggerType: string;
+  stepResults: AppStepResult[];
+  screenshots: string[];
+  log: string;
+  errorMessage: string;
+  startTime: string;
+  endTime: string;
+  duration: number;
+}
