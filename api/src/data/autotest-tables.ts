@@ -15,7 +15,7 @@ export const AUTOTEST_TABLES = [
   "api_task_case_results", "api_reports", "api_report_details", "ui_modules", "ui_pages",
   "ui_elements", "ui_page_steps", "ui_page_step_details", "ui_testcases", "ui_case_step_details",
   "ui_public_data", "ui_env_configs", "ui_auth_states", "ui_actuators", "ui_batch_executions",
-  "ui_executions", "ai_llm_configs", "ai_prompts", "ai_chat_sessions", "ai_chat_messages",
+  "ui_executions", "ai_llm_configs", "ai_prompts", "ai_chat_sessions", "ai_chat_messages", "ai_token_usage",
   "scheduled_tasks", "task_executions",
   "testcase_modules", "testcases", "testcase_steps", "test_suites", "test_suite_cases",
 ] as const;
@@ -68,6 +68,8 @@ const STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS ai_prompts (${COMMON}, name TEXT NOT NULL, type TEXT DEFAULT 'general', content TEXT DEFAULT '', is_active INTEGER DEFAULT 1)`,
   `CREATE TABLE IF NOT EXISTS ai_chat_sessions (${COMMON}, title TEXT DEFAULT '', module_key TEXT DEFAULT '', token_used INTEGER DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS ai_chat_messages (${COMMON}, session_id TEXT DEFAULT '', role TEXT DEFAULT 'human', content TEXT DEFAULT '', metadata TEXT DEFAULT '{}')`,
+  // Token 用量独立记录（session_id 存字符串不依赖外键，删除会话不影响统计）
+  `CREATE TABLE IF NOT EXISTS ai_token_usage (${COMMON}, config_id TEXT DEFAULT '', session_id TEXT DEFAULT '', module_key TEXT DEFAULT '', input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0, total_tokens INTEGER DEFAULT 0)`,
 
   // ── 任务中心（定时任务配置 + 执行记录）──
   `CREATE TABLE IF NOT EXISTS scheduled_tasks (${COMMON}, name TEXT NOT NULL, description TEXT DEFAULT '', module TEXT DEFAULT 'ui_automation', execution_target TEXT DEFAULT 'actuator', test_suite_id TEXT DEFAULT '', ui_testcase_ids TEXT DEFAULT '[]', actuator_id TEXT DEFAULT '', schedule_type TEXT DEFAULT 'daily', once_datetime TEXT DEFAULT '', daily_time TEXT DEFAULT '', weekly_days TEXT DEFAULT '[]', weekly_time TEXT DEFAULT '', hourly_minute INTEGER DEFAULT 0, retry_enabled INTEGER DEFAULT 0, retry_count INTEGER DEFAULT 3, retry_interval INTEGER DEFAULT 2, auto_heal_enabled INTEGER DEFAULT 0, heal_case_limit INTEGER DEFAULT 5, status TEXT DEFAULT 'disabled', last_run_at TEXT DEFAULT '', next_run_at TEXT DEFAULT '')`,

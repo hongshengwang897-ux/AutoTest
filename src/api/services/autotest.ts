@@ -192,8 +192,77 @@ export const autotestService = {
   /** AI 会话（非流式，SP4） */
   aiChat(sessionId: string, content: string) {
     return post<{ content: string; tokensUsed: number }>(API.ai.chat, { sessionId, content });
-  },  aiSessionMessages(sessionId: string) {
+  },
+  aiSessionMessages(sessionId: string) {
     return get<{ items: Array<{ id: string; role: string; content: string; createdAt: string }> }>(API.ai.sessionMessages(sessionId));
+  },
+  /**
+   * AI 会话（SSE 流式）。用 fetch POST 读流（EventSource 不支持 POST）。
+   * onDelta 收到增量文本；resolve 返回完整结果；失败时 reject。
+   */
+  aiChatStream(sessionId: string, content: string, onDelta: (text: string) => void, signal?: AbortSignal): Promise<{ content: string; tokensUsed: number; messageId: string }> {
+    let currentEvent = "message";
+    return new Promise((resolve, reject) => {
+      fetch(API.ai.chatStream, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, content }),
+        signal,
+      }).then(async (response) => {
+        if (!response.ok || !response.body) {
+          let error = `HTTP ${response.status}`;
+          try { const body = await response.json(); error = body?.error || error; } catch { /* 非 JSON */ }
+          reject(new Error(error));
+          return;
+        }
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let finalContent = "";
+        let tokensUsed = 0;
+        let messageId = "";
+        const handleEvent = (event: string, data: any) => {
+          if (event === "delta" && typeof data?.text === "string") onDelta(data.text);
+          else if (event === "done") {
+            finalContent = String(data?.content || "");
+            tokensUsed = Number(data?.tokensUsed) || 0;
+            messageId = String(data?.messageId || "");
+          } else if (event === "error") {
+            reject(new Error(String(data?.error || "对话失败")));
+          }
+        };
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let sep: number;
+          while ((sep = buffer.indexOf("\n")) >= 0) {
+            const line = buffer.slice(0, sep).trim();
+            buffer = buffer.slice(sep + 1);
+            if (line.startsWith("event:")) {
+              // 事件名与 data 行成对出现，暂存事件名
+              currentEvent = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              try { handleEvent(currentEvent, JSON.parse(line.slice(5).trim())); } catch { /* 忽略 */ }
+              currentEvent = "message";
+            }
+          }
+        }
+        resolve({ content: finalContent, tokensUsed, messageId });
+      }).catch((err) => reject(err instanceof Error ? err : new Error(String(err))));
+    });
+  },
+  /** Token 用量统计（近 N 天） */
+  aiTokenUsage(projectId: string, days = 7) {
+    return get<{
+      totals: { input: number; output: number; total: number; requests: number };
+      byDay: Record<string, { input: number; output: number; total: number }>;
+      byModule: Record<string, number>;
+    }>(API.ai.tokenUsage, { params: { projectId, days } });
+  },
+  /** 会话批量删除 */
+  aiSessionsBatchDelete(ids: string[]) {
+    return post<{ ok: boolean; deleted: number }>(API.ai.sessionsBatchDelete, { ids });
   },
   /** AI 生成接口用例（含试跑修复，SP4） */
   generateApiCase(payload: { projectId: string; interfaceId: string; environmentId?: string; userHint?: string }) {

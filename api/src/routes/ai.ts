@@ -10,9 +10,10 @@ import { createEntityStore } from "./autotest-api-store.js";
 import { createCaseStore } from "./autotest-cases.js";
 import { toApiTestDefinition } from "./autotest-tasks.js";
 import { runApiTest } from "../api-test-runner.js";
-import { chatComplete, buildChatMessages, fetchModels } from "../ai/llm-client.js";
+import { chatComplete, chatCompleteStream, buildChatMessages, fetchModels } from "../ai/llm-client.js";
 import { buildApiCasePrompt, buildUiCasePrompt, parseModelJson, shouldStopRepair } from "./ai-orchestrator.js";
 import { PROMPT_TEMPLATES } from "../data/prompt-templates.js";
+import { createId, now } from "../data/db-util.js";
 
 const router = Router();
 const configs = createEntityStore(getDb(), "ai_llm_configs");
@@ -21,9 +22,9 @@ const sessions = createEntityStore(getDb(), "ai_chat_sessions");
 const messages = createEntityStore(getDb(), "ai_chat_messages");
 const pid = (req: any) => String(req.query.projectId || req.body?.projectId || "");
 
-/** 取当前项目可用的 LLM 配置（is_active=1，取第一条） */
+/** 取当前项目可用的 LLM 配置（is_active=1，取第一条）。注意 is_active 经 expand 是 boolean，不能用 "1" 过滤 */
 function activeConfig(projectId: string) {
-  return configs.list(projectId, { isActive: "1" }).items[0] || null;
+  return configs.list(projectId).items.find((c: any) => c.isActive === true || c.isActive === 1) || null;
 }
 
 /** 取激活提示词内容，没有则回退默认系统提示 */
@@ -31,6 +32,32 @@ function activeSystemPrompt(projectId: string, fallback: string): string {
   const rows = all("ai_prompts") as any[];
   const hit = rows.find((r) => String(r.project_id || "") === projectId && Number(r.is_active) === 1);
   return (hit?.content && String(hit.content)) || fallback;
+}
+
+/** 记录 token 用量（独立于会话，删除会话不影响统计），并累加会话 token_used */
+function recordTokenUsage(projectId: string, config: any, sessionId: string, moduleKey: string, usage: { inputTokens?: number; outputTokens?: number; totalTokens: number }) {
+  const db = getDb();
+  const input = Math.max(0, Number(usage.inputTokens) || 0);
+  const output = Math.max(0, Number(usage.outputTokens) || 0);
+  const total = Math.max(0, Number(usage.totalTokens) || 0);
+  if (total <= 0) return;
+  db.prepare(
+    `INSERT INTO ai_token_usage (id, project_id, created_at, updated_at, config_id, session_id, module_key, input_tokens, output_tokens, total_tokens)
+     VALUES (?,?,?,?,?,?,?,?,?,?)`
+  ).run(createId(), projectId, now(), now(), String(config?.id || ""), String(sessionId || ""), String(moduleKey || ""), input, output, total);
+  if (sessionId) {
+    db.prepare("UPDATE ai_chat_sessions SET token_used = COALESCE(token_used, 0) + ?, updated_at=? WHERE id=?").run(total, now(), sessionId);
+  }
+}
+
+/** 会话标题自动生成：默认/空标题时用首条用户消息截断命名 */
+function autoTitle(sessionId: string, firstUserMessage: string) {
+  const db = getDb();
+  const row = db.prepare("SELECT title FROM ai_chat_sessions WHERE id=?").get(sessionId) as any;
+  const current = String(row?.title || "").trim();
+  if (current && current !== "新会话") return;
+  const title = firstUserMessage.replace(/\s+/g, " ").trim().slice(0, 30) || "新会话";
+  db.prepare("UPDATE ai_chat_sessions SET title=?, updated_at=? WHERE id=?").run(title, now(), sessionId);
 }
 
 function messageItems(sessionId: string) {
@@ -184,13 +211,15 @@ router.post("/chat", async (req, res) => {
     if (!sessionId || !content) { res.status(400).json({ error: "sessionId 与 content 必填" }); return; }
     const session = sessions.get(pid(req), String(sessionId));
     if (!session) { res.status(404).json({ error: "会话不存在" }); return; }
+    // 前端消息类调用通常不带 projectId，从会话反查
+    const projectId = pid(req) || String((session as any).projectId || "");
 
     messages.create({
-      projectId: pid(req), sessionId: String(sessionId), role: "human",
+      projectId, sessionId: String(sessionId), role: "human",
       content: String(content), metadata: "{}",
     });
 
-    const config = activeConfig(pid(req));
+    const config = activeConfig(projectId);
     if (!config) { res.status(400).json({ error: "未配置可用 LLM" }); return; }
 
     const history = messageItems(String(sessionId)).map((m) => ({
@@ -200,16 +229,122 @@ router.post("/chat", async (req, res) => {
     // 最后一条刚存入的是本次用户消息，从历史里剔除，作为 user 单独传入
     history.pop();
 
-    const system = config.systemPrompt || activeSystemPrompt(pid(req), "你是一个测试自动化助手。");
+    const system = config.systemPrompt || activeSystemPrompt(projectId, "你是一个测试自动化助手。");
     const result = await chatComplete(config, buildChatMessages(system, history, String(content)));
     messages.create({
-      projectId: pid(req), sessionId: String(sessionId), role: "ai",
+      projectId, sessionId: String(sessionId), role: "ai",
       content: result.content, metadata: JSON.stringify({ tokensUsed: result.tokensUsed }),
     });
+    recordTokenUsage(projectId, config, String(sessionId), String(session.moduleKey || "chat"), { totalTokens: result.tokensUsed });
+    autoTitle(String(sessionId), String(content));
     res.json({ content: result.content, tokensUsed: result.tokensUsed });
   } catch (err: any) {
     res.status(400).json({ error: err?.message || "对话失败" });
   }
+});
+
+// ── AI 会话（SSE 流式）──
+router.post("/chat/stream", async (req, res) => {
+  const { sessionId, content } = req.body || {};
+  if (!sessionId || !content) { res.status(400).json({ error: "sessionId 与 content 必填" }); return; }
+  const session = sessions.get(pid(req), String(sessionId));
+  if (!session) { res.status(404).json({ error: "会话不存在" }); return; }
+  const projectId = pid(req) || String((session as any).projectId || "");
+  const config = activeConfig(projectId);
+  if (!config) { res.status(400).json({ error: "未配置可用 LLM" }); return }
+
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders?.();
+
+  const send = (event: string, data: unknown) => {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  try {
+    messages.create({
+      projectId, sessionId: String(sessionId), role: "human",
+      content: String(content), metadata: "{}",
+    });
+    const history = messageItems(String(sessionId)).map((m) => ({
+      role: m.role === "ai" ? "assistant" : (m.role === "human" ? "user" : m.role),
+      content: m.content,
+    })) as Array<{ role: "user" | "assistant"; content: string }>;
+    history.pop();
+
+    const system = config.systemPrompt || activeSystemPrompt(projectId, "你是一个测试自动化助手。");
+    const result = await chatCompleteStream(config, buildChatMessages(system, history, String(content)), {
+      onDelta: (delta) => send("delta", { text: delta }),
+    });
+    const saved = messages.create({
+      projectId, sessionId: String(sessionId), role: "ai",
+      content: result.content, metadata: JSON.stringify({ tokensUsed: result.totalTokens }),
+    });
+    recordTokenUsage(projectId, config, String(sessionId), String(session.moduleKey || "chat"), {
+      inputTokens: result.inputTokens, outputTokens: result.outputTokens, totalTokens: result.totalTokens,
+    });
+    autoTitle(String(sessionId), String(content));
+    send("done", { messageId: saved.id, content: result.content, tokensUsed: result.totalTokens });
+  } catch (err: any) {
+    send("error", { error: err?.message || "对话失败" });
+  } finally {
+    res.end();
+  }
+});
+
+// ── 会话批量删除 ──
+router.post("/sessions/batch-delete", (req, res) => {
+  const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
+  if (!ids.length) { res.status(400).json({ error: "请提供要删除的会话 ID 列表" }); return; }
+  const db = getDb();
+  const placeholders = ids.map(() => "?").join(",");
+  db.prepare(`DELETE FROM ai_chat_messages WHERE session_id IN (${placeholders})`).run(...ids);
+  const changes = db.prepare(`DELETE FROM ai_chat_sessions WHERE id IN (${placeholders})`).run(...ids).changes;
+  res.json({ ok: true, deleted: changes });
+});
+
+// ── Token 用量统计 ──
+router.get("/token-usage", (req, res) => {
+  const projectId = pid(req);
+  const days = Math.max(1, Math.min(90, Number(req.query.days) || 7));
+  const db = getDb();
+  const rows = (db.prepare(
+    `SELECT * FROM ai_token_usage WHERE project_id=? ORDER BY created_at DESC`
+  ).all(projectId) as any[]).filter((r) => {
+    const t = Date.parse(String(r.created_at || ""));
+    return !Number.isNaN(t) && t >= Date.now() - days * 86400000;
+  });
+  const totals = rows.reduce(
+    (acc, r) => ({
+      input: acc.input + (Number(r.input_tokens) || 0),
+      output: acc.output + (Number(r.output_tokens) || 0),
+      total: acc.total + (Number(r.total_tokens) || 0),
+      requests: acc.requests + 1,
+    }),
+    { input: 0, output: 0, total: 0, requests: 0 }
+  );
+  // 按天汇总（近 N 天，含今天）
+  const byDay: Record<string, { input: number; output: number; total: number }> = {};
+  for (let i = days - 1; i >= 0; i--) {
+    const key = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+    byDay[key] = { input: 0, output: 0, total: 0 };
+  }
+  for (const r of rows) {
+    const key = String(r.created_at || "").slice(0, 10);
+    if (byDay[key]) {
+      byDay[key].input += Number(r.input_tokens) || 0;
+      byDay[key].output += Number(r.output_tokens) || 0;
+      byDay[key].total += Number(r.total_tokens) || 0;
+    }
+  }
+  // 按模块汇总
+  const byModule: Record<string, number> = {};
+  for (const r of rows) {
+    const key = String(r.module_key || "other") || "other";
+    byModule[key] = (byModule[key] || 0) + (Number(r.total_tokens) || 0);
+  }
+  res.json({ totals, byDay, byModule, records: rows.slice(0, 50) });
 });
 
 // ── AI 生成接口用例（含试跑修复循环） ──
@@ -254,6 +389,7 @@ router.post("/generate/api-case", async (req, res) => {
       attempt++;
       const userPrompt = buildApiCasePrompt(ifaceView, envNames, repairNote ? `${userHint}\n上一次试跑失败：${repairNote}` : userHint);
       const completion = await chatComplete(config, buildChatMessages(system, [], userPrompt));
+      recordTokenUsage(projectId, config, "", "api_case_gen", { totalTokens: completion.tokensUsed });
       const parsed = parseModelJson(completion.content);
       if (!parsed) {
         if (shouldStopRepair(attempt)) { finalStatus = "parse_failed"; break; }
@@ -336,6 +472,7 @@ router.post("/generate/ui-case", async (req, res) => {
       userHint
     );
     const completion = await chatComplete(config, buildChatMessages(system, [], prompt));
+    recordTokenUsage(projectId, config, "", "ui_case_gen", { totalTokens: completion.tokensUsed });
     const parsed = parseModelJson(completion.content);
     if (!parsed) { res.status(400).json({ error: "模型未返回合法 JSON" }); return; }
 
