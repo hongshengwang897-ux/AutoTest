@@ -15,6 +15,14 @@ function parseJson<T>(raw: any, fallback: T): T {
   try { return JSON.parse(raw) as T; } catch { return fallback; }
 }
 
+/** id 全局唯一；projectId 为空时不按项目过滤（兼容前端未传 projectId 的调用） */
+function scopedWhere(projectId: string, idCol = "id"): string {
+  return projectId ? `${idCol}=? AND project_id=?` : `${idCol}=?`;
+}
+function scopedParams(projectId: string, id: string): any[] {
+  return projectId ? [id, projectId] : [id];
+}
+
 function toApi(row: Record<string, any>): any {
   return {
     id: row.id,
@@ -77,7 +85,7 @@ function listScenarios(db: DatabaseSync, projectId: string) {
 }
 
 function getScenario(db: DatabaseSync, projectId: string, id: string) {
-  const row = db.prepare("SELECT * FROM api_testcases WHERE id=? AND project_id=?").get(id, projectId) as Record<string, any> | undefined;
+  const row = db.prepare(`SELECT * FROM api_testcases WHERE ${scopedWhere(projectId)}`).get(...scopedParams(projectId, id)) as Record<string, any> | undefined;
   return row ? toApi(row) : null;
 }
 
@@ -91,8 +99,8 @@ function updateScenario(db: DatabaseSync, projectId: string, id: string, data: R
   if (data.tags !== undefined) patch.tags = JSON.stringify(data.tags);
   if (data.fileIds !== undefined) patch.file_ids = JSON.stringify(data.fileIds);
   const keys = Object.keys(patch);
-  db.prepare(`UPDATE api_testcases SET ${keys.map((k) => `${k}=?`).join(",")} WHERE id=? AND project_id=?`)
-    .run(...keys.map((k) => patch[k]), id, projectId);
+  db.prepare(`UPDATE api_testcases SET ${keys.map((k) => `${k}=?`).join(",")} WHERE ${scopedWhere(projectId)}`)
+    .run(...keys.map((k) => patch[k]), ...scopedParams(projectId, id));
   return getScenario(db, projectId, id);
 }
 
@@ -100,7 +108,7 @@ function removeScenario(db: DatabaseSync, projectId: string, id: string) {
   const steps = listScenarioSteps(db, projectId, id);
   const delStep = db.prepare("DELETE FROM api_testcase_steps WHERE id=?");
   for (const s of steps) delStep.run(s.id);
-  return db.prepare("DELETE FROM api_testcases WHERE id=? AND project_id=?").run(id, projectId).changes > 0;
+  return db.prepare(`DELETE FROM api_testcases WHERE ${scopedWhere(projectId)}`).run(...scopedParams(projectId, id)).changes > 0;
 }
 
 function addScenarioStep(db: DatabaseSync, projectId: string, testcaseId: string, name: string, interfaceData: any, originInterfaceId = "") {
@@ -114,11 +122,11 @@ function addScenarioStep(db: DatabaseSync, projectId: string, testcaseId: string
 }
 
 function listScenarioSteps(db: DatabaseSync, projectId: string, testcaseId: string) {
-  return (db.prepare("SELECT * FROM api_testcase_steps WHERE testcase_id=? AND project_id=? ORDER BY step_order ASC").all(testcaseId, projectId) as Record<string, any>[]).map(toStepApi);
+  return (db.prepare(`SELECT * FROM api_testcase_steps WHERE ${scopedWhere(projectId, "testcase_id")} ORDER BY step_order ASC`).all(...scopedParams(projectId, testcaseId)) as Record<string, any>[]).map(toStepApi);
 }
 
 function getScenarioStep(db: DatabaseSync, projectId: string, stepId: string) {
-  const row = db.prepare("SELECT * FROM api_testcase_steps WHERE id=? AND project_id=?").get(stepId, projectId) as Record<string, any> | undefined;
+  const row = db.prepare(`SELECT * FROM api_testcase_steps WHERE ${scopedWhere(projectId)}`).get(...scopedParams(projectId, stepId)) as Record<string, any> | undefined;
   return row ? toStepApi(row) : null;
 }
 
@@ -129,13 +137,13 @@ function updateScenarioStep(db: DatabaseSync, projectId: string, stepId: string,
   if (data.interfaceData !== undefined) patch.interface_data = JSON.stringify(data.interfaceData);
   if (data.syncFields !== undefined) patch.sync_fields = JSON.stringify(data.syncFields);
   const keys = Object.keys(patch);
-  db.prepare(`UPDATE api_testcase_steps SET ${keys.map((k) => `${k}=?`).join(",")} WHERE id=? AND project_id=?`)
-    .run(...keys.map((k) => patch[k]), stepId, projectId);
+  db.prepare(`UPDATE api_testcase_steps SET ${keys.map((k) => `${k}=?`).join(",")} WHERE ${scopedWhere(projectId)}`)
+    .run(...keys.map((k) => patch[k]), ...scopedParams(projectId, stepId));
   return getScenarioStep(db, projectId, stepId);
 }
 
 function removeScenarioStep(db: DatabaseSync, projectId: string, stepId: string) {
-  return db.prepare("DELETE FROM api_testcase_steps WHERE id=? AND project_id=?").run(stepId, projectId).changes > 0;
+  return db.prepare(`DELETE FROM api_testcase_steps WHERE ${scopedWhere(projectId)}`).run(...scopedParams(projectId, stepId)).changes > 0;
 }
 
 // ── 单接口用例 ──
@@ -152,7 +160,7 @@ function listInterfaceCases(db: DatabaseSync, projectId: string) {
 }
 
 function getInterfaceCase(db: DatabaseSync, projectId: string, id: string) {
-  const row = db.prepare("SELECT * FROM api_interface_cases WHERE id=? AND project_id=?").get(id, projectId) as Record<string, any> | undefined;
+  const row = db.prepare(`SELECT * FROM api_interface_cases WHERE ${scopedWhere(projectId)}`).get(...scopedParams(projectId, id)) as Record<string, any> | undefined;
   return row ? toApi(row) : null;
 }
 
@@ -160,7 +168,7 @@ function removeInterfaceCase(db: DatabaseSync, projectId: string, id: string) {
   const steps = listInterfaceSteps(db, projectId, id);
   const delStep = db.prepare("DELETE FROM api_interface_case_steps WHERE id=?");
   for (const s of steps) delStep.run(s.id);
-  return db.prepare("DELETE FROM api_interface_cases WHERE id=? AND project_id=?").run(id, projectId).changes > 0;
+  return db.prepare(`DELETE FROM api_interface_cases WHERE ${scopedWhere(projectId)}`).run(...scopedParams(projectId, id)).changes > 0;
 }
 
 function addInterfaceStep(db: DatabaseSync, projectId: string, caseId: string, role: "main" | "precondition", interfaceData: string, originInterfaceId = "") {
@@ -178,11 +186,11 @@ function addInterfaceStep(db: DatabaseSync, projectId: string, caseId: string, r
 }
 
 function listInterfaceSteps(db: DatabaseSync, projectId: string, caseId: string) {
-  return (db.prepare("SELECT * FROM api_interface_case_steps WHERE case_id=? AND project_id=? ORDER BY step_order ASC").all(caseId, projectId) as Record<string, any>[]).map(toStepApi);
+  return (db.prepare(`SELECT * FROM api_interface_case_steps WHERE ${scopedWhere(projectId, "case_id")} ORDER BY step_order ASC`).all(...scopedParams(projectId, caseId)) as Record<string, any>[]).map(toStepApi);
 }
 
 function getInterfaceStep(db: DatabaseSync, projectId: string, stepId: string) {
-  const row = db.prepare("SELECT * FROM api_interface_case_steps WHERE id=? AND project_id=?").get(stepId, projectId) as Record<string, any> | undefined;
+  const row = db.prepare(`SELECT * FROM api_interface_case_steps WHERE ${scopedWhere(projectId)}`).get(...scopedParams(projectId, stepId)) as Record<string, any> | undefined;
   return row ? toStepApi(row) : null;
 }
 
@@ -192,13 +200,13 @@ function updateInterfaceStep(db: DatabaseSync, projectId: string, stepId: string
   if (data.role !== undefined) patch.role = data.role;
   if (data.syncFields !== undefined) patch.sync_fields = JSON.stringify(data.syncFields);
   const keys = Object.keys(patch);
-  db.prepare(`UPDATE api_interface_case_steps SET ${keys.map((k) => `${k}=?`).join(",")} WHERE id=? AND project_id=?`)
-    .run(...keys.map((k) => patch[k]), stepId, projectId);
+  db.prepare(`UPDATE api_interface_case_steps SET ${keys.map((k) => `${k}=?`).join(",")} WHERE ${scopedWhere(projectId)}`)
+    .run(...keys.map((k) => patch[k]), ...scopedParams(projectId, stepId));
   return getInterfaceStep(db, projectId, stepId);
 }
 
 function removeInterfaceStep(db: DatabaseSync, projectId: string, stepId: string) {
-  return db.prepare("DELETE FROM api_interface_case_steps WHERE id=? AND project_id=?").run(stepId, projectId).changes > 0;
+  return db.prepare(`DELETE FROM api_interface_case_steps WHERE ${scopedWhere(projectId)}`).run(...scopedParams(projectId, stepId)).changes > 0;
 }
 
 // ── 同步：接口定义 → 步骤快照（显式触发，字段白名单） ──
@@ -208,7 +216,7 @@ function syncStep(db: DatabaseSync, projectId: string, stepId: string, fields: s
   if (!step) return null;
   const originId = step.originInterfaceId;
   if (!originId) throw new Error("步骤未关联接口定义，无法同步");
-  const ifaceRow = db.prepare("SELECT * FROM api_interfaces WHERE id=? AND project_id=?").get(originId, projectId) as Record<string, any> | undefined;
+  const ifaceRow = db.prepare(`SELECT * FROM api_interfaces WHERE ${scopedWhere(projectId)}`).get(...scopedParams(projectId, originId)) as Record<string, any> | undefined;
   if (!ifaceRow) throw new Error("关联的接口定义不存在");
 
   const allowed = new Set(["method", "url", "headers", "params", "body"]);
@@ -227,8 +235,8 @@ function syncStep(db: DatabaseSync, projectId: string, stepId: string, fields: s
 
   const table = scenarioStep ? "api_testcase_steps" : "api_interface_case_steps";
   const ts = now();
-  db.prepare(`UPDATE ${table} SET interface_data=?, sync_fields=?, last_sync_time=?, updated_at=? WHERE id=? AND project_id=?`)
-    .run(JSON.stringify(nextData), JSON.stringify(fields), ts, ts, stepId, projectId);
+  db.prepare(`UPDATE ${table} SET interface_data=?, sync_fields=?, last_sync_time=?, updated_at=? WHERE ${scopedWhere(projectId)}`)
+    .run(JSON.stringify(nextData), JSON.stringify(fields), ts, ts, ...scopedParams(projectId, stepId));
   // 写同步审计历史
   db.prepare(`INSERT INTO api_sync_history (id, project_id, config_id, old_data, new_data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)`)
     .run(createId(), projectId, stepId, JSON.stringify(oldData), JSON.stringify(nextData), ts, ts);

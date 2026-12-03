@@ -118,7 +118,8 @@ router.get("/steps", (req, res) => {
     name: r.name || "", interfaceData: (() => { try { return typeof r.interface_data === "string" ? JSON.parse(r.interface_data) : r.interface_data; } catch { return {}; } })(),
   });
   const scenarioWithId = (getDb().prepare("SELECT id, testcase_id AS parentId, name, interface_data, project_id FROM api_testcase_steps WHERE project_id=?").all(pid) as Record<string, any>[]).map(map);
-  const interfaceWithId = (getDb().prepare("SELECT id, case_id AS parentId, name, interface_data, project_id FROM api_interface_case_steps WHERE project_id=?").all(pid) as Record<string, any>[]).map(map);
+  // 单接口用例步骤表无 name 列，SELECT 不查该字段（map 里 name 兜底空串）
+  const interfaceWithId = (getDb().prepare("SELECT id, case_id AS parentId, interface_data, project_id FROM api_interface_case_steps WHERE project_id=?").all(pid) as Record<string, any>[]).map(map);
   res.json({ items: [...scenarioWithId, ...interfaceWithId] });
 });
 
@@ -142,6 +143,11 @@ router.post("/task-suites/:id/run", async (req, res) => {
     const result = await taskStore.runSuite(String(req.body.projectId || ""), req.params.id, String(req.body.environmentId || ""));
     res.json(result);
   } catch (err: any) { res.status(400).json({ error: err.message || "执行失败" }); }
+});
+router.delete("/task-suites/:id", (req, res) => {
+  const projectId = String(req.query.projectId || req.body?.projectId || "");
+  if (!taskStore.removeSuite(projectId, req.params.id)) { res.status(404).json({ error: "not found" }); return; }
+  res.json({ ok: true });
 });
 
 // ── 报告 ──

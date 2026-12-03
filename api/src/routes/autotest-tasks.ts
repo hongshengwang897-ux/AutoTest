@@ -173,6 +173,15 @@ function listReports(db: DatabaseSync, projectId: string) {
   return (db.prepare("SELECT * FROM api_reports WHERE project_id=? ORDER BY created_at DESC").all(projectId) as Record<string, any>[]).map(reportApi);
 }
 
+/** 删除套件（连带套件用例关联）；projectId 为空时按 id 删（兼容前端未传 projectId） */
+function removeSuite(db: DatabaseSync, projectId: string, id: string): boolean {
+  db.prepare("DELETE FROM api_task_suite_cases WHERE suite_id=?").run(id);
+  const result = projectId
+    ? db.prepare("DELETE FROM api_task_suites WHERE id=? AND project_id=?").run(id, projectId)
+    : db.prepare("DELETE FROM api_task_suites WHERE id=?").run(id);
+  return result.changes > 0;
+}
+
 function getReport(db: DatabaseSync, projectId: string, id: string) {
   const row = db.prepare("SELECT * FROM api_reports WHERE id=? AND project_id=?").get(id, projectId) as Record<string, any> | undefined;
   if (!row) return null;
@@ -191,6 +200,7 @@ export function createTaskStore(db: DatabaseSync) {
     listSuites: (projectId: string) => listSuites(db, projectId),
     addSuiteCase: (projectId: string, suiteId: string, caseType: "scenario" | "interface", caseId: string) => addSuiteCase(db, projectId, suiteId, caseType, caseId),
     listSuiteCases: (projectId: string, suiteId: string) => listSuiteCases(db, projectId, suiteId),
+    removeSuite: (projectId: string, id: string) => removeSuite(db, projectId, id),
     // ── 执行 ──
     runSuite: async (projectId: string, suiteId: string, environmentId: string) => runSuite(db, projectId, suiteId, environmentId),
     // ── 报告 ──

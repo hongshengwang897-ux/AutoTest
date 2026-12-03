@@ -94,8 +94,11 @@ export function createEntityStore<T extends { id: string } = any>(db: DatabaseSy
       return { items, total: items.length };
     },
     get(projectId: string, id: string): T | null {
-      const row = db.prepare(`SELECT * FROM ${table} WHERE id=? AND project_id=?`).get(id, projectId) as Record<string, any> | undefined;
-      return row ? expand(row) : null;
+      // id 全局唯一；projectId 为空时按 id 查（兼容前端未传 projectId 的调用）
+      const row = projectId
+        ? db.prepare(`SELECT * FROM ${table} WHERE id=? AND project_id=?`).get(id, projectId)
+        : db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(id);
+      return row ? expand(row as Record<string, any>) : null;
     },
     create(data: Record<string, any>): T {
       const allowed = new Set(cols());
@@ -112,12 +115,17 @@ export function createEntityStore<T extends { id: string } = any>(db: DatabaseSy
       const patch: Record<string, any> = { ...compact(data), updated_at: now() };
       const keys = Object.keys(patch).filter((k) => allowed.has(k) && k !== "id" && k !== "project_id");
       if (!keys.length) return this.get(projectId, id);
-      db.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k}=?`).join(",")} WHERE id=? AND project_id=?`)
-        .run(...keys.map((k) => patch[k]), id, projectId);
+      const where = projectId ? `WHERE id=? AND project_id=?` : `WHERE id=?`;
+      const params = projectId ? [...keys.map((k) => patch[k]), id, projectId] : [...keys.map((k) => patch[k]), id];
+      db.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k}=?`).join(",")} ${where}`).run(...params);
       return this.get(projectId, id);
     },
     remove(projectId: string, id: string): boolean {
-      return db.prepare(`DELETE FROM ${table} WHERE id=? AND project_id=?`).run(id, projectId).changes > 0;
+      // id 全局唯一；projectId 为空时按 id 删（兼容前端未传 projectId 的 DELETE 调用）
+      const result = projectId
+        ? db.prepare(`DELETE FROM ${table} WHERE id=? AND project_id=?`).run(id, projectId)
+        : db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
+      return result.changes > 0;
     },
   };
 }
