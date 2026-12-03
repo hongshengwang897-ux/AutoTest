@@ -27,7 +27,6 @@ function ProjectAware({ children }: { children: (projectId: string) => ReactNode
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
 const Recorder = lazy(() => import("@/pages/Recorder"));
 const ElementLibrary = lazy(() => import("@/pages/ElementLibrary"));
-const Execution = lazy(() => import("@/pages/Execution"));
 const Reports = lazy(() => import("@/pages/Reports"));
 const ReportDetail = lazy(() => import("@/pages/ReportDetail"));
 const Environments = lazy(() => import("@/pages/Environments"));
@@ -52,7 +51,6 @@ const pageTitles: Record<string, string[]> = {
   "/elements": ["首页", "元素库"],
   "/interface-testing": ["首页", "接口测试"],
   "/performance-testing": ["首页", "性能测试"],
-  "/execution": ["首页", "执行中心"],
   "/reports": ["首页", "报告中心"],
   "/environments": ["首页", "环境管理"],
   "/schedules": ["首页", "定时调度"],
@@ -127,7 +125,6 @@ function Layout() {
               <Route path="/elements" element={<ElementLibrary />} />
               <Route path="/interface-testing" element={<ApiTesting />} />
               <Route path="/performance-testing" element={<PerformanceTesting />} />
-              <Route path="/execution" element={<Execution />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/reports/:id" element={<ReportDetail />} />
               <Route path="/environments" element={<Environments />} />

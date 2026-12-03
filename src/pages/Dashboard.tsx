@@ -333,7 +333,7 @@ function UiDashboard({ stats, caseGroups, environments }: UiDashboardProps) {
             <MonitorCheck className="h-4 w-4 text-blue-500" />
             <h3 className="text-sm font-semibold">最新执行概览</h3>
           </div>
-          <Link to="/execution?type=ui" className="text-xs text-blue-500 hover:opacity-70">
+          <Link to="/reports" className="text-xs text-blue-500 hover:opacity-70">
             查看全部 →
           </Link>
         </div>
@@ -362,7 +362,7 @@ function UiDashboard({ stats, caseGroups, environments }: UiDashboardProps) {
             <Activity className="h-4 w-4 text-blue-500" />
             <h3 className="text-sm font-semibold">最近 UI 自动化执行</h3>
           </div>
-          <Link to="/execution?type=ui" className="text-xs text-blue-500 hover:opacity-70">
+          <Link to="/reports" className="text-xs text-blue-500 hover:opacity-70">
             查看全部 →
           </Link>
         </div>
@@ -451,7 +451,7 @@ function ApiDashboard({ cases, executions, collectionRuns }: ApiDashboardProps) 
       <StatusDistributionChart data={statusData} total={allRuns} />
 
       <div className="card min-w-0 overflow-hidden p-5">
-        <div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><Send className="h-4 w-4 text-violet-500" /><h3 className="text-sm font-semibold">最近接口执行</h3></div><Link to="/execution?type=api" className="text-xs text-violet-500 hover:opacity-70">查看全部 →</Link></div>
+        <div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><Send className="h-4 w-4 text-violet-500" /><h3 className="text-sm font-semibold">最近接口执行</h3></div><Link to="/reports?tab=api" className="text-xs text-violet-500 hover:opacity-70">查看全部 →</Link></div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[650px] text-sm">
             <thead><tr className="border-b border-border/60 text-left text-xs text-text-tertiary"><th className="px-3 py-2 font-medium">接口</th><th className="px-3 py-2 font-medium">方法</th><th className="px-3 py-2 font-medium">状态</th><th className="px-3 py-2 text-right font-medium">响应</th><th className="px-3 py-2 text-right font-medium">执行时间</th></tr></thead>
@@ -500,7 +500,7 @@ function PerformanceDashboard({ scenarios, runs }: PerformanceDashboardProps) {
             <Timer className="h-4 w-4 text-orange-500" />
             <h3 className="text-sm font-semibold">最新运行指标</h3>
           </div>
-          <Link to="/execution?type=performance" className="text-xs text-orange-500 hover:opacity-70">
+          <Link to="/performance-testing" className="text-xs text-orange-500 hover:opacity-70">
             查看全部 →
           </Link>
         </div>
@@ -535,7 +535,7 @@ function PerformanceDashboard({ scenarios, runs }: PerformanceDashboardProps) {
             <h3 className="text-sm font-semibold">最近性能测试</h3>
             {running > 0 && <span className="rounded bg-warning/10 px-2 py-0.5 text-[10px] text-warning">{running} 个执行中</span>}
           </div>
-          <Link to="/execution?type=performance" className="text-xs text-orange-500 hover:opacity-70">
+          <Link to="/performance-testing" className="text-xs text-orange-500 hover:opacity-70">
             查看全部 →
           </Link>
         </div>

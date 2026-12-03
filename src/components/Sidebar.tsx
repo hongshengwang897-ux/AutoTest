@@ -34,7 +34,6 @@ const navGroups: NavGroup[] = [
     items: [
       { path: "/api-testing", icon: Braces, label: "接口自动化" },
       { path: "/ui-automation", icon: FileCode, label: "UI自动化" },
-      { path: "/task-center", icon: PlayCircle, label: "任务中心" },
       { path: "/performance-testing", icon: Gauge, label: "性能测试" },
     ],
   },
@@ -49,7 +48,7 @@ const navGroups: NavGroup[] = [
   {
     label: "执行与报告",
     items: [
-      { path: "/execution", icon: PlayCircle, label: "执行中心" },
+      { path: "/task-center", icon: PlayCircle, label: "任务中心" },
       { path: "/reports", icon: FileBarChart, label: "报告中心" },
       { path: "/schedules", icon: Clock, label: "定时调度" },
       { path: "/alerts", icon: Bell, label: "告警通知" },
