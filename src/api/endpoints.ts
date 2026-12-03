@@ -82,6 +82,23 @@ export const API = {
     execution: (id: string) => `${BASE}/task-center/task-executions/${id}`,
   },
 
+  // Testcase Center / 测试用例管理
+  testcaseCenter: {
+    modules: `${BASE}/testcase-center/modules`,
+    module: (id: string) => `${BASE}/testcase-center/modules/${id}`,
+    testcases: `${BASE}/testcase-center/testcases`,
+    testcase: (id: string) => `${BASE}/testcase-center/testcases/${id}`,
+    review: (id: string) => `${BASE}/testcase-center/testcases/${id}/review`,
+    batchDelete: `${BASE}/testcase-center/testcases/batch-delete`,
+    batchUpdate: `${BASE}/testcase-center/testcases/batch-update`,
+    batchMove: `${BASE}/testcase-center/testcases/batch-move`,
+    batchCreate: `${BASE}/testcase-center/testcases/batch-create`,
+    exportExcel: `${BASE}/testcase-center/testcases/export-excel`,
+    importExcel: `${BASE}/testcase-center/testcases/import-excel`,
+    suites: `${BASE}/testcase-center/suites`,
+    suite: (id: string) => `${BASE}/testcase-center/suites/${id}`,
+  },
+
   // Dashboard
   stats: `${BASE}/stats`,
 

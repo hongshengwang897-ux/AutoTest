@@ -18,6 +18,7 @@ import {
   Sparkles,
   FileText,
   Bot,
+  ListChecks,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -31,6 +32,7 @@ const navGroups: NavGroup[] = [
   {
     label: "自动化测试",
     items: [
+      { path: "/testcases", icon: ListChecks, label: "测试用例" },
       { path: "/api-testing", icon: Braces, label: "接口自动化" },
       { path: "/ui-automation", icon: FileCode, label: "UI自动化" },
       { path: "/performance-testing", icon: Gauge, label: "性能测试" },

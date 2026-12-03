@@ -14,6 +14,7 @@ import TraceDetail from "@/pages/ui-automation/TraceDetail";
 import AiChatPage from "@/pages/ai/AiChatPage";
 import AiConfigsPage from "@/pages/ai/AiConfigsPage";
 import TaskCenter from "@/pages/task-center/TaskCenter";
+import TestCaseCenter from "@/pages/testcase-center/TestCaseCenter";
 import { useProjectStore } from "@/store/projectStore";
 import type { ReactNode } from "react";
 
@@ -59,6 +60,7 @@ const pageTitles: Record<string, string[]> = {
   "/ui-automation": ["首页", "UI自动化"],
   "/ui-automation/trace": ["首页", "UI自动化", "Trace 详情"],
   "/task-center": ["首页", "任务中心"],
+  "/testcases": ["首页", "测试用例"],
   "/ai/chat": ["首页", "AI 会话"],
   "/ai/configs": ["首页", "系统设置", "LLM 配置"],
   "/ai/prompts": ["首页", "系统设置", "提示词管理"],
@@ -69,6 +71,7 @@ const newRouteTitles: Record<string, string> = {
   "/api-testing": "接口自动化",
   "/ui-automation": "UI自动化",
   "/task-center": "任务中心",
+  "/testcases": "测试用例",
   "/ai/chat": "AI 会话",
   "/ai/configs": "LLM 配置",
   "/ai/prompts": "提示词管理",
@@ -138,6 +141,7 @@ function Layout() {
               <Route path="/ai/configs" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} />}</ProjectAware>} />
               <Route path="/ai/prompts" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} />}</ProjectAware>} />
               <Route path="/task-center" element={<ProjectAware>{(pid) => <TaskCenter projectId={pid} />}</ProjectAware>} />
+              <Route path="/testcases" element={<ProjectAware>{(pid) => <TestCaseCenter projectId={pid} />}</ProjectAware>} />
             </Routes>
           </Suspense>
         </main>

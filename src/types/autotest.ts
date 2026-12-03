@@ -422,3 +422,40 @@ export interface TaskExecution extends EntityBase {
   log: string;
   errorMessage: string;
 }
+
+// ── 测试用例管理（功能用例）──
+export interface TestcaseModule extends EntityBase {
+  name: string;
+  parentId: string;
+  level: number;
+  sortOrder: number;
+}
+
+export interface TestcaseStep {
+  id?: string;
+  stepNumber?: number;
+  description: string;
+  expectedResult: string;
+}
+
+export type TestcaseType = "smoke" | "functional" | "boundary" | "exception" | "permission" | "security" | "compatibility";
+export type ReviewStatus = "pending_review" | "approved" | "needs_optimization" | "optimization_pending_review" | "unavailable";
+
+export interface FunctionalTestcase extends EntityBase {
+  moduleId: string;
+  name: string;
+  precondition: string;
+  level: "P0" | "P1" | "P2" | "P3";
+  testType: TestcaseType;
+  reviewStatus: ReviewStatus;
+  notes: string;
+  uiTestcaseId: string;
+  steps: TestcaseStep[];
+}
+
+export interface TestSuite extends EntityBase {
+  name: string;
+  description: string;
+  maxConcurrentTasks: number;
+  caseIds: string[];
+}

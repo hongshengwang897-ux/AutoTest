@@ -10,7 +10,15 @@ import type {
   UiExecution, Actuator, UiPublicData, UiEnvConfig, UiAuthState,
   LlmConfig, AiPrompt, ChatSession, GlobalHeader, EnvVariable, DbConfig, CustomFunction,
   ScheduledTask, TaskFormData, TaskExecution,
+  TestcaseModule, TestcaseStep, FunctionalTestcase, TestSuite, ReviewStatus,
 } from "@/types/autotest";
+
+/** 测试用例保存载荷（表单字段为宽松 string，后端做合法值兜底） */
+type TestcasePayload = {
+  moduleId?: string; name?: string; precondition?: string; level?: string;
+  testType?: string; reviewStatus?: string; notes?: string; uiTestcaseId?: string;
+  steps?: TestcaseStep[];
+};
 
 export type EntityKind = keyof typeof ENTITY_ENDPOINTS;
 
@@ -192,6 +200,89 @@ export const autotestService = {
   /** 测试 LLM 配置连通性 */
   testAiConfig(id: string) {
     return post<{ ok: boolean; model?: string; content?: string; tokensUsed?: number; error?: string }>(API.ai.configTest(id), {});
+  },
+
+  // ── 测试用例管理 ──
+  testcaseCenter: {
+    modules: {
+      list(projectId: string) {
+        return get<{ items: TestcaseModule[]; total: number }>(API.testcaseCenter.modules, { params: { projectId } });
+      },
+      create(data: Partial<TestcaseModule> & { projectId: string }) {
+        return post<TestcaseModule>(API.testcaseCenter.modules, data);
+      },
+      update(id: string, data: Partial<TestcaseModule> & { projectId: string }) {
+        return put<TestcaseModule>(API.testcaseCenter.module(id), data);
+      },
+      remove(id: string, projectId: string) {
+        return del(API.testcaseCenter.module(id), { params: { projectId } });
+      },
+    },
+    testcases: {
+      list(params: Record<string, string | number | undefined>) {
+        return get<{ items: FunctionalTestcase[]; total: number }>(API.testcaseCenter.testcases, { params });
+      },
+      get(id: string) {
+        return get<FunctionalTestcase>(API.testcaseCenter.testcase(id));
+      },
+      create(data: TestcasePayload & { projectId: string }) {
+        return post<FunctionalTestcase>(API.testcaseCenter.testcases, data);
+      },
+      update(id: string, data: TestcasePayload) {
+        return put<FunctionalTestcase>(API.testcaseCenter.testcase(id), data);
+      },
+      remove(id: string) {
+        return del(API.testcaseCenter.testcase(id));
+      },
+    },
+    review(id: string, status: ReviewStatus) {
+      return post<FunctionalTestcase>(API.testcaseCenter.review(id), { status });
+    },
+    batchDelete(ids: string[]) {
+      return post<{ ok: boolean; deleted: number }>(API.testcaseCenter.batchDelete, { ids });
+    },
+    batchUpdate(ids: string[], data: { level?: string; testType?: string; reviewStatus?: string }) {
+      return post<{ ok: boolean; updated: number }>(API.testcaseCenter.batchUpdate, { ids, ...data });
+    },
+    batchMove(ids: string[], moduleId: string) {
+      return post<{ ok: boolean; moved: number }>(API.testcaseCenter.batchMove, { ids, moduleId });
+    },
+    batchCreate(rows: Array<Record<string, any>> & { projectId?: string }) {
+      return post<{ ok: boolean; created: number; ids: string[] }>(API.testcaseCenter.batchCreate, { rows } as any);
+    },
+    suites: {
+      list(projectId: string) {
+        return get<{ items: TestSuite[]; total: number }>(API.testcaseCenter.suites, { params: { projectId } });
+      },
+      create(data: Partial<TestSuite> & { projectId: string }) {
+        return post<TestSuite>(API.testcaseCenter.suites, data);
+      },
+      update(id: string, data: Partial<TestSuite> & { projectId?: string }) {
+        return put<TestSuite>(API.testcaseCenter.suite(id), data);
+      },
+      remove(id: string, projectId: string) {
+        return del(API.testcaseCenter.suite(id), { params: { projectId } });
+      },
+    },
+    /** 导出用例 Excel（返回 blob 与文件名） */
+    async exportExcel(projectId: string, ids?: string[]) {
+      const query = new URLSearchParams({ projectId });
+      if (ids?.length) query.set("ids", ids.join(","));
+      const res = await fetch(`${API.testcaseCenter.exportExcel}?${query.toString()}`);
+      if (!res.ok) {
+        let error = `HTTP ${res.status}`;
+        try { const body = await res.json(); error = body?.error || error; } catch { /* 非 JSON */ }
+        return { ok: false as const, blob: null, filename: "", error };
+      }
+      const disposition = res.headers.get("Content-Disposition") || "";
+      const match = disposition.match(/filename\*=UTF-8''([^;]+)/i) || disposition.match(/filename="?([^";]+)"?/i);
+      const filename = match ? decodeURIComponent(match[1]) : "测试用例.xlsx";
+      return { ok: true as const, blob: await res.blob(), filename, error: "" };
+    },
+    /** 导入用例 Excel（base64 上传） */
+    importExcel(projectId: string, fileBase64: string) {
+      return post<{ ok: boolean; imported: number; total: number; errors: string[] }>(API.testcaseCenter.importExcel, { projectId, fileBase64 });
+    },
   },
 
   /** UI 用例运行（SP3） */
