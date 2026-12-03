@@ -1,5 +1,5 @@
 /**
- * WHartTest API 自动化 — 用例与步骤 store
+ * AutoTest API 自动化 — 用例与步骤 store
  *
  * 场景用例（api_testcases + api_testcase_steps）与单接口用例
  * （api_interface_cases + api_interface_case_steps）两类并存。
@@ -7,7 +7,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { createId, now } from "../data/db-util.js";
-import { createEntityStore } from "./wharttest-api-store.js";
+import { createEntityStore } from "./autotest-api-store.js";
 
 function parseJson<T>(raw: any, fallback: T): T {
   if (raw === undefined || raw === null) return fallback;

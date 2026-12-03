@@ -1,5 +1,5 @@
 /**
- * WHartTest 改造 — 接口自动化 / UI 自动化 / AI 服务层骨架
+ * AutoTest 改造 — 接口自动化 / UI 自动化 / AI 服务层骨架
  * 各实体遵循统一 CRUD 契约；后续 SP2/SP3/SP4 在此扩具体行为。
  */
 import { get, post, put, del } from "../client";
@@ -9,37 +9,37 @@ import type {
   ApiTaskSuite, ApiReport, UiPage, UiElement, UiPageSteps, UiTestcase,
   UiExecution, Actuator, UiPublicData, UiEnvConfig, UiAuthState,
   LlmConfig, AiPrompt, ChatSession, GlobalHeader, EnvVariable, DbConfig, CustomFunction,
-} from "@/types/wharttest";
+} from "@/types/autotest";
 
 export type EntityKind = keyof typeof ENTITY_ENDPOINTS;
 
 /** 实体 → 端点映射（列表/详情） */
 export const ENTITY_ENDPOINTS = {
-  apiModules: API.wharttest.api.modules,
-  apiInterfaces: API.wharttest.api.interfaces,
-  apiGlobalHeaders: API.wharttest.api.globalHeaders,
-  apiEnvVariables: API.wharttest.api.envVariables,
-  apiDbConfigs: API.wharttest.api.dbConfigs,
-  apiFunctions: API.wharttest.api.functions,
-  apiTags: API.wharttest.api.tags,
-  apiCaseGroups: `${API.wharttest.api.caseGroups}`,
-  apiTestcases: API.wharttest.api.testcases,
-  apiInterfaceCases: API.wharttest.api.interfaceCases,
-  apiTaskSuites: API.wharttest.api.taskSuites,
-  apiReports: API.wharttest.api.reports,
-  uiModules: API.wharttest.ui.modules,
-  uiPages: API.wharttest.ui.pages,
-  uiElements: API.wharttest.ui.elements,
-  uiPageSteps: API.wharttest.ui.pageSteps,
-  uiPageStepDetails: API.wharttest.ui.pageStepDetails,
-  uiTestcases: API.wharttest.ui.testcases,
-  uiCaseStepDetails: `${API.wharttest.ui.testcases}-case-steps`,
-  uiExecutions: API.wharttest.ui.executions,
-  uiActuators: API.wharttest.ui.actuators,
-  uiPublicData: API.wharttest.ui.publicData,
-  uiEnvConfigs: API.wharttest.ui.envConfigs,
-  uiAuthStates: API.wharttest.ui.authStates,
-  uiBatchExecutions: API.wharttest.ui.batchExecutions,
+  apiModules: API.autotest.api.modules,
+  apiInterfaces: API.autotest.api.interfaces,
+  apiGlobalHeaders: API.autotest.api.globalHeaders,
+  apiEnvVariables: API.autotest.api.envVariables,
+  apiDbConfigs: API.autotest.api.dbConfigs,
+  apiFunctions: API.autotest.api.functions,
+  apiTags: API.autotest.api.tags,
+  apiCaseGroups: `${API.autotest.api.caseGroups}`,
+  apiTestcases: API.autotest.api.testcases,
+  apiInterfaceCases: API.autotest.api.interfaceCases,
+  apiTaskSuites: API.autotest.api.taskSuites,
+  apiReports: API.autotest.api.reports,
+  uiModules: API.autotest.ui.modules,
+  uiPages: API.autotest.ui.pages,
+  uiElements: API.autotest.ui.elements,
+  uiPageSteps: API.autotest.ui.pageSteps,
+  uiPageStepDetails: API.autotest.ui.pageStepDetails,
+  uiTestcases: API.autotest.ui.testcases,
+  uiCaseStepDetails: `${API.autotest.ui.testcases}-case-steps`,
+  uiExecutions: API.autotest.ui.executions,
+  uiActuators: API.autotest.ui.actuators,
+  uiPublicData: API.autotest.ui.publicData,
+  uiEnvConfigs: API.autotest.ui.envConfigs,
+  uiAuthStates: API.autotest.ui.authStates,
+  uiBatchExecutions: API.autotest.ui.batchExecutions,
   aiConfigs: API.ai.configs,
   aiPrompts: API.ai.prompts,
   aiSessions: API.ai.sessions,
@@ -67,7 +67,7 @@ export function entityService<T extends { id: string }, K extends EntityKind>(ki
   };
 }
 
-export const wharttestService = {
+export const autotestService = {
   apiModules: entityService<ApiModule, "apiModules">("apiModules"),
   apiInterfaces: entityService<ApiInterface, "apiInterfaces">("apiInterfaces"),
   apiGlobalHeaders: entityService<GlobalHeader, "apiGlobalHeaders">("apiGlobalHeaders"),
@@ -78,7 +78,7 @@ export const wharttestService = {
   apiCaseGroups: entityService<any, "apiCaseGroups">("apiCaseGroups"),
   apiTestcaseSteps: {
     list(params?: Record<string, string | number | undefined>) {
-      return get<{ items: ApiTestcaseStep[]; total: number }>(API.wharttest.api.steps, { params });
+      return get<{ items: ApiTestcaseStep[]; total: number }>(API.autotest.api.steps, { params });
     },
   },
   apiTestcases: entityService<ApiTestcase, "apiTestcases">("apiTestcases"),
@@ -91,7 +91,7 @@ export const wharttestService = {
   /** 元素批量删除（跳过被页面步骤引用的元素） */
   batchDeleteUiElements(projectId: string, ids: string[]) {
     return post<{ ok: boolean; deleted: number; deleted_ids: string[]; skipped: number; skipped_ids: string[] }>(
-      API.wharttest.ui.elementsBatchDelete, { projectId, ids }
+      API.autotest.ui.elementsBatchDelete, { projectId, ids }
     );
   },
   uiPageSteps: entityService<UiPageSteps, "uiPageSteps">("uiPageSteps"),
@@ -127,10 +127,10 @@ export const wharttestService = {
       extracted_variables: Record<string, string>;
       error_message: string;
       status: string;
-    }>(API.wharttest.api.interfaceRun(id), { projectId, ...payload });
+    }>(API.autotest.api.interfaceRun(id), { projectId, ...payload });
   },
 
-  /** 接口文档导入（文本内容，WHartTest 契约） */  importApiDocument(payload: {
+  /** 接口文档导入（文本内容，AutoTest 契约） */  importApiDocument(payload: {
     projectId: string;
     sourceType: string;
     content?: string;
@@ -147,7 +147,7 @@ export const wharttestService = {
       module_count: number;
       imported_ids: string[];
       created_environments: Array<{ id: string; name: string; base_url: string }>;
-    }>(API.wharttest.api.interfaceImport, {
+    }>(API.autotest.api.interfaceImport, {
       projectId: payload.projectId,
       source_type: payload.sourceType,
       content: payload.content,
@@ -159,7 +159,7 @@ export const wharttestService = {
 
   /** 接口文档导出（返回 blob 与文件名） */
   async exportApiDocument(projectId: string, format: string) {
-    const res = await fetch(`${API.wharttest.api.interfaceExport}?projectId=${encodeURIComponent(projectId)}&export_format=${encodeURIComponent(format)}`);
+    const res = await fetch(`${API.autotest.api.interfaceExport}?projectId=${encodeURIComponent(projectId)}&export_format=${encodeURIComponent(format)}`);
     if (!res.ok) {
       let error = `HTTP ${res.status}`;
       try {
@@ -191,22 +191,22 @@ export const wharttestService = {
 
   /** UI 用例运行（SP3） */
   runUiTestcase(id: string, projectId: string, environmentConfigId?: string) {
-    return post<{ executionId: string; status: string }>(API.wharttest.ui.testcaseRun(id), { projectId, environmentConfigId });
+    return post<{ executionId: string; status: string }>(API.autotest.ui.testcaseRun(id), { projectId, environmentConfigId });
   },
   /** UI 批量运行（SP3） */
   runUiBatch(payload: { projectId: string; name: string; caseIds: string[] }) {
-    return post<{ batchId: string; passed: number; failed: number; total: number }>(API.wharttest.ui.batchRun, payload);
+    return post<{ batchId: string; passed: number; failed: number; total: number }>(API.autotest.ui.batchRun, payload);
   },
   actuatorHeartbeat(id: string, payload: { busySlots: number }) {
-    return post<Actuator>(API.wharttest.ui.actuatorHeartbeat(id), payload);
+    return post<Actuator>(API.autotest.ui.actuatorHeartbeat(id), payload);
   },
 
   /** 执行机注册（SP3 使用） */
   registerActuator(data: Partial<Actuator>) {
-    return post<Actuator>(`${API.wharttest.ui.actuators}/register`, data);
+    return post<Actuator>(`${API.autotest.ui.actuators}/register`, data);
   },
   /** 获取执行 Trace（SP3 使用） */
   getTrace(id: string, projectId: string) {
-    return get<{ traceData: string; log: string }>(API.wharttest.ui.trace(id), { params: { projectId } });
+    return get<{ traceData: string; log: string }>(API.autotest.ui.trace(id), { params: { projectId } });
   },
 };

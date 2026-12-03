@@ -3,8 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWharttestTables } from "../data/wharttest-tables.js";
-import { runMigration, rollbackMigration, migrateAuthStateFiles } from "../migrate-wharttest.js";
+import { createAutotestTables } from "../data/autotest-tables.js";
+import { runMigration, rollbackMigration, migrateAuthStateFiles } from "../migrate-autotest.js";
 
 function buildLegacy(db: DatabaseSync): void {
   db.exec(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
@@ -82,7 +82,7 @@ function seedLegacy(db: DatabaseSync): void {
 
 function makeDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
-  createWharttestTables(db);
+  createAutotestTables(db);
   buildLegacy(db);
   seedLegacy(db);
   return db;
@@ -122,7 +122,7 @@ describe("runMigration", () => {
       ]),
     );
 
-    const batch = db.prepare("SELECT value FROM settings WHERE key='wharttest.migrate.batch'").get() as any;
+    const batch = db.prepare("SELECT value FROM settings WHERE key='autotest.migrate.batch'").get() as any;
     expect(batch.value).toBe(r.batchId);
   });
 
@@ -148,7 +148,7 @@ describe("runMigration", () => {
     expect(count(db, "ui_case_step_details")).toBe(0);
     expect(count(db, "ui_elements")).toBe(0);
     expect(count(db, "api_env_variables")).toBe(0);
-    const batch = db.prepare("SELECT value FROM settings WHERE key='wharttest.migrate.batch'").get();
+    const batch = db.prepare("SELECT value FROM settings WHERE key='autotest.migrate.batch'").get();
     expect(batch).toBeUndefined();
     // 旧表不受影响
     expect(count(db, "api_cases")).toBe(2);

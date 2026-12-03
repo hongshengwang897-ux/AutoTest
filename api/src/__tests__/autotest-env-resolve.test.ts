@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveEnvVariables, detectEnvCycle, typedValue } from "../routes/wharttest-env-resolve.js";
+import { resolveEnvVariables, detectEnvCycle, typedValue } from "../routes/autotest-env-resolve.js";
 
 describe("env inheritance", () => {
   const envs = [

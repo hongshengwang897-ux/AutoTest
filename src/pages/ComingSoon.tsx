@@ -9,7 +9,7 @@ export default function ComingSoon({ title }: { title: string }) {
       </div>
       <h2 className="text-base font-semibold text-text">{title}</h2>
       <p className="text-xs text-text-tertiary max-w-md">
-        该模块属于 WHartTest 改造范围，将在后续子项目（SP2 接口自动化 / SP3 UI 自动化 / SP4 AI）中逐步实现。
+        该模块属于 AutoTest 改造范围，将在后续子项目（SP2 接口自动化 / SP3 UI 自动化 / SP4 AI）中逐步实现。
       </p>
     </div>
   );

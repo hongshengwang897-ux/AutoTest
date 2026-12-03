@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
-import { wharttestService } from "@/api/services";
-import type { UiPage, UiModule } from "@/types/wharttest";
+import { autotestService } from "@/api/services";
+import type { UiPage, UiModule } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
 import { Field, TextInput, TextArea, Select, Button } from "@/components/ui/Form";
 
-/** 页面管理 — 被测页面的 URL 与归属模块（WHartTest PageList 模式） */
+/** 页面管理 — 被测页面的 URL 与归属模块（AutoTest PageList 模式） */
 export default function PagesManage({ projectId, defaultModuleId }: { projectId: string; defaultModuleId?: string }) {
   const [items, setItems] = useState<UiPage[]>([]);
   const [modules, setModules] = useState<UiModule[]>([]);
@@ -22,12 +22,12 @@ export default function PagesManage({ projectId, defaultModuleId }: { projectId:
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const loadModules = async () => {
-    const res = await wharttestService.uiModules.list({ projectId });
+    const res = await autotestService.uiModules.list({ projectId });
     if (res.ok) setModules(res.data?.items || []);
   };
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await wharttestService.uiPages.list({ projectId, moduleId: moduleFilter || undefined });
+    const res = await autotestService.uiPages.list({ projectId, moduleId: moduleFilter || undefined });
     if (res.ok) setItems(res.data?.items || []);
     else toast.error(res.error || "加载失败");
     setLoading(false);
@@ -57,7 +57,7 @@ export default function PagesManage({ projectId, defaultModuleId }: { projectId:
     setSaving(true);
     try {
       const payload = { projectId, name: form.name, url: form.url, description: form.description, moduleId: form.moduleId || "" };
-      const res = editing ? await wharttestService.uiPages.update(editing.id, payload) : await wharttestService.uiPages.create(payload);
+      const res = editing ? await autotestService.uiPages.update(editing.id, payload) : await autotestService.uiPages.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void load();
     } finally {
@@ -65,7 +65,7 @@ export default function PagesManage({ projectId, defaultModuleId }: { projectId:
     }
   };
   const del = async (row: UiPage) => {
-    const res = await wharttestService.uiPages.remove(row.id);
+    const res = await autotestService.uiPages.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void load();
   };

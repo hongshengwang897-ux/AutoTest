@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronRight, Folder, FolderOpen, Pencil, Trash2, Search, MoreHorizontal } from "lucide-react";
-import type { ModuleNode } from "@/types/wharttest";
+import type { ModuleNode } from "@/types/autotest";
 import { promptAction } from "@/components/PromptDialog";
 import { confirmAction } from "@/components/ConfirmDialog";
 
@@ -81,7 +81,7 @@ interface ModuleTreeProps {
   title?: string;
 }
 
-/** 通用 5 级模块树（WHartTest ModulePanel 风格：标题 + 搜索 + 「操作」下拉 + show-line 树） */
+/** 通用 5 级模块树（AutoTest ModulePanel 风格：标题 + 搜索 + 「操作」下拉 + show-line 树） */
 export default function ModuleTree({
   nodes, selectedId, onSelect, onCreate, onRename, onDelete, onReorder, title = "模块管理",
 }: ModuleTreeProps) {
@@ -112,7 +112,7 @@ export default function ModuleTree({
     return next;
   });
 
-  // 「操作」下拉动作（WHartTest：添加根模块/添加子模块/编辑模块/删除模块）
+  // 「操作」下拉动作（AutoTest：添加根模块/添加子模块/编辑模块/删除模块）
   const runAction = async (action: "addRoot" | "addChild" | "edit" | "delete") => {
     if (action === "addRoot") { await onCreate?.("", 1); return; }
     if (!selectedNode) { await confirmAction({ title: "提示", message: "请先选择一个模块", confirmLabel: "知道了" }); return; }
@@ -165,7 +165,7 @@ export default function ModuleTree({
 
   return (
     <div className="flex h-full flex-col">
-      {/* 标题栏（WHartTest 卡片标题风） */}
+      {/* 标题栏（AutoTest 卡片标题风） */}
       <div className="flex items-center justify-between border-b border-border/60 px-4 py-3 shrink-0">
         <span className="text-xs font-semibold text-text">{title}</span>
       </div>

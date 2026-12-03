@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { pickActuator, redactEnvSnapshot, availableSlots } from "../routes/wharttest-ui-runner.js";
+import { pickActuator, redactEnvSnapshot, availableSlots } from "../routes/autotest-ui-runner.js";
 
 /** 与前端 Actuator 形状一致（camelCase），供 runner 纯函数测试使用 */
 interface ActuatorLike {

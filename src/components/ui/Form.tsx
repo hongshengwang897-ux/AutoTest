@@ -51,7 +51,7 @@ export function Checkbox({ label, ...props }: { label: string } & React.InputHTM
   );
 }
 
-/** 开关（WHartTest a-switch 风格） */
+/** 开关（AutoTest a-switch 风格） */
 export function Switch({ checked, onChange, disabled }: { checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
   return (
     <button

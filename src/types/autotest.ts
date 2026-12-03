@@ -1,5 +1,5 @@
 /**
- * WHartTest 改造 — 统一实体类型
+ * AutoTest 改造 — 统一实体类型
  * 字段与后端 snake_case 一一对应，前端使用 camelCase；JSON 字段按语义声明。
  */
 

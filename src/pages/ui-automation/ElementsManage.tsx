@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw, ExternalLink } from "lucide-react";
-import { wharttestService } from "@/api/services";
-import type { UiElement, UiPage } from "@/types/wharttest";
+import { autotestService } from "@/api/services";
+import type { UiElement, UiPage } from "@/types/autotest";
 import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
 import { Field, TextInput, TextArea, Select, Button, Switch } from "@/components/ui/Form";
@@ -9,7 +9,7 @@ import { toast } from "@/components/ui/Toast";
 import ElementDrawer from "@/components/ui/ElementDrawer";
 
 /**
- * 元素管理（WHartTest 模式）：
+ * 元素管理（AutoTest 模式）：
  * 主表列出「页面」（页面下含元素），点击行右侧「元素」按钮打开元素抽屉。
  */
 export default function ElementsManage({ projectId }: { projectId: string }) {
@@ -24,12 +24,12 @@ export default function ElementsManage({ projectId }: { projectId: string }) {
   const [drawerPage, setDrawerPage] = useState<UiPage | null>(null);
 
   const loadPages = async () => {
-    const res = await wharttestService.uiPages.list({ projectId });
+    const res = await autotestService.uiPages.list({ projectId });
     if (res.ok) setPages(res.data?.items || []);
   };
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await wharttestService.uiElements.list({ projectId, pageId: pageFilter || undefined });
+    const res = await autotestService.uiElements.list({ projectId, pageId: pageFilter || undefined });
     if (res.ok) setItems(res.data?.items || []);
     else toast.error(res.error || "加载失败");
     setLoading(false);
@@ -73,7 +73,7 @@ export default function ElementsManage({ projectId }: { projectId: string }) {
         waitTime: Number(form.waitTime) || 0, isIframe: form.isIframe ? 1 : 0,
         iframeLocator: form.iframeLocator, description: form.description,
       } as any;
-      const res = editing ? await wharttestService.uiElements.update(editing.id, payload) : await wharttestService.uiElements.create(payload);
+      const res = editing ? await autotestService.uiElements.update(editing.id, payload) : await autotestService.uiElements.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建");
       setShowForm(false);
@@ -83,7 +83,7 @@ export default function ElementsManage({ projectId }: { projectId: string }) {
     }
   };
   const del = async (row: UiElement) => {
-    const res = await wharttestService.uiElements.remove(row.id);
+    const res = await autotestService.uiElements.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除");
     void load();

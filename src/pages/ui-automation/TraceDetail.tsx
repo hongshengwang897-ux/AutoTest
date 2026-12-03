@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 import { useProjectStore } from "@/store/projectStore";
 import { toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Form";
@@ -20,7 +20,7 @@ export default function TraceDetail() {
   const load = async () => {
     if (!executionId) { toast.warning("缺少执行 ID"); return; }
     setLoading(true);
-    const res = await wharttestService.getTrace(executionId, currentProjectId);
+    const res = await autotestService.getTrace(executionId, currentProjectId);
     if (res.ok) {
       let data: any = {};
       try { data = typeof res.data?.traceData === "string" ? JSON.parse(res.data.traceData) : (res.data?.traceData || {}); } catch { data = {}; }

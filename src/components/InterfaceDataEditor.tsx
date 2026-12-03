@@ -1,5 +1,5 @@
 import { Plus, Trash2 } from "lucide-react";
-import type { InterfaceData } from "@/types/wharttest";
+import type { InterfaceData } from "@/types/autotest";
 import { TextInput, TextArea, Select } from "@/components/ui/Form";
 
 /** 提供完整空快照（与后端 interface_data 契约一致） */

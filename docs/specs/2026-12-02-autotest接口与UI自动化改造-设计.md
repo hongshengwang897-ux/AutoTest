@@ -1,4 +1,4 @@
-# WHartTest 接口自动化与 UI 自动化改造 — 设计说明
+# AutoTest 接口自动化与 UI 自动化改造 — 设计说明
 
 - 日期：2026-12-02
 - 状态：设计完成，待用户审阅后进入实施规划
@@ -24,15 +24,15 @@
 
 关键事实：后端真实存在（`api/src/index.ts` 挂载 `/api/cases`、`/api/api-tests` 等路由；`api/src/data/db.ts` 幂等建表）。**本改造扩展现有后端与前端，不引入 mock 服务层。**
 
-### 1.2 参照目标 WHartTest
-WHartTest（[MGdaasLab/WHartTest](https://github.com/MGdaasLab/WHartTest)）是 Django 5.2 + DRF + Vue 3 的 AI 驱动测试平台。本次参照其两个核心自动化模块的数据模型、页面结构与关键行为：
+### 1.2 参照目标 AutoTest
+AutoTest（[MGdaasLab/AutoTest](https://github.com/MGdaasLab/AutoTest)）是 Django 5.2 + DRF + Vue 3 的 AI 驱动测试平台。本次参照其两个核心自动化模块的数据模型、页面结构与关键行为：
 
 - 接口自动化：接口模块树、接口定义注册表、环境继承、类型化变量、全局 Header、数据库配置、自定义函数、标签、场景用例 + 单接口用例、步骤快照 `interface_data`、同步配置、任务套件与两级报告。
 - UI 自动化：5 级模块树、页面对象、元素定位（9 种策略 + 2 组备用）、页面步骤（6 种类型）、用例复用页面步骤、公共数据、环境配置、登录态 storageState、执行机能力注册表、执行记录含截图/视频/Trace/日志。
 - AI：LLM 配置、提示词、流式对话、接口用例生成后强制试跑修复（≤5 次）、UI 一键生成。
 
 ### 1.3 调研结论要点
-- WHartTest 全部实体按 **Project** 隔离，大量 `unique_together(name, project)` 与跨项目校验。
+- AutoTest 全部实体按 **Project** 隔离，大量 `unique_together(name, project)` 与跨项目校验。
 - `ApiModule` / `UiModule` 均为 5 级自关联树，`level = parent.level + 1`。
 - 接口用例分两类：`ApiTestCase`（场景，`steps[]`）与 `ApiInterfaceCase`（单接口，`role=precondition|main`，main 唯一）。
 - 步骤的核心 schema 是 JSON：`interface_data`（method/url/headers/params/body/extract/variables/validators/setup_hooks/teardown_hooks/file_ids）、`config`、`sync_trigger`；UI 侧为 `flow_data`、`case_data`、`trace_data`、`environment` 快照。
@@ -42,7 +42,7 @@ WHartTest（[MGdaasLab/WHartTest](https://github.com/MGdaasLab/WHartTest)）是 
 ## 2. 目标、范围与非目标
 
 ### 2.1 目标
-把当前平台的「接口测试」与「UI 自动化测试」两个模块，按 WHartTest 的功能模型重构：**数据模型对齐、页面结构对齐、关键行为对齐**，并新增 AI 生成/修复能力与旧数据迁移。
+把当前平台的「接口测试」与「UI 自动化测试」两个模块，按 AutoTest 的功能模型重构：**数据模型对齐、页面结构对齐、关键行为对齐**，并新增 AI 生成/修复能力与旧数据迁移。
 
 ### 2.2 范围（用户已确认，四项全选）
 1. 前端页面与术语对齐
@@ -52,7 +52,7 @@ WHartTest（[MGdaasLab/WHartTest](https://github.com/MGdaasLab/WHartTest)）是 
 
 ### 2.3 非目标（本次不做，避免失控）
 - 不引入 Django / Vue 技术栈，不替换现有技术栈。
-- 不做 WHartTest 的需求评审、RAG 知识库算法实现（仅保留菜单入口，后续迭代）。
+- 不做 AutoTest 的需求评审、RAG 知识库算法实现（仅保留菜单入口，后续迭代）。
 - 不做完整 LangGraph 编排、MCP 工具服务、Skills 商店、HITL 审批流；AI 范围收敛为「OpenAI 兼容 API + 生成/修复 + 简单对话页」。
 - 不做 Redis slot 租约与真实 WebSocket 执行机集群；执行机先落能力表 + 本地 Playwright 注册，保留 `busy_slots/max_slots` 语义。
 
@@ -60,8 +60,8 @@ WHartTest（[MGdaasLab/WHartTest](https://github.com/MGdaasLab/WHartTest)）是 
 
 | 方案 | 做法 | 优点 | 缺点 |
 |---|---|---|---|
-| A 高保真 1:1 重构 | 逐表映射 WHartTest Django 模型，新增约 20 张表 | 未来可无缝对接 WHartTest 生态 | 工程量最大，两端重写，AI 需引入 LangGraph/MCP |
-| **B 核心对齐 + 幂等扩展（已选）** | 保留现有表与功能，新增 WHartTest 核心实体与页签结构；AI 用 OpenAI 兼容 API | 风险可控、旧数据不丢、可分阶段验收 | 非 100% 功能对等 |
+| A 高保真 1:1 重构 | 逐表映射 AutoTest Django 模型，新增约 20 张表 | 未来可无缝对接 AutoTest 生态 | 工程量最大，两端重写，AI 需引入 LangGraph/MCP |
+| **B 核心对齐 + 幂等扩展（已选）** | 保留现有表与功能，新增 AutoTest 核心实体与页签结构；AI 用 OpenAI 兼容 API | 风险可控、旧数据不丢、可分阶段验收 | 非 100% 功能对等 |
 | C 仅前端换皮 | 只改菜单/术语，数据塞进现有 JSON 字段 | 最快 | 数据模型未对齐，后续对接困难 |
 
 选择 B 的依据：用户要求前后端 + AI + 迁移全做，但现有系统已有可用的后端与数据，保留并扩展可最大化复用既有能力（Postman 导入、Allure 报告、录制器、Playwright 执行引擎）。
@@ -72,20 +72,20 @@ WHartTest（[MGdaasLab/WHartTest](https://github.com/MGdaasLab/WHartTest)）是 
 - 技术栈不变：React 18 + Vite 6 + TS + Tailwind + Zustand；Node 22 + Express 4 + node:sqlite；Playwright。
 - 新增 **Project 作用域**：所有新实体带 `project_id`，默认项目兜底；前端顶部加项目选择器，切换项目后所有列表重新加载。
 - 后端沿用幂等建表模式：`CREATE TABLE IF NOT EXISTS` + `PRAGMA table_info` 补列，迁移脚本可重复执行。
-- 新增路由挂到 `api/src/index.ts`：`/api/projects`、`/api/wharttest/api/*`、`/api/wharttest/ui/*`、`/api/ai/*`；旧路由保留兼容。
+- 新增路由挂到 `api/src/index.ts`：`/api/projects`、`/api/autotest/api/*`、`/api/autotest/ui/*`、`/api/ai/*`；旧路由保留兼容。
 
 ### 4.2 后端分层
 - `api/src/data/db.ts`：新增所有表的幂等建表与补列逻辑。
-- `api/src/routes/wharttest-api.ts`：接口自动化 CRUD + 执行 + 报告 + 任务。
-- `api/src/routes/wharttest-ui.ts`：UI 自动化 CRUD + 执行 + 执行机。
+- `api/src/routes/autotest-api.ts`：接口自动化 CRUD + 执行 + 报告 + 任务。
+- `api/src/routes/autotest-ui.ts`：UI 自动化 CRUD + 执行 + 执行机。
 - `api/src/routes/ai.ts`：LLM 配置、提示词、会话、生成/修复入口。
 - `api/src/ai/llm-client.ts`：OpenAI 兼容 HTTP 客户端（流式 + 非流式）。
-- `api/src/migrate-wharttest.ts`：旧数据迁移脚本，可重复执行、可回滚（记录迁移批次）。
+- `api/src/migrate-autotest.ts`：旧数据迁移脚本，可重复执行、可回滚（记录迁移批次）。
 
 ### 4.3 前端分层
 - `src/types/index.ts`：新增 Project / ApiModule / ApiInterface / ApiTestCaseStep / UiModule / UiPage / UiPageSteps / UiAuthState / Actuator 等类型。
-- `src/api/endpoints.ts`：新增 WHartTest 风格端点常量。
-- `src/api/services/wharttest.ts`、`src/api/services/ai.ts`：服务层。
+- `src/api/endpoints.ts`：新增 AutoTest 风格端点常量。
+- `src/api/services/autotest.ts`、`src/api/services/ai.ts`：服务层。
 - `src/pages/api-testing/`：接口自动化页签（基于 `ApiTesting.tsx` 拆分重组）。
 - `src/pages/ui-automation/`：UI 自动化页签 + 模块树 + Trace 详情。
 - `src/pages/ai/`：LLM 配置、对话、提示词页面。
@@ -93,7 +93,7 @@ WHartTest（[MGdaasLab/WHartTest](https://github.com/MGdaasLab/WHartTest)）是 
 
 ## 5. 数据模型设计
 
-> 命名保持 WHartTest 语义，SQLite 用 snake_case；JSON 字段存 TEXT，读取时解析。所有新表带 `project_id TEXT DEFAULT ''`（默认项目）；为支持迁移回溯与回滚，所有新表另带 `source_id TEXT DEFAULT ''`、`source_table TEXT DEFAULT ''`（记录旧数据来源）。
+> 命名保持 AutoTest 语义，SQLite 用 snake_case；JSON 字段存 TEXT，读取时解析。所有新表带 `project_id TEXT DEFAULT ''`（默认项目）；为支持迁移回溯与回滚，所有新表另带 `source_id TEXT DEFAULT ''`、`source_table TEXT DEFAULT ''`（记录旧数据来源）。
 
 ### 5.1 共享层
 
@@ -174,24 +174,24 @@ WHartTest（[MGdaasLab/WHartTest](https://github.com/MGdaasLab/WHartTest)）是 
 ```
 GET    /api/projects
 POST   /api/projects
-GET    /api/wharttest/api/modules | POST ... | PUT/DELETE /:id
-GET    /api/wharttest/api/interfaces | POST ... | PUT/DELETE /:id
-GET    /api/wharttest/api/global-headers | POST ... | PUT/DELETE /:id
-GET    /api/wharttest/api/env-variables | POST ... | PUT/DELETE /:id
-GET    /api/wharttest/api/db-configs | POST ... | PUT/DELETE /:id
-GET    /api/wharttest/api/functions | POST ... | PUT/DELETE /:id
-GET    /api/wharttest/api/tags | /case-groups | POST ... | PUT/DELETE /:id
-GET    /api/wharttest/api/testcases | POST ... | PUT/DELETE /:id
-GET    /api/wharttest/api/interface-cases | POST ... | PUT/DELETE /:id
-GET    /api/wharttest/api/sync-configs | POST /sync
-GET    /api/wharttest/api/task-suites | POST ... | POST /:id/run
-GET    /api/wharttest/api/reports | GET /:id
-GET    /api/wharttest/ui/modules | POST ... | PUT/DELETE /:id
-GET    /api/wharttest/ui/pages | ui/elements | ui/page-steps | ui/testcases
-POST   /api/wharttest/ui/testcases/:id/run | POST /batch-run
-GET    /api/wharttest/ui/executions | /:id | /trace/:id
-GET    /api/wharttest/ui/actuators | POST /register | POST /:id/heartbeat
-GET    /api/wharttest/ui/public-data | ui/env-configs | ui/auth-states
+GET    /api/autotest/api/modules | POST ... | PUT/DELETE /:id
+GET    /api/autotest/api/interfaces | POST ... | PUT/DELETE /:id
+GET    /api/autotest/api/global-headers | POST ... | PUT/DELETE /:id
+GET    /api/autotest/api/env-variables | POST ... | PUT/DELETE /:id
+GET    /api/autotest/api/db-configs | POST ... | PUT/DELETE /:id
+GET    /api/autotest/api/functions | POST ... | PUT/DELETE /:id
+GET    /api/autotest/api/tags | /case-groups | POST ... | PUT/DELETE /:id
+GET    /api/autotest/api/testcases | POST ... | PUT/DELETE /:id
+GET    /api/autotest/api/interface-cases | POST ... | PUT/DELETE /:id
+GET    /api/autotest/api/sync-configs | POST /sync
+GET    /api/autotest/api/task-suites | POST ... | POST /:id/run
+GET    /api/autotest/api/reports | GET /:id
+GET    /api/autotest/ui/modules | POST ... | PUT/DELETE /:id
+GET    /api/autotest/ui/pages | ui/elements | ui/page-steps | ui/testcases
+POST   /api/autotest/ui/testcases/:id/run | POST /batch-run
+GET    /api/autotest/ui/executions | /:id | /trace/:id
+GET    /api/autotest/ui/actuators | POST /register | POST /:id/heartbeat
+GET    /api/autotest/ui/public-data | ui/env-configs | ui/auth-states
 GET    /api/ai/configs | POST | PUT/DELETE /:id
 GET    /api/ai/prompts | POST | PUT/DELETE /:id
 POST   /api/ai/chat | POST /api/ai/generate/api-case | /generate/ui-case
@@ -201,7 +201,7 @@ POST   /api/ai/chat | POST /api/ai/generate/api-case | /generate/ui-case
 ## 7. 前端页面结构
 
 ### 7.1 菜单与路由
-侧栏改为 WHartTest 风格分组：首页 / **接口自动化** / **UI自动化** / 任务中心 / 执行中心 / 报告中心 / 环境管理 / 定时调度 / AI对话 / 系统设置（保留现有「性能测试」「录制功能」「告警通知」入口不删）。
+侧栏改为 AutoTest 风格分组：首页 / **接口自动化** / **UI自动化** / 任务中心 / 执行中心 / 报告中心 / 环境管理 / 定时调度 / AI对话 / 系统设置（保留现有「性能测试」「录制功能」「告警通知」入口不删）。
 
 路由：
 - `/api-testing/*`：接口管理、接口用例、场景用例、测试任务、测试报告、环境管理、自定义函数、同步配置（8 页签）
@@ -219,7 +219,7 @@ POST   /api/ai/chat | POST /api/ai/generate/api-case | /generate/ui-case
 
 ## 8. 迁移方案
 
-- 旧表全部保留，新增迁移脚本 `api/src/migrate-wharttest.ts`，记录迁移批次，可重复执行。
+- 旧表全部保留，新增迁移脚本 `api/src/migrate-autotest.ts`，记录迁移批次，可重复执行。
 - 映射：
   - `api_cases` → `api_interfaces`（接口定义）+ `api_testcases`（场景用例）+ `api_testcase_steps`（一条步骤快照，字段来自旧用例的 method/url/headers/query_params/body/assertions/extractions/variables）。
   - `api_executions` / `api_collection_runs` → `api_reports` / `api_report_details` / `api_task_executions`。
@@ -240,7 +240,7 @@ POST   /api/ai/chat | POST /api/ai/generate/api-case | /generate/ui-case
 6. SP5 迁移与回归：迁移脚本、端到端冒烟、单测与构建
 
 ### 9.2 验收标准
-- 数据模型：新表字段与 WHartTest 对齐（`interface_data`、`setup_hooks`、`validators`、`extract`、`role=precondition|main`、`case_sort`、`trace_data`、`auto_heal_enabled` 等）。
+- 数据模型：新表字段与 AutoTest 对齐（`interface_data`、`setup_hooks`、`validators`、`extract`、`role=precondition|main`、`case_sort`、`trace_data`、`auto_heal_enabled` 等）。
 - 行为：环境继承、步骤快照独立、main 唯一、试跑修复 ≤5 次、执行机 slot 计算、写后清理、敏感信息脱敏。
 - 工程：`npm run check` / `npm run build` / `npm run test:run` 全绿；新增单测覆盖环境继承、步骤快照、slot 计算。
 - 迁移：旧数据可完整迁移，重复执行不产生重复记录，可回滚。
@@ -257,10 +257,10 @@ POST   /api/ai/chat | POST /api/ai/generate/api-case | /generate/ui-case
 
 ## 11. 参考来源
 
-- [WHartTest README](https://raw.githubusercontent.com/MGdaasLab/WHartTest/master/README.md)
-- [api_interfaces/models.py](https://raw.githubusercontent.com/MGdaasLab/WHartTest/master/WHartTest_Django/api_interfaces/models.py)
-- [api_testcases/models.py](https://raw.githubusercontent.com/MGdaasLab/WHartTest/master/WHartTest_Django/api_testcases/models.py)
-- [api_testtasks/models.py](https://raw.githubusercontent.com/MGdaasLab/WHartTest/master/WHartTest_Django/api_testtasks/models.py)
-- [ui_automation/models.py](https://raw.githubusercontent.com/MGdaasLab/WHartTest/master/WHartTest_Django/ui_automation/models.py)
-- [langgraph_integration/models.py](https://raw.githubusercontent.com/MGdaasLab/WHartTest/master/WHartTest_Django/langgraph_integration/models.py)
-- [WHartTest_Vue/src/router/index.ts](https://raw.githubusercontent.com/MGdaasLab/WHartTest/master/WHartTest_Vue/src/router/index.ts)
+- [AutoTest README](https://raw.githubusercontent.com/MGdaasLab/AutoTest/master/README.md)
+- [api_interfaces/models.py](https://raw.githubusercontent.com/MGdaasLab/AutoTest/master/AutoTest_Django/api_interfaces/models.py)
+- [api_testcases/models.py](https://raw.githubusercontent.com/MGdaasLab/AutoTest/master/AutoTest_Django/api_testcases/models.py)
+- [api_testtasks/models.py](https://raw.githubusercontent.com/MGdaasLab/AutoTest/master/AutoTest_Django/api_testtasks/models.py)
+- [ui_automation/models.py](https://raw.githubusercontent.com/MGdaasLab/AutoTest/master/AutoTest_Django/ui_automation/models.py)
+- [langgraph_integration/models.py](https://raw.githubusercontent.com/MGdaasLab/AutoTest/master/AutoTest_Django/langgraph_integration/models.py)
+- [AutoTest_Vue/src/router/index.ts](https://raw.githubusercontent.com/MGdaasLab/AutoTest/master/AutoTest_Vue/src/router/index.ts)

@@ -1,5 +1,5 @@
 /**
- * WHartTest 改造 — 旧数据迁移执行器
+ * AutoTest 改造 — 旧数据迁移执行器
  *
  * 可重复（按 source_table/source_id 幂等跳过）、可回滚（按迁移来源清理）。
  * 逐表把旧表行映射为新模型行（映射逻辑见 routes/migrate-core.ts），
@@ -344,7 +344,7 @@ export function runMigration(db: DatabaseSync): MigrationResult {
     }
   }
 
-  db.prepare("INSERT OR REPLACE INTO settings (key,value) VALUES ('wharttest.migrate.batch',?)").run(batchId);
+  db.prepare("INSERT OR REPLACE INTO settings (key,value) VALUES ('autotest.migrate.batch',?)").run(batchId);
   return { counts, batchId };
 }
 
@@ -354,7 +354,7 @@ export function rollbackMigration(db: DatabaseSync, batchId: string): void {
   for (const table of TARGET_TABLES) {
     db.prepare(`DELETE FROM ${table} WHERE source_table<>'' AND source_id<>''`).run();
   }
-  db.prepare("DELETE FROM settings WHERE key='wharttest.migrate.batch'").run();
+  db.prepare("DELETE FROM settings WHERE key='autotest.migrate.batch'").run();
 }
 
 /** 把目录下的 *.json 认证态文件导入 ui_auth_states（name=文件名去 .json，幂等） */
@@ -384,7 +384,7 @@ export function migrateAuthStateFiles(db: DatabaseSync, dir: string): void {
   }
 }
 
-// ---- CLI 入口：node dist/migrate-wharttest.js ----
+// ---- CLI 入口：node dist/migrate-autotest.js ----
 if (process.argv[1] && import.meta.url.endsWith(basename(process.argv[1]))) {
   import("./data/db.js").then(({ getDb }) => {
     const result = runMigration(getDb());

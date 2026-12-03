@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { Play, Plus, Trash2, RefreshCw } from "lucide-react";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 import { post, del, get } from "@/api/client";
 import { API } from "@/api/endpoints";
 import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
 import { Field, Select, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
-import type { ApiTaskSuite } from "@/types/wharttest";
+import type { ApiTaskSuite } from "@/types/autotest";
 
 interface SuiteCaseRow { id: string; caseType: string; testcaseId: string; interfaceCaseId: string; stepOrder: number }
 
@@ -22,8 +22,8 @@ export default function TaskManage({ projectId }: { projectId: string }) {
 
   const load = async () => {
     const [sRes, scRes, eRes] = await Promise.all([
-      wharttestService.apiTaskSuites.list({ projectId }),
-      wharttestService.apiTestcases.list({ projectId }),
+      autotestService.apiTaskSuites.list({ projectId }),
+      autotestService.apiTestcases.list({ projectId }),
       get<{ items: any[] }>("/api/environments?scope=api"),
     ]);
     if (sRes.ok) { setSuites(sRes.data.items); if (!activeId && sRes.data.items[0]) setActiveId(sRes.data.items[0].id); }
@@ -32,7 +32,7 @@ export default function TaskManage({ projectId }: { projectId: string }) {
   };
   const loadSuiteCases = async () => {
     if (!activeId) { setSuiteCases([]); return; }
-    const res = await get<{ items: SuiteCaseRow[] }>(`${API.wharttest.api.taskSuites}/${activeId}/cases?projectId=${encodeURIComponent(projectId)}`);
+    const res = await get<{ items: SuiteCaseRow[] }>(`${API.autotest.api.taskSuites}/${activeId}/cases?projectId=${encodeURIComponent(projectId)}`);
     if (res.ok) setSuiteCases(res.data.items);
   };
   useEffect(() => { void load(); }, [projectId]);
@@ -41,13 +41,13 @@ export default function TaskManage({ projectId }: { projectId: string }) {
   const createSuite = async () => {
     const name = window.prompt("任务套件名称");
     if (!name?.trim()) return;
-    const res = await wharttestService.apiTaskSuites.create({ projectId, name: name.trim(), failFast: false });
+    const res = await autotestService.apiTaskSuites.create({ projectId, name: name.trim(), failFast: false });
     if (!res.ok) { toast.error(res.error || "创建失败"); return; }
     setActiveId(res.data.id); void load();
   };
   const addCase = async () => {
     if (!activeId || !scenarios.length) return;
-    const res = await post(`${API.wharttest.api.taskSuites}/${activeId}/cases`, { projectId, caseType: "scenario", caseId: scenarios[0].id });
+    const res = await post(`${API.autotest.api.taskSuites}/${activeId}/cases`, { projectId, caseType: "scenario", caseId: scenarios[0].id });
     if (!res.ok) { toast.error(res.error || "添加失败"); return; }
     void loadSuiteCases();
   };
@@ -60,7 +60,7 @@ export default function TaskManage({ projectId }: { projectId: string }) {
     if (!activeId) return;
     setRunning(true);
     try {
-      const res = await post(`${API.wharttest.api.taskSuites}/${activeId}/run`, { projectId, environmentId: envId });
+      const res = await post(`${API.autotest.api.taskSuites}/${activeId}/run`, { projectId, environmentId: envId });
       if (!res.ok) { toast.error(res.error || "执行失败"); return; }
       toast.success(`执行完成：${res.data.status}（通过 ${res.data.passed}/${res.data.total}），报告已生成`);
     } finally {

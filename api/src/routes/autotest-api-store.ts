@@ -1,5 +1,5 @@
 /**
- * WHartTest API 自动化 — 通用实体 CRUD store
+ * AutoTest API 自动化 — 通用实体 CRUD store
  *
  * 与 Express 解耦，便于用内存 SQLite 单测。
  * 按实体白名单限制列，按 project_id 隔离，JSON 字段读写自动展开/压缩。

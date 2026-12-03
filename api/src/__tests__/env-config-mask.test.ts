@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { createWharttestTables } from "../data/wharttest-tables.js";
-import { createEntityStore } from "../routes/wharttest-api-store.js";
+import { createAutotestTables } from "../data/autotest-tables.js";
+import { createEntityStore } from "../routes/autotest-api-store.js";
 
-/** 与 wharttest-ui.ts 一致的脱敏/还原契约（ASCII 标记，避免编码差异） */
+/** 与 autotest-ui.ts 一致的脱敏/还原契约（ASCII 标记，避免编码差异） */
 const SECRET_KEY = /password|passwd|pwd|token|secret|credential/i;
-const MASK = "__WHART_SECRET__";
+const MASK = "__AUTOTEST_SECRET__";
 
 function maskSecrets(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(maskSecrets);
@@ -34,7 +34,7 @@ function unmaskIncoming(value: unknown, original: unknown): unknown {
 
 describe("env config secret masking", () => {
   let db: DatabaseSync;
-  beforeEach(() => { db = new DatabaseSync(":memory:"); createWharttestTables(db); });
+  beforeEach(() => { db = new DatabaseSync(":memory:"); createAutotestTables(db); });
 
   it("masks password/token/secret keys in nested json", () => {
     const masked = maskSecrets({ host: "h", password: "secret", nested: { apiToken: "t1" }, list: [{ secret: "s" }] }) as any;

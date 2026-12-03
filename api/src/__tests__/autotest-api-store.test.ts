@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { createWharttestTables } from "../data/wharttest-tables.js";
-import { createEntityStore } from "../routes/wharttest-api-store.js";
+import { createAutotestTables } from "../data/autotest-tables.js";
+import { createEntityStore } from "../routes/autotest-api-store.js";
 
-describe("wharttest entity store", () => {
+describe("autotest entity store", () => {
   let db: DatabaseSync;
-  beforeEach(() => { db = new DatabaseSync(":memory:"); createWharttestTables(db); });
+  beforeEach(() => { db = new DatabaseSync(":memory:"); createAutotestTables(db); });
 
   it("lists only rows of the requested project", () => {
     const store = createEntityStore(db, "api_modules");

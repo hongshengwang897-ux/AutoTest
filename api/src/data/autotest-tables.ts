@@ -1,13 +1,13 @@
 /**
- * WHartTest 改造 — 全部新表的幂等建表定义
+ * AutoTest 改造 — 全部新表的幂等建表定义
  *
  * 所有新表统一包含：id / project_id / source_id / source_table / created_at / updated_at
  * JSON 字段以 TEXT 存储；布尔字段以 INTEGER 存储。
- * 由 api/src/data/db.ts 在旧表建完后调用 createWharttestTables(db)。
+ * 由 api/src/data/db.ts 在旧表建完后调用 createAutotestTables(db)。
  */
 import type { DatabaseSync } from "node:sqlite";
 
-export const WHARTTEST_TABLES = [
+export const AUTOTEST_TABLES = [
   "projects", "api_env_variables", "api_global_headers", "api_db_configs", "api_functions",
   "api_tags", "api_case_groups", "api_modules", "api_interfaces", "api_testcases",
   "api_testcase_steps", "api_interface_cases", "api_interface_case_steps", "api_sync_configs",
@@ -76,7 +76,7 @@ function patchColumn(db: DatabaseSync, table: string, col: string, ddl: string):
   if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
 }
 
-export function createWharttestTables(db: DatabaseSync): void {
+export function createAutotestTables(db: DatabaseSync): void {
   for (const sql of STATEMENTS) db.exec(sql);
 
   patchColumn(db, "environments", "parent_id", "TEXT DEFAULT ''");

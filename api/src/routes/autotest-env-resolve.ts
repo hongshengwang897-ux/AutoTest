@@ -1,5 +1,5 @@
 /**
- * WHartTest API 自动化 — 环境继承解析（纯函数）
+ * AutoTest API 自动化 — 环境继承解析（纯函数）
  */
 export interface EnvVariableInput {
   name: string;

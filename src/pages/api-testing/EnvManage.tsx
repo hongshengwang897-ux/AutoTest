@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 import SimpleCrudPage, { type CrudColumn, type CrudField } from "./SimpleCrudPage";
-import type { GlobalHeader, EnvVariable, DbConfig } from "@/types/wharttest";
+import type { GlobalHeader, EnvVariable, DbConfig } from "@/types/autotest";
 
 const headerColumns: CrudColumn<GlobalHeader>[] = [
   { key: "name", label: "Header 名" },
@@ -51,9 +51,9 @@ export default function EnvManage({ projectId }: { projectId: string }) {
         ))}
       </nav>
       <div className="flex-1 min-h-0">
-        {section === "headers" && <SimpleCrudPage<GlobalHeader> title="全局 Header" projectId={projectId} columns={headerColumns} fields={headerFields} list={wharttestService.apiGlobalHeaders.list} create={wharttestService.apiGlobalHeaders.create} update={wharttestService.apiGlobalHeaders.update} remove={wharttestService.apiGlobalHeaders.remove} />}
-        {section === "variables" && <SimpleCrudPage<EnvVariable> title="环境变量" projectId={projectId} columns={varColumns} fields={varFields} list={wharttestService.apiEnvVariables.list} create={wharttestService.apiEnvVariables.create} update={wharttestService.apiEnvVariables.update} remove={wharttestService.apiEnvVariables.remove} emptyHint="暂无环境变量。父环境继承请在接口执行时由后端解析。" />}
-        {section === "db" && <SimpleCrudPage<DbConfig> title="数据库配置" projectId={projectId} columns={dbColumns} fields={dbFields} list={wharttestService.apiDbConfigs.list} create={wharttestService.apiDbConfigs.create} update={wharttestService.apiDbConfigs.update} remove={wharttestService.apiDbConfigs.remove} />}
+        {section === "headers" && <SimpleCrudPage<GlobalHeader> title="全局 Header" projectId={projectId} columns={headerColumns} fields={headerFields} list={autotestService.apiGlobalHeaders.list} create={autotestService.apiGlobalHeaders.create} update={autotestService.apiGlobalHeaders.update} remove={autotestService.apiGlobalHeaders.remove} />}
+        {section === "variables" && <SimpleCrudPage<EnvVariable> title="环境变量" projectId={projectId} columns={varColumns} fields={varFields} list={autotestService.apiEnvVariables.list} create={autotestService.apiEnvVariables.create} update={autotestService.apiEnvVariables.update} remove={autotestService.apiEnvVariables.remove} emptyHint="暂无环境变量。父环境继承请在接口执行时由后端解析。" />}
+        {section === "db" && <SimpleCrudPage<DbConfig> title="数据库配置" projectId={projectId} columns={dbColumns} fields={dbFields} list={autotestService.apiDbConfigs.list} create={autotestService.apiDbConfigs.create} update={autotestService.apiDbConfigs.update} remove={autotestService.apiDbConfigs.remove} />}
       </div>
     </div>
   );

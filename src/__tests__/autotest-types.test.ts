@@ -2,9 +2,9 @@ import { describe, it, expect } from "vitest";
 import type {
   Project, ApiModule, UiModule, InterfaceData, Actuator,
   ApiInterface, ApiTestcase, UiPage, UiElement, UiPageSteps, UiTestcase,
-} from "../types/wharttest";
+} from "../types/autotest";
 
-describe("wharttest types", () => {
+describe("autotest types", () => {
   it("compile-time shapes are usable", () => {
     const base = { projectId: "p1", sourceId: "", sourceTable: "", createdAt: "", updatedAt: "" };
     const p: Project = { ...base, id: "p1", name: "默认项目", description: "" };

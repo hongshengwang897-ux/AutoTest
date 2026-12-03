@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { createWharttestTables } from "../data/wharttest-tables.js";
+import { createAutotestTables } from "../data/autotest-tables.js";
 import { createProjectStore } from "../routes/projects-store.js";
 
 describe("projects store", () => {
   let db: DatabaseSync;
   beforeEach(() => {
     db = new DatabaseSync(":memory:");
-    createWharttestTables(db);
+    createAutotestTables(db);
   });
 
   it("seeds a default project on first load", () => {

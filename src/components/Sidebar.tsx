@@ -95,7 +95,7 @@ export default function Sidebar() {
           </div>
           {!collapsed && (
             <div className="animate-fade-in">
-              <div className="font-semibold text-sm">WHartTest</div>
+              <div className="font-semibold text-sm">AutoTest</div>
               <div className="text-xs text-text-tertiary">智能自动化测试平台</div>
             </div>
           )}

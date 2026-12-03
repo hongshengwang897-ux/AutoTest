@@ -1,5 +1,5 @@
-import { wharttestService } from "@/api/services";
-import type { CustomFunction } from "@/types/wharttest";
+import { autotestService } from "@/api/services";
+import type { CustomFunction } from "@/types/autotest";
 import SimpleCrudPage, { type CrudColumn, type CrudField } from "./SimpleCrudPage";
 
 const columns: CrudColumn<CustomFunction>[] = [
@@ -22,10 +22,10 @@ export default function FunctionsManage({ projectId }: { projectId: string }) {
       projectId={projectId}
       columns={columns}
       fields={fields}
-      list={wharttestService.apiFunctions.list}
-      create={wharttestService.apiFunctions.create}
-      update={wharttestService.apiFunctions.update}
-      remove={wharttestService.apiFunctions.remove}
+      list={autotestService.apiFunctions.list}
+      create={autotestService.apiFunctions.create}
+      update={autotestService.apiFunctions.update}
+      remove={autotestService.apiFunctions.remove}
     />
   );
 }

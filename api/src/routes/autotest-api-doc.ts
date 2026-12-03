@@ -1,5 +1,5 @@
 /**
- * WHartTest 风格接口文档导入 / 导出路由
+ * AutoTest 风格接口文档导入 / 导出路由
  *
  * 导入：POST /interfaces/import（multipart 文件 或 JSON 文本：swagger-url / curl）
  *       支持 strip_base_url（去除接口域名）、create_environments（创建环境配置）

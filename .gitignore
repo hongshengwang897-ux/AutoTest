@@ -46,3 +46,4 @@ allow-private-targets
 *.njsproj
 *.sln
 *.sw?
+node_modules.orig/

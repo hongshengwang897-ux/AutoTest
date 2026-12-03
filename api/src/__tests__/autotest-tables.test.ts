@@ -1,12 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, it, expect } from "vitest";
-import { createWharttestTables, WHARTTEST_TABLES } from "../data/wharttest-tables.js";
+import { createAutotestTables, AUTOTEST_TABLES } from "../data/autotest-tables.js";
 
-describe("createWharttestTables", () => {
+describe("createAutotestTables", () => {
   it("creates all declared tables with backfill columns", () => {
     const db = new DatabaseSync(":memory:");
-    createWharttestTables(db);
-    for (const table of WHARTTEST_TABLES) {
+    createAutotestTables(db);
+    for (const table of AUTOTEST_TABLES) {
       const row = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) as { name: string } | undefined;
       expect(row?.name, `table ${table}`).toBe(table);
       const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
@@ -18,7 +18,7 @@ describe("createWharttestTables", () => {
 
   it("is idempotent", () => {
     const db = new DatabaseSync(":memory:");
-    expect(() => { createWharttestTables(db); createWharttestTables(db); }).not.toThrow();
+    expect(() => { createAutotestTables(db); createAutotestTables(db); }).not.toThrow();
     db.close();
   });
 
@@ -26,7 +26,7 @@ describe("createWharttestTables", () => {
     const db = new DatabaseSync(":memory:");
     db.exec(`CREATE TABLE environments (id TEXT PRIMARY KEY, name TEXT NOT NULL)`);
     db.exec(`CREATE TABLE schedules (id TEXT PRIMARY KEY, cron_expression TEXT DEFAULT '')`);
-    createWharttestTables(db);
+    createAutotestTables(db);
     const envCols = db.prepare("PRAGMA table_info(environments)").all() as { name: string }[];
     expect(envCols.map((c) => c.name)).toContain("parent_id");
     expect(envCols.map((c) => c.name)).toContain("is_default");

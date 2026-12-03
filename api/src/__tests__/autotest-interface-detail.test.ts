@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { createWharttestTables } from "../data/wharttest-tables.js";
-import { createEntityStore } from "../routes/wharttest-api-store.js";
-import { buildConstraintSnapshot, parseInterfaceBody } from "../wharttest/interface-detail.js";
+import { createAutotestTables } from "../data/autotest-tables.js";
+import { createEntityStore } from "../routes/autotest-api-store.js";
+import { buildConstraintSnapshot, parseInterfaceBody } from "../autotest/interface-detail.js";
 
 describe("interface detail helpers", () => {
   let db: DatabaseSync;
-  beforeEach(() => { db = new DatabaseSync(":memory:"); createWharttestTables(db); });
+  beforeEach(() => { db = new DatabaseSync(":memory:"); createAutotestTables(db); });
 
   it("parses interface body into structured form", () => {
     const body = parseInterfaceBody(JSON.stringify({ type: "json", content: '{"a":1}' }));

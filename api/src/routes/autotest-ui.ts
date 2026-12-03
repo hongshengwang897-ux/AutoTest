@@ -1,9 +1,9 @@
 import { Router } from "express";
-import { crudRouter } from "./wharttest-entities.js";
-import { createEntityStore } from "./wharttest-api-store.js";
+import { crudRouter } from "./autotest-entities.js";
+import { createEntityStore } from "./autotest-api-store.js";
 import { getDb, all } from "../data/db.js";
 import { now } from "../data/db-util.js";
-import { runUiCase } from "./wharttest-ui-runner.js";
+import { runUiCase } from "./autotest-ui-runner.js";
 
 const router = Router();
 const elementStore = createEntityStore(getDb(), "ui_elements");
@@ -52,7 +52,7 @@ const SECRET_KEY = /password|passwd|pwd|token|secret|credential/i;
  * 脱敏标记使用纯 ASCII，避免不同终端/浏览器编码把 • 转成别的字符导致回显还原失败。
  * 前端原样回传该标记即表示「保持原值不变」。
  */
-const MASK = "__WHART_SECRET__";
+const MASK = "__AUTOTEST_SECRET__";
 
 /** 深拷贝并把敏感键的值替换为脱敏标记 */
 function maskSecrets(value: unknown): unknown {

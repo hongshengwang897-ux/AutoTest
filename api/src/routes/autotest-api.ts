@@ -1,11 +1,11 @@
 import { Router } from "express";
 import { all, getDb } from "../data/db.js";
-import { crudRouter } from "./wharttest-entities.js";
-import { resolveEnvVariables, detectEnvCycle } from "./wharttest-env-resolve.js";
-import { createCaseStore } from "./wharttest-cases.js";
-import { createTaskStore } from "./wharttest-tasks.js";
-import apiDocRouter from "./wharttest-api-doc.js";
-import interfaceRunRouter from "./wharttest-interface-run.js";
+import { crudRouter } from "./autotest-entities.js";
+import { resolveEnvVariables, detectEnvCycle } from "./autotest-env-resolve.js";
+import { createCaseStore } from "./autotest-cases.js";
+import { createTaskStore } from "./autotest-tasks.js";
+import apiDocRouter from "./autotest-api-doc.js";
+import interfaceRunRouter from "./autotest-interface-run.js";
 
 const router = Router();
 const caseStore = createCaseStore(getDb());

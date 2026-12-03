@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { createEntityStore } from "./wharttest-api-store.js";
+import { createEntityStore } from "./autotest-api-store.js";
 import { getDb } from "../data/db.js";
 
 /** 通用 CRUD 路由工厂：projectId 从 query/body 读取，空值回退默认项目 */

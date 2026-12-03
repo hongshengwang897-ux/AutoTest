@@ -27,7 +27,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import type { RecordedStep } from "@/types";
 import { useElementStore } from "@/store/elementStore";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 import { useProjectStore } from "@/store/projectStore";
 import { environmentsService } from "@/api/services/environments";
 import { post, get } from "@/api/client";
@@ -582,12 +582,12 @@ export default function Recorder() {
     setSaving(true);
 
     try {
-      // 保存到 WHartTest 风格 UI 自动化模型：页面 → 元素 → 页面步骤 → 步骤明细 → 用例
+      // 保存到 AutoTest 风格 UI 自动化模型：页面 → 元素 → 页面步骤 → 步骤明细 → 用例
       const projectId = currentProjectId;
       const host = (() => { try { return new URL(url).hostname; } catch { return ""; } })();
 
       // 1. 页面
-      const pageRes = await wharttestService.uiPages.create({
+      const pageRes = await autotestService.uiPages.create({
         projectId, name: host ? `${host} 录制页面` : "录制页面", url,
         description: `由录制器于 ${new Date().toLocaleString("zh-CN")} 生成`,
       });
@@ -595,7 +595,7 @@ export default function Recorder() {
       const pageId = pageRes.data.id;
 
       // 2. 页面步骤（可复用的操作集合）
-      const stepRes = await wharttestService.uiPageSteps.create({
+      const stepRes = await autotestService.uiPageSteps.create({
         projectId, pageId, name: caseName.trim(),
         description: caseDescription.trim() || `${steps.length} 个录制步骤`,
       });
@@ -604,7 +604,7 @@ export default function Recorder() {
 
       // 3. 步骤明细（元素操作 / 断言）
       const recorded = steps.filter((s) => s.selector || s.assertion);
-      const existingElements = await wharttestService.uiElements.list({ projectId, pageId });
+      const existingElements = await autotestService.uiElements.list({ projectId, pageId });
       const elementCache = new Map<string, string>();
       for (const el of existingElements.data?.items || []) {
         if (!elementCache.has(el.locatorValue)) elementCache.set(el.locatorValue, el.id);
@@ -619,7 +619,7 @@ export default function Recorder() {
           if (cached) {
             elementId = cached;
           } else {
-            const elRes = await wharttestService.uiElements.create({
+            const elRes = await autotestService.uiElements.create({
               projectId, pageId, name: step.target || step.selector.slice(0, 30),
               locatorType: "css", locatorValue: step.selector,
             });
@@ -629,7 +629,7 @@ export default function Recorder() {
             }
           }
         }
-        await wharttestService.uiPageStepDetails.create({
+        await autotestService.uiPageStepDetails.create({
           projectId, pageStepId, stepType: isAssert ? 1 : 0, elementId, stepSort: i,
           opeKey: step.action, opeValue: JSON.stringify({ value: step.value ?? "", assertion: step.assertion ?? "" }),
           description: step.description || "",
@@ -637,14 +637,14 @@ export default function Recorder() {
       }
 
       // 5. 用例（引用页面步骤）
-      const caseRes = await wharttestService.uiTestcases.create({
+      const caseRes = await autotestService.uiTestcases.create({
         projectId, name: caseName.trim(),
         description: caseDescription.trim() || `${steps.length} 个录制步骤`,
         level: "P2", status: "draft",
       });
       if (!caseRes.ok) { setError(caseRes.error || "保存用例失败"); return; }
 
-      await wharttestService.uiCaseStepDetails.create({
+      await autotestService.uiCaseStepDetails.create({
         projectId, testCaseId: caseRes.data.id, pageStepId, caseSort: 0, caseData: "{}", errorRetry: 0,
       });
 

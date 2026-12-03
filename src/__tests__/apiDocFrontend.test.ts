@@ -2,13 +2,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { IMPORT_FORMATS } from "@/components/ui/ImportDialog";
 import { EXPORT_FORMATS } from "@/components/ui/ExportMenu";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 
 describe("api document import/export frontend contract", () => {
   beforeEach(() => { vi.stubGlobal("fetch", vi.fn()); });
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it("offers the WHartTest import formats", () => {
+  it("offers the AutoTest import formats", () => {
     const values = IMPORT_FORMATS.map((f) => f.value);
     expect(values).toContain("swagger");
     expect(values).toContain("postman");
@@ -25,22 +25,22 @@ describe("api document import/export frontend contract", () => {
     expect(values).toContain("curl");
   });
 
-  it("offers the WHartTest export formats", () => {
+  it("offers the AutoTest export formats", () => {
     expect(EXPORT_FORMATS.map((f) => f.value)).toEqual(["json", "yaml", "apifox", "apipost", "yapi"]);
   });
 
-  it("posts import payload with WHartTest field names", async () => {
+  it("posts import payload with AutoTest field names", async () => {
     (fetch as any).mockResolvedValue({
       ok: true, status: 200,
       json: async () => ({ created_count: 2, updated_count: 0, skipped_count: 0, module_count: 1, imported_ids: [], created_environments: [] }),
     });
-    const res = await wharttestService.importApiDocument({
+    const res = await autotestService.importApiDocument({
       projectId: "p1", sourceType: "swagger", content: "{}", stripBaseUrl: true, createEnvironments: true,
     });
     expect(res.ok).toBe(true);
     expect(res.data.created_count).toBe(2);
     const [url, init] = (fetch as any).mock.calls[0];
-    expect(url).toBe("/api/wharttest/api/interfaces/import");
+    expect(url).toBe("/api/autotest/api/interfaces/import");
     const body = JSON.parse(init.body);
     expect(body.source_type).toBe("swagger");
     expect(body.strip_base_url).toBe(true);
@@ -54,7 +54,7 @@ describe("api document import/export frontend contract", () => {
       headers: { get: () => 'attachment; filename="openapi.yaml"' },
       blob: async () => new Blob(["x"]),
     });
-    const res = await wharttestService.exportApiDocument("p1", "yaml");
+    const res = await autotestService.exportApiDocument("p1", "yaml");
     expect(res.ok).toBe(true);
     expect(res.filename).toBe("openapi.yaml");
     const [url] = (fetch as any).mock.calls[0];

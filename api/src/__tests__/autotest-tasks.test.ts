@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { toApiTestDefinition, shouldStop } from "../routes/wharttest-tasks.js";
+import { toApiTestDefinition, shouldStop } from "../routes/autotest-tasks.js";
 
 describe("task execution helpers", () => {
   it("converts interface_data snapshot to runner definition", () => {

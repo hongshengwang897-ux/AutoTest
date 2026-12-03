@@ -1,12 +1,12 @@
 /**
- * WHartTest 风格接口调试 — POST /interfaces/:id/run
+ * AutoTest 风格接口调试 — POST /interfaces/:id/run
  *
  * 复用既有 api-test-runner 的 runApiTest（真实 HTTP 请求 + 断言 + 变量提取）。
  */
 import { Router } from "express";
 import { getDb } from "../data/db.js";
 import { runApiTest, type KeyValueItem } from "../api-test-runner.js";
-import { parseInterfaceBody } from "../wharttest/interface-detail.js";
+import { parseInterfaceBody } from "../autotest/interface-detail.js";
 
 const router = Router();
 
@@ -69,7 +69,7 @@ router.post("/:id/run", async (req, res) => {
     assertions: [],
   };
 
-  // 断言：把 WHartTest validators（{eq:[target,expected]}）映射为 runner 的 assertions
+  // 断言：把 AutoTest validators（{eq:[target,expected]}）映射为 runner 的 assertions
   const validators = Array.isArray(body.validators) ? body.validators : [];
   for (const v of validators) {
     if (!v || typeof v !== "object") continue;

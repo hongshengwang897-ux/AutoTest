@@ -1,12 +1,12 @@
 /**
- * WHartTest UI 自动化 — runner 纯函数 + 运行装配逻辑
+ * AutoTest UI 自动化 — runner 纯函数 + 运行装配逻辑
  *
  * pickActuator / redactEnvSnapshot / availableSlots 为纯函数，便于单测。
  * runUiCase 负责把用例 → 页面步骤 → 步骤明细装配成一条 ui_executions 记录。
  * 真实浏览器执行引擎接入留待 SP5+，当前为「结构装配 + 记录层」（dry-run）。
  */
 import type { DatabaseSync } from "node:sqlite";
-import { createEntityStore } from "./wharttest-api-store.js";
+import { createEntityStore } from "./autotest-api-store.js";
 import { now } from "../data/db-util.js";
 
 /** 执行机能力形状（与前端 Actuator 一致，camelCase） */

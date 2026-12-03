@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { createWharttestTables } from "../data/wharttest-tables.js";
-import { createEntityStore } from "../routes/wharttest-api-store.js";
+import { createAutotestTables } from "../data/autotest-tables.js";
+import { createEntityStore } from "../routes/autotest-api-store.js";
 
-describe("wharttest ui store", () => {
+describe("autotest ui store", () => {
   let db: DatabaseSync;
-  beforeEach(() => { db = new DatabaseSync(":memory:"); createWharttestTables(db); });
+  beforeEach(() => { db = new DatabaseSync(":memory:"); createAutotestTables(db); });
 
   it("ui_elements（无 JSON 字段）普通字段读写正常", () => {
     const store = createEntityStore(db, "ui_elements");

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { createWharttestTables } from "../data/wharttest-tables.js";
-import { createCaseStore } from "../routes/wharttest-cases.js";
+import { createAutotestTables } from "../data/autotest-tables.js";
+import { createCaseStore } from "../routes/autotest-cases.js";
 
 const snapshot = (url: string) => ({
   method: "POST", url, headers: [], params: [], body: {},
@@ -10,7 +10,7 @@ const snapshot = (url: string) => ({
 
 describe("api case store", () => {
   let db: DatabaseSync;
-  beforeEach(() => { db = new DatabaseSync(":memory:"); createWharttestTables(db); });
+  beforeEach(() => { db = new DatabaseSync(":memory:"); createAutotestTables(db); });
 
   it("keeps step snapshots independent from interface definition", () => {
     const store = createCaseStore(db);

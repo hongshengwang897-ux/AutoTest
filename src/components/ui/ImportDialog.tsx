@@ -4,7 +4,7 @@ import Modal from "@/components/ui/Modal";
 import { Field, Select, Button, Switch } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 
-/** WHartTest 支持的导入格式（11 文件格式 + 2 文本格式） */
+/** AutoTest 支持的导入格式（11 文件格式 + 2 文本格式） */
 export const IMPORT_FORMATS = [
   { value: "swagger", label: "Swagger 文件", group: "file" },
   { value: "postman", label: "Postman", group: "file" },
@@ -31,7 +31,7 @@ interface ImportDialogProps {
 }
 
 /**
- * 接口文档导入弹窗（WHartTest 模式）：
+ * 接口文档导入弹窗（AutoTest 模式）：
  * 导入格式下拉 → 文件拖放区 / 文本输入 → 「去除接口域名」「创建环境配置」开关 → 开始导入
  */
 export default function ImportDialog({ open, projectId, onClose, onImported }: ImportDialogProps) {
@@ -223,9 +223,9 @@ export default function ImportDialog({ open, projectId, onClose, onImported }: I
 
 /** 调用导入服务（独立导出便于测试） */
 async function importApiDoc(projectId: string, format: ImportFormat, content: string, stripBaseUrl: boolean, createEnvironments: boolean) {
-  const { wharttestService } = await import("@/api/services");
+  const { autotestService } = await import("@/api/services");
   if (format === "swagger-url") {
-    return wharttestService.importApiDocument({ projectId, sourceType: "swagger", sourceUrl: content, stripBaseUrl, createEnvironments });
+    return autotestService.importApiDocument({ projectId, sourceType: "swagger", sourceUrl: content, stripBaseUrl, createEnvironments });
   }
-  return wharttestService.importApiDocument({ projectId, sourceType: format, content, stripBaseUrl, createEnvironments });
+  return autotestService.importApiDocument({ projectId, sourceType: format, content, stripBaseUrl, createEnvironments });
 }

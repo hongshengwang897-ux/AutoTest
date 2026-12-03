@@ -1,12 +1,12 @@
 /**
- * WHartTest 风格接口文档解析器 — 多格式导入
+ * AutoTest 风格接口文档解析器 — 多格式导入
  *
  * 支持来源：swagger/openapi、postman、har、curl、markdown、insomnia、apidoc、
  *          apifox、apipost、yapi、apizza、eolink
  * 解析结果统一为 ImportedInterface（对应 api_interfaces 表字段）。
  */
 import type { KeyValueItem } from "./api-test-runner.js";
-import { buildConstraintSnapshot } from "./wharttest/interface-detail.js";
+import { buildConstraintSnapshot } from "./autotest/interface-detail.js";
 
 export interface ImportedInterface {
   name: string;
@@ -20,7 +20,7 @@ export interface ImportedInterface {
   body: string;
   /** 所属模块名（用于按标签/目录自动建模块） */
   moduleName: string;
-  /** 导入文档时固化的参数约束快照（WHartTest constraint_snapshot 语义） */
+  /** 导入文档时固化的参数约束快照（AutoTest constraint_snapshot 语义） */
   constraintSnapshot?: unknown;
 }
 
@@ -67,7 +67,7 @@ export function splitQuery(url: string): { path: string; params: KeyValueItem[] 
   return { path, params };
 }
 
-/** 去除接口域名，只保留路径（WHartTest strip_base_url 开关） */
+/** 去除接口域名，只保留路径（AutoTest strip_base_url 开关） */
 export function stripBaseUrl(url: string): string {
   if (!/^https?:\/\//i.test(url)) return url;
   try {

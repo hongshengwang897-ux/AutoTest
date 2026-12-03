@@ -6,9 +6,9 @@
  */
 import { Router } from "express";
 import { all, getDb } from "../data/db.js";
-import { createEntityStore } from "./wharttest-api-store.js";
-import { createCaseStore } from "./wharttest-cases.js";
-import { toApiTestDefinition } from "./wharttest-tasks.js";
+import { createEntityStore } from "./autotest-api-store.js";
+import { createCaseStore } from "./autotest-cases.js";
+import { toApiTestDefinition } from "./autotest-tasks.js";
 import { runApiTest } from "../api-test-runner.js";
 import { chatComplete, buildChatMessages } from "../ai/llm-client.js";
 import { buildApiCasePrompt, buildUiCasePrompt, parseModelJson, shouldStopRepair } from "./ai-orchestrator.js";

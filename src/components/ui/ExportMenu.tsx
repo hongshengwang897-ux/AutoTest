@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Download, ChevronDown } from "lucide-react";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 import { toast } from "@/components/ui/Toast";
 
-/** WHartTest 导出格式（5 种） */
+/** AutoTest 导出格式（5 种） */
 export const EXPORT_FORMATS = [
   { value: "json", label: "OpenAPI (JSON)", filename: "openapi.json" },
   { value: "yaml", label: "OpenAPI (YAML)", filename: "openapi.yaml" },
@@ -21,7 +21,7 @@ export default function ExportMenu({ projectId, onExported }: { projectId: strin
     setOpen(false);
     setExporting(format);
     try {
-      const res = await wharttestService.exportApiDocument(projectId, format);
+      const res = await autotestService.exportApiDocument(projectId, format);
       if (!res.ok || !res.blob) { toast.error(res.error || "导出接口文档失败"); return; }
       const url = URL.createObjectURL(res.blob);
       const link = document.createElement("a");

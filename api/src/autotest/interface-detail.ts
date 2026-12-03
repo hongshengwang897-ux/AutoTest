@@ -1,5 +1,5 @@
 /**
- * WHartTest 风格接口详情 — 纯函数辅助
+ * AutoTest 风格接口详情 — 纯函数辅助
  *
  * - parseInterfaceBody：把 api_interfaces.body 解析为 { type, content }
  * - buildConstraintSnapshot：导入时从 OpenAPI operation 固化参数约束（只读预览数据源）
@@ -79,7 +79,7 @@ function collectBodyFields(schema: any, prefix = "", depth = 0): Array<{ name: s
 
 /**
  * 从 OpenAPI/Swagger operation 构建约束快照。
- * 与 WHartTest ApiInterfaceConstraint 语义一致：导入文档时固化，之后只读展示。
+ * 与 AutoTest ApiInterfaceConstraint 语义一致：导入文档时固化，之后只读展示。
  */
 export function buildConstraintSnapshot(input: {
   method: string;

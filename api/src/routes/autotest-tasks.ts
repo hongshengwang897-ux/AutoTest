@@ -1,18 +1,18 @@
 /**
- * WHartTest API 自动化 — 任务套件、执行与报告
+ * AutoTest API 自动化 — 任务套件、执行与报告
  * 执行复用现有 api-test-runner.ts 的 runApiTest，不重写 HTTP/断言逻辑。
  */
 import type { DatabaseSync } from "node:sqlite";
 import { createId, now } from "../data/db-util.js";
 import { runApiTest, type ApiTestDefinition, type ApiAssertion } from "../api-test-runner.js";
-import { createCaseStore } from "./wharttest-cases.js";
+import { createCaseStore } from "./autotest-cases.js";
 
-/** 把 WHartTest 步骤快照 interface_data 转为既有 runner 的 ApiTestDefinition */
+/** 把 AutoTest 步骤快照 interface_data 转为既有 runner 的 ApiTestDefinition */
 export function toApiTestDefinition(step: { name?: string; interfaceData?: any }): ApiTestDefinition {
   const data = step.interfaceData || {};
   const assertions: ApiAssertion[] = (data.validators || []).map((v: any): ApiAssertion | null => {
     if (!v || typeof v !== "object") return null;
-    // WHartTest 风格：[{"eq": ["status_code", 200]}]；兼容旧 {source,operator,expected}
+    // AutoTest 风格：[{"eq": ["status_code", 200]}]；兼容旧 {source,operator,expected}
     if (v.eq && Array.isArray(v.eq)) {
       const [target, expected] = v.eq;
       if (String(target) === "status_code" || String(target) === "status") {
@@ -25,7 +25,7 @@ export function toApiTestDefinition(step: { name?: string; interfaceData?: any }
   }).filter(Boolean) as ApiAssertion[];
 
   return {
-    name: step.name || "WHartTest 步骤",
+    name: step.name || "AutoTest 步骤",
     method: String(data.method || "GET").toUpperCase(),
     url: String(data.url || ""),
     headers: Array.isArray(data.headers) ? data.headers : [],

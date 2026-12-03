@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, RefreshCw } from "lucide-react";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 import { Tag } from "@/components/ui/DataTable";
 import { toast } from "@/components/ui/Toast";
-import type { ApiReport } from "@/types/wharttest";
+import type { ApiReport } from "@/types/autotest";
 
 /** 页签 5：测试报告 — 列表 + 步骤级详情（request/response/断言/提取变量） */
 export default function ApiReports({ projectId }: { projectId: string }) {
@@ -12,7 +12,7 @@ export default function ApiReports({ projectId }: { projectId: string }) {
   const [detail, setDetail] = useState<any | null>(null);
 
   const load = async () => {
-    const res = await wharttestService.apiReports.list({ projectId });
+    const res = await autotestService.apiReports.list({ projectId });
     if (res.ok) setReports(res.data.items);
     else toast.error(res.error || "加载失败");
   };
@@ -20,7 +20,7 @@ export default function ApiReports({ projectId }: { projectId: string }) {
 
   const open = async (id: string) => {
     setActiveId(id);
-    const res = await wharttestService.apiReports.get(id);
+    const res = await autotestService.apiReports.get(id);
     if (res.ok) setDetail(res.data); else toast.error(res.error || "加载详情失败");
   };
 

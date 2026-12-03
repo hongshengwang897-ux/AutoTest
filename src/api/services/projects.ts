@@ -1,6 +1,6 @@
 import { get, post, put, del } from "../client";
 import { API } from "../endpoints";
-import type { Project } from "@/types/wharttest";
+import type { Project } from "@/types/autotest";
 
 export const projectsService = {
   list() {

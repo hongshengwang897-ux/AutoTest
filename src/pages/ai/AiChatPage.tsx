@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Trash2, Send, RefreshCw, MessageSquare } from "lucide-react";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 import { confirmAction } from "@/components/ConfirmDialog";
 import { toast } from "@/components/ui/Toast";
 import { Button, TextArea } from "@/components/ui/Form";
-import type { ChatSession } from "@/types/wharttest";
+import type { ChatSession } from "@/types/autotest";
 
 interface MessageItem {
   id: string;
@@ -39,7 +39,7 @@ export default function AiChatPage({ projectId }: { projectId: string }) {
   };
 
   const loadSessions = useCallback(async () => {
-    const res = await wharttestService.aiSessions.list({ projectId });
+    const res = await autotestService.aiSessions.list({ projectId });
     if (!res.ok) { toast.error(res.error || "加载会话失败"); return; }
     const items = res.data?.items || [];
     setSessions(items);
@@ -48,7 +48,7 @@ export default function AiChatPage({ projectId }: { projectId: string }) {
 
   const loadMessages = useCallback(async (sessionId: string) => {
     if (!sessionId) { setMessages([]); return; }
-    const res = await wharttestService.aiSessionMessages(sessionId);
+    const res = await autotestService.aiSessionMessages(sessionId);
     if (!res.ok) { toast.error(res.error || "加载消息失败"); return; }
     setMessages(res.data?.items || []);
   }, []);
@@ -57,7 +57,7 @@ export default function AiChatPage({ projectId }: { projectId: string }) {
   useEffect(() => { setTokensUsed(null); void loadMessages(activeId); }, [activeId, loadMessages]);
 
   const createSession = async () => {
-    const res = await wharttestService.aiSessions.create({ projectId, title: "新会话", moduleKey: "chat" });
+    const res = await autotestService.aiSessions.create({ projectId, title: "新会话", moduleKey: "chat" });
     if (!res.ok) { toast.error(res.error || "创建会话失败"); return; }
     setActiveId(res.data.id);
     void loadSessions();
@@ -65,7 +65,7 @@ export default function AiChatPage({ projectId }: { projectId: string }) {
 
   const removeSession = async (session: ChatSession) => {
     if (!await confirmAction({ title: "删除会话？", message: `即将删除“${session.title || session.id}”及其全部消息。`, confirmLabel: "确认删除" })) return;
-    const res = await wharttestService.aiSessions.remove(session.id);
+    const res = await autotestService.aiSessions.remove(session.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("会话已删除");
     if (activeId === session.id) setActiveId("");
@@ -77,7 +77,7 @@ export default function AiChatPage({ projectId }: { projectId: string }) {
     if (!text) return;
     let sessionId = activeId;
     if (!sessionId) {
-      const created = await wharttestService.aiSessions.create({ projectId, title: text.slice(0, 20), moduleKey: "chat" });
+      const created = await autotestService.aiSessions.create({ projectId, title: text.slice(0, 20), moduleKey: "chat" });
       if (!created.ok) { toast.error(created.error || "创建会话失败"); return; }
       sessionId = created.data.id;
       setActiveId(sessionId);
@@ -85,7 +85,7 @@ export default function AiChatPage({ projectId }: { projectId: string }) {
     }
     setSending(true);
     setTokensUsed(null);
-    const res = await wharttestService.aiChat(sessionId, text);
+    const res = await autotestService.aiChat(sessionId, text);
     setSending(false);
     if (!res.ok) {
       if (String(res.error || "").includes("未配置")) toast.warning("请先在「AI 配置」中添加并启用 LLM 配置");
