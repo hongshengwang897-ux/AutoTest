@@ -76,7 +76,7 @@ export function Switch({ checked, onChange, disabled }: { checked: boolean; onCh
 /** 统一主/次按钮（含 loading 态） */
 export function Button({ variant = "primary", loading, children, className = "", ...props }:
   { variant?: "primary" | "secondary" | "danger"; loading?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
-  const base = "inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed";
+  const base = "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed";
   const style = {
     primary: "bg-accent text-white hover:bg-accent-hover shadow-sm",
     secondary: "bg-bg-elevated border border-border/60 text-text-secondary hover:text-text hover:border-border",
@@ -93,12 +93,13 @@ export function Button({ variant = "primary", loading, children, className = "",
 /** 页面标题行：标题 + 计数 + 右侧操作区 */
 export function PageHeader({ title, count, actions }: { title: string; count?: number; actions?: ReactNode }) {
   return (
-    <div className="flex items-center justify-between mb-3 shrink-0">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
       <h2 className="text-sm font-semibold text-text">
         {title}
         {count !== undefined && <span className="ml-1.5 text-[10px] font-normal text-text-tertiary">({count})</span>}
       </h2>
-      <div className="flex items-center gap-2">{actions}</div>
+      {/* 操作区放不下时整体换行，子元素不压缩（避免按钮被挤成竖排） */}
+      <div className="flex flex-wrap items-center gap-2 [&>*]:shrink-0">{actions}</div>
     </div>
   );
 }

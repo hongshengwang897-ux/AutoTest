@@ -253,7 +253,7 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
           count={cases.length}
           actions={
             <>
-              <div className="relative">
+              <div className="relative shrink-0">
                 <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary" />
                 <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索用例名称" className="input pl-7 w-40 !py-1.5" aria-label="搜索用例名称" />
               </div>
