@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 import { confirmAction } from "@/components/ConfirmDialog";
 import { toast } from "@/components/ui/Toast";
 import Modal from "@/components/ui/Modal";
 import DataTable, { type Column } from "@/components/ui/DataTable";
 import { Field, TextInput, TextArea, Select, Checkbox, Button, PageHeader } from "@/components/ui/Form";
-import type { LlmConfig, AiPrompt } from "@/types/wharttest";
+import type { LlmConfig, AiPrompt } from "@/types/autotest";
 
 const PROVIDER_OPTIONS = ["openai_compatible", "deepseek", "qwen", "ollama"].map((p) => ({ value: p, label: p }));
 const PROMPT_TYPE_OPTIONS = ["general", "test_case_execution", "analysis"].map((t) => ({ value: t, label: t }));
@@ -53,8 +53,8 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
   const load = useCallback(async () => {
     setLoading(true);
     const res = tab === "llm"
-      ? await wharttestService.aiConfigs.list({ projectId })
-      : await wharttestService.aiPrompts.list({ projectId });
+      ? await autotestService.aiConfigs.list({ projectId })
+      : await autotestService.aiPrompts.list({ projectId });
     if (res.ok) setItems(res.data?.items || []);
     else toast.error(res.error || "加载失败");
     setLoading(false);
@@ -74,7 +74,7 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
   };
   const save = async () => {
     const payload = { ...form, projectId };
-    const service = tab === "llm" ? wharttestService.aiConfigs : wharttestService.aiPrompts;
+    const service = tab === "llm" ? autotestService.aiConfigs : autotestService.aiPrompts;
     setSaving(true);
     try {
       const res = editing ? await service.update(editing.id, payload) : await service.create(payload);
@@ -89,7 +89,7 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
   const remove = async (row: any) => {
     const label = tab === "llm" ? "LLM 配置" : "提示词";
     if (!await confirmAction({ title: `删除${label}？`, message: `即将删除“${row.name || row.id}”。`, confirmLabel: "确认删除" })) return;
-    const service = tab === "llm" ? wharttestService.aiConfigs : wharttestService.aiPrompts;
+    const service = tab === "llm" ? autotestService.aiConfigs : autotestService.aiPrompts;
     const res = await service.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除");

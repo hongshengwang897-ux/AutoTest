@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 
-/** WHartTest 风格全屏切换按钮（固定右上角，26px 圆角灰底） */
+/** AutoTest 风格全屏切换按钮（固定右上角，26px 圆角灰底） */
 export default function FullscreenButton({ targetRef }: { targetRef: React.RefObject<HTMLElement | null> }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
 

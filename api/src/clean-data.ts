@@ -89,7 +89,7 @@ for (const { table, column, values } of FILTERED_TABLES) {
 
 // 3. 清理迁移批次标记（迁移已回滚，不再需要）
 if (tableExists("settings")) {
-  db.prepare("DELETE FROM settings WHERE key = ?").run("wharttest.migrate.batch");
+  db.prepare("DELETE FROM settings WHERE key = ?").run("autotest.migrate.batch");
 }
 
 if (!DRY_RUN) {

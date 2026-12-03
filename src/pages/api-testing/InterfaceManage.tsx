@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw, Upload, List, FileText } from "lucide-react";
 import ModuleTree from "@/components/ModuleTree";
-import { wharttestService } from "@/api/services";
-import type { ApiInterface, ApiModule } from "@/types/wharttest";
+import { autotestService } from "@/api/services";
+import type { ApiInterface, ApiModule } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
@@ -12,7 +12,7 @@ import ImportDialog from "@/components/ui/ImportDialog";
 import ExportMenu from "@/components/ui/ExportMenu";
 import InterfaceDetail, { toDraft, type InterfaceDraft, type RunResult } from "@/components/api/InterfaceDetail";
 
-/** 页签 1：接口管理 — WHartTest 模式：列表 / 详情 双视图 */
+/** 页签 1：接口管理 — AutoTest 模式：列表 / 详情 双视图 */
 export default function InterfaceManage({ projectId }: { projectId: string }) {
   const [modules, setModules] = useState<ApiModule[]>([]);
   const [selectedModuleId, setSelectedModuleId] = useState("");
@@ -31,16 +31,16 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
   const [environmentId, setEnvironmentId] = useState("");
 
   const loadModules = async () => {
-    const res = await wharttestService.apiModules.list({ projectId });
+    const res = await autotestService.apiModules.list({ projectId });
     if (res.ok) setModules(res.data.items);
   };
   const loadItems = async () => {
-    const res = await wharttestService.apiInterfaces.list({ projectId, moduleId: selectedModuleId || undefined });
+    const res = await autotestService.apiInterfaces.list({ projectId, moduleId: selectedModuleId || undefined });
     if (res.ok) setItems(res.data.items);
     else toast.error(res.error || "加载接口失败");
   };
   const loadEnvironments = async () => {
-    const res = await wharttestService.uiEnvConfigs.list({ projectId });
+    const res = await autotestService.uiEnvConfigs.list({ projectId });
     if (res.ok && res.data.items[0]) setEnvironmentId((prev) => prev || res.data.items[0].id);
   };
 
@@ -86,7 +86,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
         pathParams: JSON.parse(form.pathParams || "[]"), body: JSON.parse(form.body || "{}"),
         sqlParams: JSON.parse(form.sqlParams || "[]"), constraints: JSON.parse(form.constraints || "{}"),
       };
-      const res = editing ? await wharttestService.apiInterfaces.update(editing.id, payload) : await wharttestService.apiInterfaces.create(payload);
+      const res = editing ? await autotestService.apiInterfaces.update(editing.id, payload) : await autotestService.apiInterfaces.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建");
       setShowForm(false);
@@ -95,7 +95,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
     } catch { toast.error("JSON 字段格式错误，请检查"); }
   };
   const del = async (row: ApiInterface) => {
-    const res = await wharttestService.apiInterfaces.remove(row.id);
+    const res = await autotestService.apiInterfaces.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除");
     if (activeId === row.id) { setActiveId(""); setViewMode("list"); }
@@ -104,12 +104,12 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
   const createModule = async (parentId: string, level: number) => {
     const name = window.prompt("新模块名称");
     if (!name?.trim()) return;
-    const res = await wharttestService.apiModules.create({ projectId, name: name.trim(), parentId, level, sortOrder: modules.length + 1 });
+    const res = await autotestService.apiModules.create({ projectId, name: name.trim(), parentId, level, sortOrder: modules.length + 1 });
     if (!res.ok) { toast.error(res.error || "创建模块失败"); return; }
     void loadModules();
   };
   const deleteModule = async (id: string) => {
-    const res = await wharttestService.apiModules.remove(id);
+    const res = await autotestService.apiModules.remove(id);
     if (!res.ok) { toast.error(res.error || "删除模块失败"); return; }
     if (selectedModuleId === id) setSelectedModuleId("");
     void loadModules();
@@ -137,8 +137,8 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
         constraints: JSON.stringify(activeInterface?.constraints || {}),
       };
       const res = activeId
-        ? await wharttestService.apiInterfaces.update(activeId, payload)
-        : await wharttestService.apiInterfaces.create(payload);
+        ? await autotestService.apiInterfaces.update(activeId, payload)
+        : await autotestService.apiInterfaces.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success("保存成功");
       if (!activeId) setActiveId(res.data.id);
@@ -150,7 +150,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
 
   /** 详情页调试 */
   const runDetail = async (d: InterfaceDraft): Promise<RunResult | null> => {
-    const res = await wharttestService.runInterface(activeId, projectId, {
+    const res = await autotestService.runInterface(activeId, projectId, {
       environmentId,
       method: d.method,
       url: d.url,

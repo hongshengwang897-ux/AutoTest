@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
-import { wharttestService } from "@/api/services";
-import type { UiPage, UiPageSteps, UiStepType } from "@/types/wharttest";
+import { autotestService } from "@/api/services";
+import type { UiPage, UiPageSteps, UiStepType } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
@@ -22,7 +22,7 @@ const emptyDetail = (pageStepId: string) => ({
   opeKey: "", opeValue: "{}", sqlExecute: "", custom: "", conditionValue: "", func: "", description: "",
 });
 
-/** 页面步骤管理 — 左侧步骤列表 + 右侧步骤明细编辑（WHartTest 模式） */
+/** 页面步骤管理 — 左侧步骤列表 + 右侧步骤明细编辑（AutoTest 模式） */
 export default function PageStepsManage({ projectId }: { projectId: string }) {
   const [steps, setSteps] = useState<UiPageSteps[]>([]);
   const [pages, setPages] = useState<UiPage[]>([]);
@@ -35,16 +35,16 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
   const [form, setForm] = useState<Record<string, any>>(emptyDetail(""));
 
   const loadPages = async () => {
-    const res = await wharttestService.uiPages.list({ projectId });
+    const res = await autotestService.uiPages.list({ projectId });
     if (res.ok) setPages(res.data?.items || []);
   };
   const loadSteps = async () => {
-    const res = await wharttestService.uiPageSteps.list({ projectId, pageId: pageFilter || undefined });
+    const res = await autotestService.uiPageSteps.list({ projectId, pageId: pageFilter || undefined });
     if (res.ok) setSteps(res.data?.items || []);
   };
   const loadDetails = useCallback(async () => {
     if (!selectedStepId) { setDetails([]); return; }
-    const res = await wharttestService.uiPageStepDetails.list({ projectId, pageStepId: selectedStepId });
+    const res = await autotestService.uiPageStepDetails.list({ projectId, pageStepId: selectedStepId });
     if (res.ok) setDetails(res.data?.items || []);
   }, [projectId, selectedStepId]);
 
@@ -72,7 +72,7 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
     setSaving(true);
     try {
       const payload = { ...form, projectId, stepType: Number(form.stepType) };
-      const res = editing ? await wharttestService.uiPageStepDetails.update(editing.id, payload) : await wharttestService.uiPageStepDetails.create(payload);
+      const res = editing ? await autotestService.uiPageStepDetails.update(editing.id, payload) : await autotestService.uiPageStepDetails.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void loadDetails();
     } finally {
@@ -80,12 +80,12 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
     }
   };
   const delDetail = async (row: any) => {
-    const res = await wharttestService.uiPageStepDetails.remove(row.id);
+    const res = await autotestService.uiPageStepDetails.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void loadDetails();
   };
   const delStep = async (row: UiPageSteps) => {
-    await wharttestService.uiPageSteps.remove(row.id);
+    await autotestService.uiPageSteps.remove(row.id);
     if (selectedStepId === row.id) setSelectedStepId("");
     void loadSteps();
   };

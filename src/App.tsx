@@ -16,7 +16,7 @@ import AiConfigsPage from "@/pages/ai/AiConfigsPage";
 import { useProjectStore } from "@/store/projectStore";
 import type { ReactNode } from "react";
 
-/** 把当前 projectId 注入 WHartTest 新页面的路由包装器 */
+/** 把当前 projectId 注入 AutoTest 新页面的路由包装器 */
 function ProjectAware({ children }: { children: (projectId: string) => ReactNode }) {
   const projectId = useProjectStore((s) => s.currentProjectId);
   return <>{children(projectId)}</>;
@@ -57,22 +57,22 @@ const pageTitles: Record<string, string[]> = {
   "/schedules": ["首页", "定时调度"],
   "/alerts": ["首页", "告警通知"],
   "/settings": ["首页", "系统设置"],
-  // WHartTest 改造新增路由
+  // AutoTest 改造新增路由
   "/api-testing": ["首页", "接口自动化"],
   "/ui-automation": ["首页", "UI自动化"],
   "/ui-automation/trace": ["首页", "UI自动化", "Trace 详情"],
   "/task-center": ["首页", "任务中心"],
-  "/ai/chat": ["首页", "AI对话"],
+  "/ai/chat": ["首页", "AI 会话"],
   "/ai/configs": ["首页", "系统设置", "LLM 配置"],
   "/ai/prompts": ["首页", "系统设置", "提示词管理"],
 };
 
-/** WHartTest 新增路由：精确/前缀匹配面包屑 */
+/** AutoTest 新增路由：精确/前缀匹配面包屑 */
 const newRouteTitles: Record<string, string> = {
   "/api-testing": "接口自动化",
   "/ui-automation": "UI自动化",
   "/task-center": "任务中心",
-  "/ai/chat": "AI对话",
+  "/ai/chat": "AI 会话",
   "/ai/configs": "LLM 配置",
   "/ai/prompts": "提示词管理",
 };
@@ -133,7 +133,7 @@ function Layout() {
               <Route path="/schedules" element={<Schedules />} />
               <Route path="/alerts" element={<Alerts />} />
               <Route path="/settings" element={<Settings />} />
-              {/* WHartTest 改造新路由 */}
+              {/* AutoTest 改造新路由 */}
               <Route path="/api-testing" element={<ApiTestingHome />} />
               <Route path="/api-testing/*" element={<ApiTestingHome />} />
               <Route path="/ui-automation" element={<ProjectAware>{(pid) => <UiAutomationHome projectId={pid} />}</ProjectAware>} />

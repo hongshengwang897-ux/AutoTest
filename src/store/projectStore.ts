@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import { projectsService } from "@/api/services";
-import type { Project } from "@/types/wharttest";
+import type { Project } from "@/types/autotest";
 
-export const CURRENT_PROJECT_KEY = "wharttest.current-project-id";
+export const CURRENT_PROJECT_KEY = "autotest.current-project-id";
 
 interface ProjectState {
   currentProjectId: string;

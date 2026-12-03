@@ -58,7 +58,7 @@ const navGroups: NavGroup[] = [
   {
     label: "AI 能力",
     items: [
-      { path: "/ai/chat", icon: Sparkles, label: "AI对话" },
+      { path: "/ai/chat", icon: Sparkles, label: "AI 会话" },
       { path: "/ai/prompts", icon: FileText, label: "提示词管理" },
       { path: "/ai/configs", icon: Bot, label: "LLM 配置" },
     ],
@@ -67,8 +67,8 @@ const navGroups: NavGroup[] = [
 
 const navItems = navGroups.flatMap((g) => g.items);
 
-export default function Sidebar() {
-  const [collapsed, setCollapsed] = useState(false);
+/** 主题（暗/亮）状态与系统色scheme同步，持久化到 localStorage */
+function useTheme() {
   const [theme, setTheme] = useState<Theme>(() => localStorage.getItem(THEME_STORAGE_KEY) === "dark" ? "dark" : "light");
 
   useEffect(() => {
@@ -80,6 +80,95 @@ export default function Sidebar() {
 
   const toggleTheme = () => setTheme((current) => current === "light" ? "dark" : "light");
   const themeActionLabel = theme === "light" ? "切换为暗色主题" : "切换为明亮主题";
+  return { theme, toggleTheme, themeActionLabel };
+}
+
+/** 品牌区：Logo + 平台名 */
+function BrandMark({ collapsed }: { collapsed: boolean }) {
+  return (
+    <div className="h-16 flex items-center justify-center border-b border-border/60 px-4">
+      <div className="flex items-center gap-3">
+        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-accent to-accent-hover flex items-center justify-center text-white font-bold text-sm shrink-0">
+          WT
+        </div>
+        {!collapsed && (
+          <div className="animate-fade-in">
+            <div className="font-semibold text-sm">AutoTest</div>
+            <div className="text-xs text-text-tertiary">智能自动化测试平台</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** 底部操作区：主题切换 + 系统设置 + 收起侧栏 */
+function SidebarFooter({ collapsed, theme, toggleTheme, themeActionLabel, onToggleCollapse }: {
+  collapsed: boolean; theme: Theme; toggleTheme: () => void; themeActionLabel: string; onToggleCollapse: () => void;
+}) {
+  return (
+    <div className="border-t border-border/60 px-2 py-2 space-y-1">
+      <button
+        type="button"
+        onClick={toggleTheme}
+        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-text-secondary hover:bg-bg-elevated hover:text-text text-sm transition-colors ${collapsed ? "justify-center" : ""}`}
+        title={themeActionLabel}
+        aria-label={themeActionLabel}
+      >
+        {theme === "light" ? <Moon className="w-5 h-5 shrink-0" strokeWidth={1.5} /> : <Sun className="w-5 h-5 shrink-0" strokeWidth={1.5} />}
+        {!collapsed && <span>{theme === "light" ? "暗色主题" : "明亮主题"}</span>}
+      </button>
+
+      <NavLink
+        to="/settings"
+        className={({ isActive }) =>
+          `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-200 ${
+            isActive
+              ? "bg-accent/15 text-accent"
+              : "text-text-secondary hover:bg-bg-elevated hover:text-text"
+          } ${collapsed ? "justify-center" : ""}`
+        }
+      >
+        <Settings className="w-5 h-5 shrink-0" strokeWidth={1.5} />
+        {!collapsed && <span>系统设置</span>}
+      </NavLink>
+
+      <button
+        onClick={onToggleCollapse}
+        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-text-tertiary hover:bg-bg-elevated hover:text-text text-sm transition-colors"
+      >
+        {collapsed ? (
+          <ChevronRight className="w-5 h-5 shrink-0" strokeWidth={1.5} />
+        ) : (
+          <ChevronLeft className="w-5 h-5 shrink-0" strokeWidth={1.5} />
+        )}
+        {!collapsed && <span>收起侧栏</span>}
+      </button>
+    </div>
+  );
+}
+
+/** 移动端底部导航栏 */
+function MobileNavBar({ theme, toggleTheme, themeActionLabel }: { theme: Theme; toggleTheme: () => void; themeActionLabel: string }) {
+  return (
+    <nav className="fixed bottom-0 inset-x-0 z-40 lg:hidden h-16 bg-bg-card border-t border-border/60 flex items-center overflow-x-auto px-1">
+      {[...navItems, { path: "/settings", icon: Settings, label: "设置" }].map((item) => (
+        <NavLink key={item.path} to={item.path} end={item.path === "/"} className={({ isActive }) => `min-w-16 h-full px-2 flex flex-col items-center justify-center gap-1 text-[10px] ${isActive ? "text-accent" : "text-text-tertiary"}`}>
+          <item.icon className="w-4 h-4" strokeWidth={1.5} />
+          <span className="whitespace-nowrap">{item.label}</span>
+        </NavLink>
+      ))}
+      <button type="button" onClick={toggleTheme} className="min-w-16 h-full px-2 flex flex-col items-center justify-center gap-1 text-[10px] text-text-tertiary" title={themeActionLabel} aria-label={themeActionLabel}>
+        {theme === "light" ? <Moon className="w-4 h-4" strokeWidth={1.5} /> : <Sun className="w-4 h-4" strokeWidth={1.5} />}
+        <span className="whitespace-nowrap">{theme === "light" ? "暗色" : "明亮"}</span>
+      </button>
+    </nav>
+  );
+}
+
+export default function Sidebar() {
+  const [collapsed, setCollapsed] = useState(false);
+  const { theme, toggleTheme, themeActionLabel } = useTheme();
 
   return (
     <>
@@ -88,19 +177,7 @@ export default function Sidebar() {
         collapsed ? "w-16" : "w-56"
       } transition-all duration-300 bg-bg-card border-r border-border/60 hidden lg:flex flex-col h-screen sticky top-0`}
     >
-      <div className="h-16 flex items-center justify-center border-b border-border/60 px-4">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-accent to-accent-hover flex items-center justify-center text-white font-bold text-sm shrink-0">
-            WT
-          </div>
-          {!collapsed && (
-            <div className="animate-fade-in">
-              <div className="font-semibold text-sm">WHartTest</div>
-              <div className="text-xs text-text-tertiary">智能自动化测试平台</div>
-            </div>
-          )}
-        </div>
-      </div>
+      <BrandMark collapsed={collapsed} />
 
       <nav className="flex-1 py-4 px-2 space-y-4 overflow-y-auto">
         {navGroups.map((group) => (
@@ -130,44 +207,13 @@ export default function Sidebar() {
         ))}
       </nav>
 
-      <div className="border-t border-border/60 px-2 py-2 space-y-1">
-        <button
-          type="button"
-          onClick={toggleTheme}
-          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-text-secondary hover:bg-bg-elevated hover:text-text text-sm transition-colors ${collapsed ? "justify-center" : ""}`}
-          title={themeActionLabel}
-          aria-label={themeActionLabel}
-        >
-          {theme === "light" ? <Moon className="w-5 h-5 shrink-0" strokeWidth={1.5} /> : <Sun className="w-5 h-5 shrink-0" strokeWidth={1.5} />}
-          {!collapsed && <span>{theme === "light" ? "暗色主题" : "明亮主题"}</span>}
-        </button>
-
-        <NavLink
-          to="/settings"
-          className={({ isActive }) =>
-            `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-200 ${
-              isActive
-                ? "bg-accent/15 text-accent"
-                : "text-text-secondary hover:bg-bg-elevated hover:text-text"
-            } ${collapsed ? "justify-center" : ""}`
-          }
-        >
-          <Settings className="w-5 h-5 shrink-0" strokeWidth={1.5} />
-          {!collapsed && <span>系统设置</span>}
-        </NavLink>
-
-        <button
-          onClick={() => setCollapsed(!collapsed)}
-          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-text-tertiary hover:bg-bg-elevated hover:text-text text-sm transition-colors"
-        >
-          {collapsed ? (
-            <ChevronRight className="w-5 h-5 shrink-0" strokeWidth={1.5} />
-          ) : (
-            <ChevronLeft className="w-5 h-5 shrink-0" strokeWidth={1.5} />
-          )}
-          {!collapsed && <span>收起侧栏</span>}
-        </button>
-      </div>
+      <SidebarFooter
+        collapsed={collapsed}
+        theme={theme}
+        toggleTheme={toggleTheme}
+        themeActionLabel={themeActionLabel}
+        onToggleCollapse={() => setCollapsed(!collapsed)}
+      />
 
       {!collapsed && (
         <div className="px-4 py-3 border-t border-border/60">
@@ -175,18 +221,7 @@ export default function Sidebar() {
         </div>
       )}
     </aside>
-    <nav className="fixed bottom-0 inset-x-0 z-40 lg:hidden h-16 bg-bg-card border-t border-border/60 flex items-center overflow-x-auto px-1">
-      {[...navItems, { path: "/settings", icon: Settings, label: "设置" }].map((item) => (
-        <NavLink key={item.path} to={item.path} end={item.path === "/"} className={({ isActive }) => `min-w-16 h-full px-2 flex flex-col items-center justify-center gap-1 text-[10px] ${isActive ? "text-accent" : "text-text-tertiary"}`}>
-          <item.icon className="w-4 h-4" strokeWidth={1.5} />
-          <span className="whitespace-nowrap">{item.label}</span>
-        </NavLink>
-      ))}
-      <button type="button" onClick={toggleTheme} className="min-w-16 h-full px-2 flex flex-col items-center justify-center gap-1 text-[10px] text-text-tertiary" title={themeActionLabel} aria-label={themeActionLabel}>
-        {theme === "light" ? <Moon className="w-4 h-4" strokeWidth={1.5} /> : <Sun className="w-4 h-4" strokeWidth={1.5} />}
-        <span className="whitespace-nowrap">{theme === "light" ? "暗色" : "明亮"}</span>
-      </button>
-    </nav>
+    <MobileNavBar theme={theme} toggleTheme={toggleTheme} themeActionLabel={themeActionLabel} />
     </>
   );
 }

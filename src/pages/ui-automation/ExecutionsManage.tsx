@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, ChevronDown, ChevronRight, Play, Activity, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { wharttestService } from "@/api/services";
-import type { UiExecution, UiTestcase } from "@/types/wharttest";
+import { autotestService } from "@/api/services";
+import type { UiExecution, UiTestcase } from "@/types/autotest";
 import { TextAction, Tag } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
@@ -31,9 +31,9 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
 
   const load = useCallback(async () => {
     const [e, c, b] = await Promise.all([
-      wharttestService.uiExecutions.list({ projectId }),
-      wharttestService.uiTestcases.list({ projectId }),
-      wharttestService.uiBatchExecutions.list({ projectId }),
+      autotestService.uiExecutions.list({ projectId }),
+      autotestService.uiTestcases.list({ projectId }),
+      autotestService.uiBatchExecutions.list({ projectId }),
     ]);
     if (e.ok) setItems(e.data?.items || []);
     if (c.ok) setCases(c.data?.items || []);
@@ -53,7 +53,7 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
     if (selectedCaseIds.size === 0) { toast.warning("请选择至少一个用例"); return; }
     setRunning(true);
     try {
-      const res = await wharttestService.runUiBatch({ projectId, name: batchName || "批量执行", caseIds: [...selectedCaseIds] });
+      const res = await autotestService.runUiBatch({ projectId, name: batchName || "批量执行", caseIds: [...selectedCaseIds] });
       if (res.ok) toast.success(`批量完成：通过 ${res.data?.passed}/${res.data?.total}`);
       else toast.error(res.error || "批量执行失败");
       void load();
@@ -63,7 +63,7 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
   };
 
   const remove = async (row: UiExecution) => {
-    const res = await wharttestService.uiExecutions.remove(row.id);
+    const res = await autotestService.uiExecutions.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void load();
   };

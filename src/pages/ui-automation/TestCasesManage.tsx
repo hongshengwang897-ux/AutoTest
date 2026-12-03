@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw, Play } from "lucide-react";
-import { wharttestService } from "@/api/services";
-import type { UiTestcase, UiPageSteps } from "@/types/wharttest";
+import { autotestService } from "@/api/services";
+import type { UiTestcase, UiPageSteps } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
 import { Field, TextInput, TextArea, Select, Button, PageHeader } from "@/components/ui/Form";
 
-/** 测试用例管理 — 用例列表 + 引用步骤（case step）+ 运行（WHartTest 模式） */
+/** 测试用例管理 — 用例列表 + 引用步骤（case step）+ 运行（AutoTest 模式） */
 export default function TestCasesManage({ projectId }: { projectId: string }) {
   const [cases, setCases] = useState<UiTestcase[]>([]);
   const [pageSteps, setPageSteps] = useState<UiPageSteps[]>([]);
@@ -22,16 +22,16 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
   const [running, setRunning] = useState(false);
 
   const loadCases = async () => {
-    const res = await wharttestService.uiTestcases.list({ projectId });
+    const res = await autotestService.uiTestcases.list({ projectId });
     if (res.ok) setCases(res.data?.items || []);
   };
   const loadPageSteps = async () => {
-    const res = await wharttestService.uiPageSteps.list({ projectId });
+    const res = await autotestService.uiPageSteps.list({ projectId });
     if (res.ok) setPageSteps(res.data?.items || []);
   };
   const loadSteps = useCallback(async () => {
     if (!selectedId) { setSteps([]); return; }
-    const res = await wharttestService.uiCaseStepDetails.list({ projectId, testCaseId: selectedId });
+    const res = await autotestService.uiCaseStepDetails.list({ projectId, testCaseId: selectedId });
     if (res.ok) setSteps(res.data?.items || []);
   }, [projectId, selectedId]);
 
@@ -55,7 +55,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     setSaving(true);
     try {
       const payload = { projectId, ...form };
-      const res = editing ? await wharttestService.uiTestcases.update(editing.id, payload) : await wharttestService.uiTestcases.create(payload);
+      const res = editing ? await autotestService.uiTestcases.update(editing.id, payload) : await autotestService.uiTestcases.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void loadCases();
     } finally {
@@ -63,7 +63,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     }
   };
   const delCase = async (row: UiTestcase) => {
-    await wharttestService.uiTestcases.remove(row.id);
+    await autotestService.uiTestcases.remove(row.id);
     if (selectedId === row.id) setSelectedId("");
     void loadCases();
   };
@@ -87,7 +87,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     setSaving(true);
     try {
       const payload = { projectId, testCaseId: selectedId, ...form, errorRetry: Number(form.errorRetry) || 0, caseSort: Number(form.caseSort) || 0 };
-      const res = editing ? await wharttestService.uiCaseStepDetails.update(editing.id, payload) : await wharttestService.uiCaseStepDetails.create(payload);
+      const res = editing ? await autotestService.uiCaseStepDetails.update(editing.id, payload) : await autotestService.uiCaseStepDetails.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void loadSteps();
     } finally {
@@ -95,7 +95,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     }
   };
   const delStep = async (row: any) => {
-    const res = await wharttestService.uiCaseStepDetails.remove(row.id);
+    const res = await autotestService.uiCaseStepDetails.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void loadSteps();
   };
@@ -104,7 +104,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     if (!selectedId) return;
     setRunning(true);
     try {
-      const res = await wharttestService.runUiTestcase(selectedId, projectId);
+      const res = await autotestService.runUiTestcase(selectedId, projectId);
       if (res.ok) toast.success(`已提交执行，executionId=${res.data?.executionId}`);
       else toast.error(res.error || "运行失败");
     } finally {

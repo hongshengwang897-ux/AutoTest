@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, Search } from "lucide-react";
-import { wharttestService } from "@/api/services";
-import type { UiElement, UiPage, LocatorType } from "@/types/wharttest";
+import { autotestService } from "@/api/services";
+import type { UiElement, UiPage, LocatorType } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
 import { Field, TextInput, TextArea, Select, Button, Switch } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 
-/** WHartTest 元素定位类型（9 种） */
+/** AutoTest 元素定位类型（9 种） */
 export const LOCATOR_TYPES: { value: LocatorType; label: string }[] = [
   { value: "xpath", label: "XPath" },
   { value: "css", label: "CSS" },
@@ -53,7 +53,7 @@ interface ElementDrawerProps {
 }
 
 /**
- * 元素管理抽屉（WHartTest 模式）：
+ * 元素管理抽屉（AutoTest 模式）：
  * 表格支持多选 → 批量删除（跳过被步骤引用的）；表单用分隔线区分 主定位/备用1/备用2/配置
  */
 export default function ElementDrawer({ open, page, projectId, onClose }: ElementDrawerProps) {
@@ -69,7 +69,7 @@ export default function ElementDrawer({ open, page, projectId, onClose }: Elemen
   const load = useCallback(async () => {
     if (!open || !page) return;
     setLoading(true);
-    const res = await wharttestService.uiElements.list({ projectId, pageId: page.id });
+    const res = await autotestService.uiElements.list({ projectId, pageId: page.id });
     if (res.ok) setItems(res.data.items);
     else toast.error(res.error || "加载元素失败");
     setLoading(false);
@@ -123,8 +123,8 @@ export default function ElementDrawer({ open, page, projectId, onClose }: Elemen
         iframeLocator: form.iframeLocator, description: form.description,
       } as any;
       const res = editing
-        ? await wharttestService.uiElements.update(editing.id, payload)
-        : await wharttestService.uiElements.create(payload);
+        ? await autotestService.uiElements.update(editing.id, payload)
+        : await autotestService.uiElements.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "更新成功" : "创建成功");
       setShowForm(false);
@@ -134,14 +134,14 @@ export default function ElementDrawer({ open, page, projectId, onClose }: Elemen
     }
   };
   const del = async (row: UiElement) => {
-    const res = await wharttestService.uiElements.remove(row.id);
+    const res = await autotestService.uiElements.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("删除成功");
     void load();
   };
   const batchDelete = async () => {
     if (!selectedIds.length) return;
-    const res = await wharttestService.batchDeleteUiElements(projectId, selectedIds);
+    const res = await autotestService.batchDeleteUiElements(projectId, selectedIds);
     if (!res.ok) { toast.error(res.error || "批量删除失败"); return; }
     const skipped = res.data?.skipped || 0;
     toast.success(`删除成功（${res.data?.deleted ?? 0} 个）${skipped ? `，跳过 ${skipped} 个被引用的元素` : ""}`);

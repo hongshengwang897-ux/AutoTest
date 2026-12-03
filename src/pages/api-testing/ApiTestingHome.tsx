@@ -10,7 +10,7 @@ import EnvManage from "./EnvManage";
 import FunctionsManage from "./FunctionsManage";
 import SyncConfig from "./SyncConfig";
 
-/** WHartTest CardTabs 页签（药丸式：灰底圆角 6px，激活主色 10% 背景） */
+/** AutoTest CardTabs 页签（药丸式：灰底圆角 6px，激活主色 10% 背景） */
 const TABS = [
   { id: "interfaces", label: "接口管理" },
   { id: "interface-cases", label: "接口用例" },
@@ -24,7 +24,7 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]["id"];
 
-/** 接口自动化 8 页签容器（WHartTest ApiTestingView：CardTabs + 全屏按钮） */
+/** 接口自动化 8 页签容器（AutoTest ApiTestingView：CardTabs + 全屏按钮） */
 export default function ApiTestingHome() {
   const [tab, setTab] = useState<TabId>("interfaces");
   const { currentProjectId } = useProjectStore();
@@ -48,7 +48,7 @@ export default function ApiTestingHome() {
     <div className="h-[calc(100vh-4rem)] lg:h-screen p-2.5 lg:p-3 bg-bg animate-fade-in">
       <div ref={rootRef} className="relative h-full flex flex-col rounded-lg bg-bg-card shadow-[0_0_10px_rgba(0,0,0,0.15)] overflow-hidden">
         <FullscreenButton targetRef={rootRef} />
-        {/* WHartTest card-tabs-nav：页签列表 + 全屏按钮 */}
+        {/* AutoTest card-tabs-nav：页签列表 + 全屏按钮 */}
         <div className="flex items-center gap-2 px-2.5 py-2 border-b border-border/60 shrink-0">
           <div className="flex flex-wrap gap-1.5 flex-1 min-w-0">
             {TABS.map((t) => (

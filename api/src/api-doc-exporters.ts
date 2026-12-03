@@ -1,5 +1,5 @@
 /**
- * WHartTest 风格接口文档导出器
+ * AutoTest 风格接口文档导出器
  *
  * 支持格式：json（OpenAPI）、yaml（OpenAPI）、apifox、apipost、yapi
  */
@@ -27,7 +27,7 @@ function kvList(items: Array<{ key: string; value: string; enabled?: boolean }> 
 }
 
 /** 构造 OpenAPI 3.0 文档（按接口 URL 聚合 path，多方法合并） */
-export function buildOpenApiDocument(interfaces: ExportInterface[], title = "WHartTest API") {
+export function buildOpenApiDocument(interfaces: ExportInterface[], title = "AutoTest API") {
   const paths: Record<string, Record<string, any>> = {};
 
   for (const item of interfaces) {
@@ -75,7 +75,7 @@ export function buildOpenApiDocument(interfaces: ExportInterface[], title = "WHa
 
   return {
     openapi: "3.0.0",
-    info: { title, version: "1.0.0", description: "由 WHartTest 接口自动化导出" },
+    info: { title, version: "1.0.0", description: "由 AutoTest 接口自动化导出" },
     tags: [...new Set(interfaces.map((i) => i.moduleName).filter(Boolean))].map((name) => ({ name })),
     paths,
     components: { schemas: {} },
@@ -87,7 +87,7 @@ function safeJson(text: string): any {
 }
 
 /** 构造 Postman Collection v2.1 */
-export function buildPostmanCollection(interfaces: ExportInterface[], name = "WHartTest API") {
+export function buildPostmanCollection(interfaces: ExportInterface[], name = "AutoTest API") {
   const byModule = new Map<string, ExportInterface[]>();
   for (const item of interfaces) {
     const key = item.moduleName || "默认分组";
@@ -138,7 +138,7 @@ export function buildYApiDocument(interfaces: ExportInterface[]) {
     byModule.set(key, list);
   }
   return {
-    name: "WHartTest API",
+    name: "AutoTest API",
     list: [...byModule.entries()].map(([moduleName, list]) => ({
       name: moduleName,
       apis: list.map((i) => ({
@@ -158,14 +158,14 @@ export function buildYApiDocument(interfaces: ExportInterface[]) {
 /** 构造 Apifox 格式（OpenAPI + x-apifox 标记） */
 export function buildApifoxDocument(interfaces: ExportInterface[]) {
   const doc = buildOpenApiDocument(interfaces) as any;
-  doc["x-apifox"] = { version: "2.0.0", source: "wharttest" };
+  doc["x-apifox"] = { version: "2.0.0", source: "autotest" };
   return doc;
 }
 
 /** 构造 Apipost 格式（OpenAPI + x-apipost 标记） */
 export function buildApipostDocument(interfaces: ExportInterface[]) {
   const doc = buildOpenApiDocument(interfaces) as any;
-  doc["x-apipost"] = { version: "1.0.0", source: "wharttest" };
+  doc["x-apipost"] = { version: "1.0.0", source: "autotest" };
   return doc;
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 import ModuleTree from "@/components/ModuleTree";
-import type { UiModule } from "@/types/wharttest";
+import type { UiModule } from "@/types/autotest";
 import { confirmAction } from "@/components/ConfirmDialog";
 import { promptAction } from "@/components/PromptDialog";
 import { toast } from "@/components/ui/Toast";
@@ -36,7 +36,7 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
   const contentRef = useRef<HTMLElement>(null);
 
   const loadModules = async () => {
-    const res = await wharttestService.uiModules.list({ projectId });
+    const res = await autotestService.uiModules.list({ projectId });
     if (res.ok) setModules(res.data?.items || []);
     else toast.error(res.error || "加载模块失败");
   };
@@ -46,13 +46,13 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
   const createModule = async (parentId: string, level: number) => {
     const name = await promptAction({ title: "新建模块", label: "模块名称", placeholder: "输入模块名称" });
     if (!name?.trim()) return;
-    const res = await wharttestService.uiModules.create({ projectId, name: name.trim(), parentId, level, sortOrder: modules.length + 1 });
+    const res = await autotestService.uiModules.create({ projectId, name: name.trim(), parentId, level, sortOrder: modules.length + 1 });
     if (!res.ok) { toast.error(res.error || "创建模块失败"); return; }
     void loadModules();
   };
   const deleteModule = async (id: string) => {
     if (!await confirmAction({ title: "删除模块？", message: "将删除该模块（含子模块需逐个处理）。", confirmLabel: "确认删除" })) return;
-    await wharttestService.uiModules.remove(id);
+    await autotestService.uiModules.remove(id);
     if (selectedModuleId === id) setSelectedModuleId("");
     void loadModules();
   };
@@ -73,7 +73,7 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
 
   return (
     <div ref={layoutRef} className="h-full flex gap-2.5">
-      {/* 左侧模块面板（WHartTest ModulePanel：280px 卡片 + 阴影） */}
+      {/* 左侧模块面板（AutoTest ModulePanel：280px 卡片 + 阴影） */}
       <aside className="w-[280px] shrink-0 rounded-lg bg-bg-card shadow-[0_0_10px_rgba(0,0,0,0.15)] overflow-hidden">
         <ModuleTree
           nodes={modules}
@@ -87,7 +87,7 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
       {/* 右侧内容卡片（圆角 8px + 阴影 + padding 20px + 全屏按钮） */}
       <section ref={contentRef} className="relative flex-1 min-w-0 flex flex-col rounded-lg bg-bg-card shadow-[0_0_10px_rgba(0,0,0,0.15)] p-5">
         <FullscreenButton targetRef={contentRef} />
-        {/* card-gutter 页签（WHartTest a-tabs type=card-gutter 风格） */}
+        {/* card-gutter 页签（AutoTest a-tabs type=card-gutter 风格） */}
         <div className="flex items-center gap-1 mb-3 shrink-0 border-b border-border/60 pr-10">
           {TABS.map((t, i) => (
             <button

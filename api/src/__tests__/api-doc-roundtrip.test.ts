@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { createWharttestTables } from "../data/wharttest-tables.js";
+import { createAutotestTables } from "../data/autotest-tables.js";
 import { parseApiDocument, stripBaseUrl } from "../api-doc-parsers.js";
 import { exportApiDocument } from "../api-doc-exporters.js";
 
@@ -10,7 +10,7 @@ import { exportApiDocument } from "../api-doc-exporters.js";
  */
 describe("api document import/export round trip", () => {
   let db: DatabaseSync;
-  beforeEach(() => { db = new DatabaseSync(":memory:"); createWharttestTables(db); });
+  beforeEach(() => { db = new DatabaseSync(":memory:"); createAutotestTables(db); });
 
   it("imports swagger into modules and interfaces", () => {
     const doc = {

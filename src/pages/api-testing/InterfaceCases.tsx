@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plus, Trash2, RefreshCw } from "lucide-react";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 import { post, del } from "@/api/client";
 import { API } from "@/api/endpoints";
 import InterfaceDataEditor, { emptyInterfaceData } from "@/components/InterfaceDataEditor";
@@ -8,7 +8,7 @@ import Popconfirm from "@/components/ui/Popconfirm";
 import { TextAction, Tag } from "@/components/ui/DataTable";
 import { PageHeader, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
-import type { ApiInterface, ApiInterfaceCase } from "@/types/wharttest";
+import type { ApiInterface, ApiInterfaceCase } from "@/types/autotest";
 
 /** 页签 2：接口用例 — 单接口用例（precondition + 唯一 main） */
 export default function InterfaceCases({ projectId }: { projectId: string }) {
@@ -19,15 +19,15 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
 
   const load = async () => {
     const [iRes, cRes] = await Promise.all([
-      wharttestService.apiInterfaces.list({ projectId }),
-      wharttestService.apiInterfaceCases.list({ projectId }),
+      autotestService.apiInterfaces.list({ projectId }),
+      autotestService.apiInterfaceCases.list({ projectId }),
     ]);
     if (iRes.ok) setInterfaces(iRes.data.items);
     if (cRes.ok) { setCases(cRes.data.items); if (!activeId && cRes.data.items[0]) setActiveId(cRes.data.items[0].id); }
   };
   const loadSteps = async () => {
     if (!activeId) { setSteps([]); return; }
-    const res = await fetch(`${API.wharttest.api.interfaceCases}/${activeId}/steps?projectId=${encodeURIComponent(projectId)}`);
+    const res = await fetch(`${API.autotest.api.interfaceCases}/${activeId}/steps?projectId=${encodeURIComponent(projectId)}`);
     const data = await res.json();
     setSteps(data.items || []);
   };
@@ -38,13 +38,13 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
     const name = window.prompt("单接口用例名称");
     if (!name?.trim()) return;
     const ifaceId = interfaces[0]?.id || "";
-    const res = await wharttestService.apiInterfaceCases.create({ projectId, name: name.trim(), interfaceId: ifaceId });
+    const res = await autotestService.apiInterfaceCases.create({ projectId, name: name.trim(), interfaceId: ifaceId });
     if (!res.ok) { toast.error(res.error || "创建失败"); return; }
     setActiveId(res.data.id);
     // 自动创建唯一 main 步骤（快照来自接口定义）
     const iface = interfaces.find((i) => i.id === ifaceId);
     if (iface) {
-      await post(`${API.wharttest.api.interfaceCases}/${res.data.id}/steps`, {
+      await post(`${API.autotest.api.interfaceCases}/${res.data.id}/steps`, {
         projectId, role: "main", originInterfaceId: iface.id,
         interfaceData: { method: iface.method, url: iface.url, headers: iface.headers, params: iface.params, body: iface.body, extract: [], variables: {}, validators: [], setupHooks: [], teardownHooks: [], fileIds: [] },
       });
@@ -53,12 +53,12 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
   };
   const addPrecondition = async () => {
     if (!activeId) return;
-    const res = await post(`${API.wharttest.api.interfaceCases}/${activeId}/steps`, { projectId, role: "precondition", interfaceData: emptyInterfaceData() });
+    const res = await post(`${API.autotest.api.interfaceCases}/${activeId}/steps`, { projectId, role: "precondition", interfaceData: emptyInterfaceData() });
     if (!res.ok) { toast.error(res.error || "添加失败"); return; }
     void loadSteps();
   };
   const removeCase = async (id: string, name: string) => {
-    const res = await del(`${API.wharttest.api.interfaceCases}/${id}?projectId=${encodeURIComponent(projectId)}`);
+    const res = await del(`${API.autotest.api.interfaceCases}/${id}?projectId=${encodeURIComponent(projectId)}`);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     if (activeId === id) setActiveId("");
     void load();
@@ -66,7 +66,7 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
   const removeStep = async (id: string) => {
     const step = steps.find((s) => s.id === id);
     if (step?.role === "main") { toast.warning("main 步骤不可删除，只能编辑"); return; }
-    const res = await del(`${API.wharttest.api.interfaceStep(id)}?projectId=${encodeURIComponent(projectId)}`);
+    const res = await del(`${API.autotest.api.interfaceStep(id)}?projectId=${encodeURIComponent(projectId)}`);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     void loadSteps();
   };

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
-import { wharttestService } from "@/api/services";
-import type { UiPublicData } from "@/types/wharttest";
+import { autotestService } from "@/api/services";
+import type { UiPublicData } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
@@ -17,7 +17,7 @@ const TYPES = [
   { value: "3", label: "其他" },
 ];
 
-/** 公共数据管理 — 可被用例引用的全局键值（WHartTest 模式） */
+/** 公共数据管理 — 可被用例引用的全局键值（AutoTest 模式） */
 export default function PublicDataManage({ projectId }: { projectId: string }) {
   const [items, setItems] = useState<UiPublicData[]>([]);
   const [loading, setLoading] = useState(false);
@@ -29,7 +29,7 @@ export default function PublicDataManage({ projectId }: { projectId: string }) {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await wharttestService.uiPublicData.list({ projectId });
+    const res = await autotestService.uiPublicData.list({ projectId });
     if (res.ok) setItems(res.data?.items || []);
     else toast.error(res.error || "加载失败");
     setLoading(false);
@@ -50,7 +50,7 @@ export default function PublicDataManage({ projectId }: { projectId: string }) {
     setSaving(true);
     try {
       const payload = { projectId, type: Number(form.type), key: form.key, value: form.value, isEnabled: !!form.isEnabled } as any;
-      const res = editing ? await wharttestService.uiPublicData.update(editing.id, payload) : await wharttestService.uiPublicData.create(payload);
+      const res = editing ? await autotestService.uiPublicData.update(editing.id, payload) : await autotestService.uiPublicData.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void load();
     } finally {
@@ -58,7 +58,7 @@ export default function PublicDataManage({ projectId }: { projectId: string }) {
     }
   };
   const del = async (row: UiPublicData) => {
-    const res = await wharttestService.uiPublicData.remove(row.id);
+    const res = await autotestService.uiPublicData.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void load();
   };

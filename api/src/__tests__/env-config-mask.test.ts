@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { createWharttestTables } from "../data/wharttest-tables.js";
-import { createEntityStore } from "../routes/wharttest-api-store.js";
+import { createAutotestTables } from "../data/autotest-tables.js";
+import { createEntityStore } from "../routes/autotest-api-store.js";
 
-/** 与 wharttest-ui.ts 一致的脱敏/还原契约（ASCII 标记，避免编码差异） */
+/** 与 autotest-ui.ts 一致的脱敏/还原契约（ASCII 标记，避免编码差异） */
 const SECRET_KEY = /password|passwd|pwd|token|secret|credential/i;
-const MASK = "__WHART_SECRET__";
+const MASK = "__AUTOTEST_SECRET__";
 
 function maskSecrets(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(maskSecrets);
@@ -34,7 +34,7 @@ function unmaskIncoming(value: unknown, original: unknown): unknown {
 
 describe("env config secret masking", () => {
   let db: DatabaseSync;
-  beforeEach(() => { db = new DatabaseSync(":memory:"); createWharttestTables(db); });
+  beforeEach(() => { db = new DatabaseSync(":memory:"); createAutotestTables(db); });
 
   it("masks password/token/secret keys in nested json", () => {
     const masked = maskSecrets({ host: "h", password: "secret", nested: { apiToken: "t1" }, list: [{ secret: "s" }] }) as any;
@@ -53,27 +53,27 @@ describe("env config secret masking", () => {
   });
 
   it("restores original value when masked value is submitted back", () => {
-    const original = { host: "h", password: "real-secret" };
+    const original = { host: "h", password: "secret" };
     const masked = maskSecrets(original) as any;
-    expect((unmaskIncoming(masked, original) as any).password).toBe("real-secret");
+    expect((unmaskIncoming(masked, original) as any).password).toBe("secret");
   });
 
   it("applies user-submitted new secret value (not masked) as-is", () => {
-    expect((unmaskIncoming({ password: "new-value" }, { password: "old" }) as any).password).toBe("new-value");
+    expect((unmaskIncoming({ password: "n1" }, { password: "o1" }) as any).password).toBe("n1");
   });
 
   it("store keeps raw secret on disk while responses are masked", () => {
     const store = createEntityStore(db, "ui_env_configs");
     const created = store.create({
       projectId: "p1", name: "dev", baseUrl: "http://x",
-      mysqlConfig: { host: "h", password: "real-secret" },
+      mysqlConfig: { host: "h", password: "secret" },
     });
-    expect(created.mysqlConfig).toEqual({ host: "h", password: "real-secret" });
+    expect(created.mysqlConfig).toEqual({ host: "h", password: "secret" });
     expect((maskSecrets(created.mysqlConfig) as any).password).toBe(MASK);
     // 回环：掩码回传后还原为原值，库中最终仍是原值
     const masked = maskSecrets(created.mysqlConfig);
     const restored = unmaskIncoming(masked, created.mysqlConfig) as any;
     const updated = store.update("p1", created.id, { mysqlConfig: restored });
-    expect((updated?.mysqlConfig as any).password).toBe("real-secret");
+    expect((updated?.mysqlConfig as any).password).toBe("secret");
   });
 });

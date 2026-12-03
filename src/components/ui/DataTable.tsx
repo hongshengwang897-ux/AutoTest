@@ -18,7 +18,7 @@ interface DataTableProps<T extends { id: string }> {
   emptyHint?: string;
   rowActions?: (row: T) => ReactNode;
   onRowClick?: (row: T) => void;
-  /** 客户端分页（WHartTest a-table 风格：显示总数 + 页大小切换） */
+  /** 客户端分页（AutoTest a-table 风格：显示总数 + 页大小切换） */
   pagination?: boolean;
   defaultPageSize?: number;
 }
@@ -109,7 +109,7 @@ export default function DataTable<T extends { id: string }>({
   );
 }
 
-/** 统一操作文字按钮（WHartTest a-button type=text size=mini 风格：图标+文字，hover 变色） */
+/** 统一操作文字按钮（AutoTest a-button type=text size=mini 风格：图标+文字，hover 变色） */
 export function TextAction({ icon, label, onClick, danger, title }: { icon?: ReactNode; label: string; onClick: () => void; danger?: boolean; title?: string }) {
   return (
     <button
@@ -123,7 +123,7 @@ export function TextAction({ icon, label, onClick, danger, title }: { icon?: Rea
   );
 }
 
-/** 统一状态/计数标签（WHartTest a-tag 风格） */
+/** 统一状态/计数标签（AutoTest a-tag 风格） */
 export function Tag({ children, color = "blue" }: { children: ReactNode; color?: "blue" | "green" | "orange" | "gray" | "red" }) {
   const cls = {
     blue: "bg-accent/10 text-accent border-accent/20",

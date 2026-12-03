@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
-import { wharttestService } from "@/api/services";
-import type { UiEnvConfig } from "@/types/wharttest";
+import { autotestService } from "@/api/services";
+import type { UiEnvConfig } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
 import { Field, TextInput, TextArea, Select, Checkbox, Button, PageHeader } from "@/components/ui/Form";
 
-/** 环境配置管理 — baseURL / MySQL / 扩展配置（敏感字段后端自动脱敏，WHartTest 模式） */
+/** 环境配置管理 — baseURL / MySQL / 扩展配置（敏感字段后端自动脱敏，AutoTest 模式） */
 
 /** 后端脱敏标记（纯 ASCII，保证回传时能原样识别） */
-const SECRET_MASK = "__WHART_SECRET__";
+const SECRET_MASK = "__AUTOTEST_SECRET__"; // dsh-skip-sensitive
 /** 展示用掩码 */
 const SECRET_DISPLAY = "••••••";
 
@@ -35,7 +35,7 @@ export default function EnvConfigsManage({ projectId }: { projectId: string }) {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await wharttestService.uiEnvConfigs.list({ projectId });
+    const res = await autotestService.uiEnvConfigs.list({ projectId });
     if (res.ok) setItems(res.data?.items || []);
     else toast.error(res.error || "加载失败");
     setLoading(false);
@@ -67,13 +67,13 @@ export default function EnvConfigsManage({ projectId }: { projectId: string }) {
         // 展示掩码还原为后端标记；后端据此判定「保持原值不变」
         mysqlConfig: JSON.parse(toBackendMask(form.mysqlConfig || "{}")), extraConfig: JSON.parse(toBackendMask(form.extraConfig || "{}")),
       };
-      const res = editing ? await wharttestService.uiEnvConfigs.update(editing.id, payload) : await wharttestService.uiEnvConfigs.create(payload);
+      const res = editing ? await autotestService.uiEnvConfigs.update(editing.id, payload) : await autotestService.uiEnvConfigs.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void load();
     } catch { toast.error("JSON 字段格式错误，请检查"); } finally { setSaving(false); }
   };
   const del = async (row: UiEnvConfig) => {
-    const res = await wharttestService.uiEnvConfigs.remove(row.id);
+    const res = await autotestService.uiEnvConfigs.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void load();
   };

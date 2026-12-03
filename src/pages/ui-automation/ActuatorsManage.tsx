@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw, HeartPulse } from "lucide-react";
-import { wharttestService } from "@/api/services";
-import type { Actuator } from "@/types/wharttest";
+import { autotestService } from "@/api/services";
+import type { Actuator } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
 import { Field, TextInput, TextArea, Select, Checkbox, Button, PageHeader } from "@/components/ui/Form";
 
-/** 执行器管理 — 注册/心跳/能力/并发槽位（WHartTest 模式） */
+/** 执行器管理 — 注册/心跳/能力/并发槽位（AutoTest 模式） */
 export default function ActuatorsManage({ projectId }: { projectId: string }) {
   const [items, setItems] = useState<Actuator[]>([]);
   const [loading, setLoading] = useState(false);
@@ -19,7 +19,7 @@ export default function ActuatorsManage({ projectId }: { projectId: string }) {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await wharttestService.uiActuators.list({ projectId });
+    const res = await autotestService.uiActuators.list({ projectId });
     if (res.ok) setItems(res.data?.items || []);
     else toast.error(res.error || "加载失败");
     setLoading(false);
@@ -52,18 +52,18 @@ export default function ActuatorsManage({ projectId }: { projectId: string }) {
         maxSlots: Number(form.maxSlots) || 0, isOpen: !!form.isOpen,
         labels: JSON.parse(form.labels || "[]"), os: form.os, version: form.version,
       };
-      const res = editing ? await wharttestService.uiActuators.update(editing.id, payload) : await wharttestService.uiActuators.create(payload);
+      const res = editing ? await autotestService.uiActuators.update(editing.id, payload) : await autotestService.uiActuators.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void load();
     } catch { toast.error("JSON 字段格式错误，请检查"); } finally { setSaving(false); }
   };
   const del = async (row: Actuator) => {
-    const res = await wharttestService.uiActuators.remove(row.id);
+    const res = await autotestService.uiActuators.remove(row.id);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void load();
   };
   const heartbeat = async (row: Actuator) => {
-    const res = await wharttestService.actuatorHeartbeat(row.id, { busySlots: Number(row.busySlots) || 0 });
+    const res = await autotestService.actuatorHeartbeat(row.id, { busySlots: Number(row.busySlots) || 0 });
     toast[res.ok ? "success" : "error"](res.ok ? "心跳已上报" : res.error || "心跳失败");
     void load();
   };

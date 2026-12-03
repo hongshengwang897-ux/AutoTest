@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 import { post, del } from "@/api/client";
 import { API } from "@/api/endpoints";
 import InterfaceDataEditor from "@/components/InterfaceDataEditor";
@@ -10,7 +10,7 @@ import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTab
 import Popconfirm from "@/components/ui/Popconfirm";
 import { PageHeader, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
-import type { ApiTestcase } from "@/types/wharttest";
+import type { ApiTestcase } from "@/types/autotest";
 
 /** 页签 3：场景用例 — 用例列表 + 步骤快照编辑（含排序） */
 export default function ScenarioCases({ projectId }: { projectId: string }) {
@@ -23,12 +23,12 @@ export default function ScenarioCases({ projectId }: { projectId: string }) {
   const [saving, setSaving] = useState(false);
 
   const loadCases = async () => {
-    const res = await wharttestService.apiTestcases.list({ projectId });
+    const res = await autotestService.apiTestcases.list({ projectId });
     if (res.ok) { setCases(res.data.items); if (!activeId && res.data.items[0]) setActiveId(res.data.items[0].id); }
   };
   const loadSteps = async () => {
     if (!activeId) { setSteps([]); return; }
-    const res = await fetch(`${API.wharttest.api.testcase(activeId)}/steps?projectId=${encodeURIComponent(projectId)}`);
+    const res = await fetch(`${API.autotest.api.testcase(activeId)}/steps?projectId=${encodeURIComponent(projectId)}`);
     const data = await res.json();
     setSteps(data.items || []);
   };
@@ -38,12 +38,12 @@ export default function ScenarioCases({ projectId }: { projectId: string }) {
   const createCase = async () => {
     const name = window.prompt("场景用例名称");
     if (!name?.trim()) return;
-    const res = await wharttestService.apiTestcases.create({ projectId, name: name.trim() });
+    const res = await autotestService.apiTestcases.create({ projectId, name: name.trim() });
     if (!res.ok) { toast.error(res.error || "创建失败"); return; }
     setActiveId(res.data.id); void loadCases();
   };
   const removeCase = async (id: string, name: string) => {
-    const res = await del(`${API.wharttest.api.testcase(id)}?projectId=${encodeURIComponent(projectId)}`);
+    const res = await del(`${API.autotest.api.testcase(id)}?projectId=${encodeURIComponent(projectId)}`);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     if (activeId === id) setActiveId("");
     void loadCases();
@@ -56,10 +56,10 @@ export default function ScenarioCases({ projectId }: { projectId: string }) {
     setSaving(true);
     try {
       if (editorStep) {
-        const res = await post(`${API.wharttest.api.steps}/${editorStep.id}`, { projectId, interfaceData: editorValue });
+        const res = await post(`${API.autotest.api.steps}/${editorStep.id}`, { projectId, interfaceData: editorValue });
         if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       } else {
-        const res = await post(`${API.wharttest.api.testcase(activeId)}/steps`, { projectId, name: editorValue.url || "步骤", interfaceData: editorValue });
+        const res = await post(`${API.autotest.api.testcase(activeId)}/steps`, { projectId, name: editorValue.url || "步骤", interfaceData: editorValue });
         if (!res.ok) { toast.error(res.error || "添加失败"); return; }
       }
       setShowEditor(false); void loadSteps(); toast.success("已保存");
@@ -68,7 +68,7 @@ export default function ScenarioCases({ projectId }: { projectId: string }) {
     }
   };
   const removeStep = async (id: string) => {
-    const res = await del(`${API.wharttest.api.steps}/${id}?projectId=${encodeURIComponent(projectId)}`);
+    const res = await del(`${API.autotest.api.steps}/${id}?projectId=${encodeURIComponent(projectId)}`);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     void loadSteps();
   };

@@ -5,9 +5,9 @@ import { toast } from "@/components/ui/Toast";
 import {
   KeyValueEditor, BodyEditor, AssertEditor, HooksEditor, ExtractEditor, type KeyValueItem,
 } from "@/components/api/InterfaceConfigTabs";
-import type { ApiInterface, ApiModule } from "@/types/wharttest";
+import type { ApiInterface, ApiModule } from "@/types/autotest";
 
-/** WHartTest 接口详情配置页签 */
+/** AutoTest 接口详情配置页签 */
 const CONFIG_TABS = [
   { key: "headers", label: "Headers" },
   { key: "params", label: "Params" },
@@ -93,7 +93,7 @@ interface InterfaceDetailProps {
 }
 
 /**
- * WHartTest 风格接口详情页 — 三段式：
+ * AutoTest 风格接口详情页 — 三段式：
  * ① 接口信息头（方法/URL/模块/状态 + 发送/保存）
  * ② 请求配置区（9 页签）
  * ③ 可拖拽响应区（status/耗时/大小 + 断言 + 提取变量）
@@ -144,7 +144,7 @@ export default function InterfaceDetail({
     if (viewMode !== "preview" || !interfaceId) return;
     let cancelled = false;
     void (async () => {
-      const res = await fetch(`/api/wharttest/api/interfaces/${interfaceId}?projectId=${encodeURIComponent(projectId)}`);
+      const res = await fetch(`/api/autotest/api/interfaces/${interfaceId}?projectId=${encodeURIComponent(projectId)}`);
       if (!res.ok) return;
       const data = await res.json();
       if (cancelled) return;

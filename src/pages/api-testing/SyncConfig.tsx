@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 import { Play, RefreshCw } from "lucide-react";
 import { post } from "@/api/client";
 import { API } from "@/api/endpoints";
-import { wharttestService } from "@/api/services";
+import { autotestService } from "@/api/services";
 import { Field, Select, Checkbox, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
-import type { ApiInterface, ApiTestcaseStep } from "@/types/wharttest";
+import type { ApiInterface, ApiTestcaseStep } from "@/types/autotest";
 
 /** 页签 8：同步配置 — 选接口定义 + 选字段 → 显式同步到步骤快照 */
 export default function SyncConfig({ projectId }: { projectId: string }) {
@@ -18,8 +18,8 @@ export default function SyncConfig({ projectId }: { projectId: string }) {
 
   const load = async () => {
     const [iRes, sRes] = await Promise.all([
-      wharttestService.apiInterfaces.list({ projectId }),
-      wharttestService.apiTestcaseSteps.list({ projectId }),
+      autotestService.apiInterfaces.list({ projectId }),
+      autotestService.apiTestcaseSteps.list({ projectId }),
     ]);
     if (iRes.ok) { setInterfaces(iRes.data.items); if (!interfaceId && iRes.data.items[0]) setInterfaceId(iRes.data.items[0].id); }
     if (sRes.ok) { setSteps(sRes.data.items); if (!stepId && sRes.data.items[0]) setStepId(sRes.data.items[0].id); }
@@ -30,7 +30,7 @@ export default function SyncConfig({ projectId }: { projectId: string }) {
     if (!stepId) { toast.error("请选择目标步骤"); return; }
     setSyncing(true);
     try {
-      const result = await post(API.wharttest.api.sync, { projectId, stepId, fields });
+      const result = await post(API.autotest.api.sync, { projectId, stepId, fields });
       if (!result.ok) { toast.error(result.error || "同步失败"); return; }
       toast.success("同步完成，已记录审计历史");
       void load();

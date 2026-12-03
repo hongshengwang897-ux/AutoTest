@@ -11,7 +11,7 @@ interface PopconfirmProps {
   children: ReactNode;
 }
 
-/** 删除确认气泡（WHartTest a-popconfirm 风格）：点击触发元素弹出小气泡，确认后回调 */
+/** 删除确认气泡（AutoTest a-popconfirm 风格）：点击触发元素弹出小气泡，确认后回调 */
 export default function Popconfirm({ title, okText = "确认", cancelText = "取消", onConfirm, children }: PopconfirmProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
