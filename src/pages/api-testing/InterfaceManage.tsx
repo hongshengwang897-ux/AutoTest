@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, RefreshCw, Upload, List, FileText } from "lucide-react";
+import { Plus, Pencil, Trash2, RefreshCw, Upload, List, FileText, Sparkles } from "lucide-react";
 import ModuleTree from "@/components/ModuleTree";
 import { autotestService } from "@/api/services";
 import type { ApiInterface, ApiModule } from "@/types/autotest";
@@ -29,6 +29,14 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
   const [activeId, setActiveId] = useState("");
   const [draft, setDraft] = useState<InterfaceDraft | null>(null);
   const [environmentId, setEnvironmentId] = useState("");
+  const [environments, setEnvironments] = useState<Array<{ id: string; name: string }>>([]);
+
+  // AI 生成用例状态
+  const [aiTarget, setAiTarget] = useState<ApiInterface | null>(null);
+  const [aiHint, setAiHint] = useState("");
+  const [aiEnvId, setAiEnvId] = useState("");
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiResult, setAiResult] = useState<{ finalStatus: string; attempts: number } | null>(null);
 
   const loadModules = async () => {
     const res = await autotestService.apiModules.list({ projectId });
@@ -41,7 +49,40 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
   };
   const loadEnvironments = async () => {
     const res = await autotestService.uiEnvConfigs.list({ projectId });
-    if (res.ok && res.data.items[0]) setEnvironmentId((prev) => prev || res.data.items[0].id);
+    if (res.ok) {
+      setEnvironments((res.data.items || []).map((e) => ({ id: e.id, name: e.name })));
+      if (res.data.items[0]) setEnvironmentId((prev) => prev || res.data.items[0].id);
+    }
+  };
+
+  const openAiGenerate = (row: ApiInterface) => {
+    setAiTarget(row);
+    setAiHint("");
+    setAiEnvId(environmentId);
+    setAiResult(null);
+  };
+
+  const generateAiCase = async () => {
+    if (!aiTarget) return;
+    setAiGenerating(true);
+    setAiResult(null);
+    try {
+      const res = await autotestService.generateApiCase({
+        projectId, interfaceId: aiTarget.id,
+        environmentId: aiEnvId || undefined,
+        userHint: aiHint.trim() || undefined,
+      });
+      if (!res.ok) {
+        const msg = String(res.error || "生成失败");
+        toast.error(msg.includes("未配置") ? "请先在「AI 配置」中启用 LLM 配置" : msg);
+        return;
+      }
+      const label = res.data.finalStatus === "success" ? "成功" : `未通过（${res.data.finalStatus}，已尝试 ${res.data.attempts} 次）`;
+      setAiResult({ finalStatus: res.data.finalStatus, attempts: res.data.attempts });
+      toast.success(`AI 用例生成${label}`);
+    } finally {
+      setAiGenerating(false);
+    }
   };
 
   useEffect(() => { void loadModules(); }, [projectId]);
@@ -232,6 +273,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
             onRowClick={(row) => { setActiveId(row.id); setViewMode("detail"); }}
             rowActions={(row) => (
               <>
+                <TextAction icon={<Sparkles className="w-3.5 h-3.5" />} label="AI 生成" onClick={() => openAiGenerate(row)} />
                 <TextAction icon={<Pencil className="w-3.5 h-3.5" />} label="编辑" onClick={() => openEdit(row)} />
                 <Popconfirm title="删除该接口定义？" okText="删除" onConfirm={() => void del(row)}>
                   <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => {}} />
@@ -298,6 +340,46 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
               <TextArea value={form[k] || ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })} rows={2} />
             </Field>
           ))}
+        </div>
+      </Modal>
+      <Modal
+        open={!!aiTarget}
+        title="AI 生成接口用例"
+        onClose={() => setAiTarget(null)}
+        width="max-w-lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setAiTarget(null)}>关闭</Button>
+            <Button onClick={() => void generateAiCase()} loading={aiGenerating} disabled={aiGenerating}>
+              <Sparkles className="w-3.5 h-3.5" /> {aiGenerating ? "生成并试跑中…" : "生成用例"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="rounded-lg border border-border/60 bg-bg-elevated/40 p-3 text-xs">
+            <div className="font-medium text-text">{aiTarget?.name || "-"}</div>
+            <div className="mt-1 font-mono text-text-tertiary">{aiTarget?.method} {aiTarget?.url}</div>
+            <div className="mt-1.5 text-[11px] text-text-tertiary">
+              AI 将据此生成用例并自动试跑，失败时最多修复 5 次；生成的用例可在「单接口用例」页签查看。
+            </div>
+          </div>
+          <Field label="执行环境">
+            <Select value={aiEnvId} onChange={(e) => setAiEnvId(e.target.value)}>
+              <option value="">不指定环境</option>
+              {environments.map((env) => <option key={env.id} value={env.id}>{env.name}</option>)}
+            </Select>
+          </Field>
+          <Field label="补充要求" hint="可选，例如：断言状态码 201、提取 token 变量等">
+            <TextArea value={aiHint} onChange={(e) => setAiHint(e.target.value)} rows={3} placeholder="描述用例需要覆盖的要点…" />
+          </Field>
+          {aiResult && (
+            <div className={`rounded-lg border p-3 text-xs ${aiResult.finalStatus === "success" ? "border-success/30 bg-success/10 text-success" : "border-warning/30 bg-warning/10 text-warning"}`}>
+              {aiResult.finalStatus === "success"
+                ? `生成成功并通过试跑（共 ${aiResult.attempts} 次尝试）`
+                : `已生成用例，但试跑未通过（${aiResult.finalStatus}，共 ${aiResult.attempts} 次尝试）。可到「单接口用例」页签手动调整。`}
+            </div>
+          )}
         </div>
       </Modal>
       <ImportDialog

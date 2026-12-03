@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
+import { Plus, Pencil, Trash2, RefreshCw, PlugZap } from "lucide-react";
 import { autotestService } from "@/api/services";
 import { confirmAction } from "@/components/ConfirmDialog";
 import { toast } from "@/components/ui/Toast";
@@ -8,8 +8,17 @@ import DataTable, { type Column } from "@/components/ui/DataTable";
 import { Field, TextInput, TextArea, Select, Checkbox, Button, PageHeader } from "@/components/ui/Form";
 import type { LlmConfig, AiPrompt } from "@/types/autotest";
 
-const PROVIDER_OPTIONS = ["openai_compatible", "deepseek", "qwen", "ollama"].map((p) => ({ value: p, label: p }));
-const PROMPT_TYPE_OPTIONS = ["general", "test_case_execution", "analysis"].map((t) => ({ value: t, label: t }));
+const PROVIDER_OPTIONS = [
+  { value: "openai_compatible", label: "OpenAI 兼容" },
+  { value: "deepseek", label: "DeepSeek" },
+  { value: "qwen", label: "通义千问" },
+  { value: "ollama", label: "Ollama" },
+];
+const PROMPT_TYPE_OPTIONS = [
+  { value: "general", label: "通用" },
+  { value: "test_case_execution", label: "用例执行" },
+  { value: "analysis", label: "分析" },
+];
 
 interface FieldDef {
   key: string;
@@ -26,7 +35,10 @@ const llmFields: FieldDef[] = [
   { key: "apiKey", label: "API Key", type: "password" },
   { key: "model", label: "模型", placeholder: "deepseek-chat" },
   { key: "systemPrompt", label: "系统提示词", type: "textarea" },
-  { key: "contextLimit", label: "上下文上限", type: "number" },
+  { key: "contextLimit", label: "上下文上限", type: "number", placeholder: "8192" },
+  { key: "requestTimeout", label: "请求超时(ms)", type: "number", placeholder: "60000" },
+  { key: "maxRetries", label: "失败重试次数", type: "number", placeholder: "2" },
+  { key: "supportsVision", label: "支持视觉", type: "checkbox" },
   { key: "enableStreaming", label: "流式输出", type: "checkbox" },
   { key: "isActive", label: "启用", type: "checkbox" },
 ];
@@ -47,6 +59,7 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<Record<string, any>>({});
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState<string | null>(null);
 
   const fields = tab === "llm" ? llmFields : promptFields;
 
@@ -64,16 +77,22 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
 
   const openNew = () => {
     setEditing(null);
-    setForm(Object.fromEntries(fields.map((f) => [f.key, f.type === "checkbox" ? (f.key === "isActive" || f.key === "enableStreaming") : (f.key === "contextLimit" ? 8192 : "")])));
+    setForm(Object.fromEntries(fields.map((f) => [f.key,
+      f.type === "checkbox" ? (f.key === "isActive" || f.key === "enableStreaming")
+        : (f.key === "contextLimit" ? 8192 : f.key === "requestTimeout" ? 60000 : f.key === "maxRetries" ? 2 : "")
+    ])));
     setShowForm(true);
   };
   const openEdit = (row: any) => {
     setEditing(row);
+    // 后端不回传 apiKey（仅回传 apiKeyConfigured），留空表示不修改
     setForm(Object.fromEntries(fields.map((f) => [f.key, row[f.key] ?? (f.type === "checkbox" ? false : "")])));
     setShowForm(true);
   };
   const save = async () => {
-    const payload = { ...form, projectId };
+    const payload: Record<string, any> = { ...form, projectId };
+    // 编辑时 API Key 留空则不提交该字段，避免用空串覆盖已保存的密钥
+    if (editing && !String(form.apiKey || "").trim()) delete payload.apiKey;
     const service = tab === "llm" ? autotestService.aiConfigs : autotestService.aiPrompts;
     setSaving(true);
     try {
@@ -84,6 +103,19 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
       void load();
     } finally {
       setSaving(false);
+    }
+  };
+  const testConfig = async (row: any) => {
+    setTesting(row.id);
+    try {
+      const res = await autotestService.testAiConfig(row.id);
+      if (!res.ok || res.data?.ok === false) {
+        toast.error(res.error || res.data?.error || "连接测试失败");
+        return;
+      }
+      toast.success(`连接成功（${res.data?.model || row.model}）· 回复：${res.data?.content || "OK"}`);
+    } finally {
+      setTesting(null);
     }
   };
   const remove = async (row: any) => {
@@ -99,9 +131,10 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
   const columns: Column<any>[] = tab === "llm"
     ? [
         { key: "name", title: "名称" },
-        { key: "provider", title: "供应商" },
+        { key: "provider", title: "供应商", render: (r: LlmConfig) => PROVIDER_OPTIONS.find((p) => p.value === r.provider)?.label || r.provider },
         { key: "model", title: "模型" },
-        { key: "isActive", title: "启用", render: (r: LlmConfig) => (r.isActive ? "是" : "否") },
+        { key: "apiKeyConfigured", title: "密钥", render: (r: any) => (r.apiKeyConfigured ? <span className="text-success">已配置</span> : <span className="text-warning">未配置</span>) },
+        { key: "isActive", title: "启用", render: (r: LlmConfig) => (r.isActive ? <span className="text-success">是</span> : "否") },
       ]
     : [
         { key: "name", title: "名称" },
@@ -142,6 +175,9 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
         emptyHint={tab === "llm" ? "点击「新建」添加 LLM 配置" : "点击「新建」添加提示词"}
         rowActions={(row) => (
           <div className="flex gap-1">
+            {tab === "llm" && (
+              <Button variant="secondary" className="!p-1.5" onClick={() => void testConfig(row)} disabled={testing === row.id} loading={testing === row.id} title="测试连接"><PlugZap className="w-3.5 h-3.5" /></Button>
+            )}
             <Button variant="secondary" className="!p-1.5" onClick={() => openEdit(row)} title="编辑"><Pencil className="w-3.5 h-3.5" /></Button>
             <Button variant="danger" className="!p-1.5" onClick={() => void remove(row)} title="删除"><Trash2 className="w-3.5 h-3.5" /></Button>
           </div>
@@ -182,7 +218,7 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
                     type={f.type === "number" ? "number" : f.type === "password" ? "password" : "text"}
                     value={form[f.key] ?? ""}
                     onChange={(e) => setForm({ ...form, [f.key]: f.type === "number" ? Number(e.target.value) : e.target.value })}
-                    placeholder={f.placeholder}
+                    placeholder={f.key === "apiKey" && editing ? "已配置，留空则不修改" : f.placeholder}
                   />
                 )}
               </Field>

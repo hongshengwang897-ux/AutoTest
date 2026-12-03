@@ -70,11 +70,27 @@ router.post("/configs", (req, res) => {
 router.put("/configs/:id", (req, res) => {
   const item = configs.update(pid(req), req.params.id, req.body || {});
   if (!item) { res.status(404).json({ error: "not found" }); return; }
-  res.json(item);
+  res.json(sanitizeConfig(item));
 });
 router.delete("/configs/:id", (req, res) => {
   if (!configs.remove(pid(req), req.params.id)) { res.status(404).json({ error: "not found" }); return; }
   res.json({ ok: true });
+});
+
+/** POST /configs/:id/test — 用一条极简消息验证配置连通性（不落库） */
+router.post("/configs/:id/test", async (req, res) => {
+  const item = configs.get(pid(req), req.params.id);
+  if (!item) { res.status(404).json({ error: "not found" }); return; }
+  if (!item.apiKey) { res.status(400).json({ error: "该配置未填写 API Key" }); return; }
+  try {
+    const result = await chatComplete(
+      item,
+      buildChatMessages("你是一个连通性测试助手。请只回复 OK 两个字母。", [], "请回复 OK 以确认连接正常。")
+    );
+    res.json({ ok: true, model: item.model, content: String(result.content || "").slice(0, 200), tokensUsed: result.tokensUsed });
+  } catch (err: any) {
+    res.status(400).json({ ok: false, error: err?.message || "连接测试失败" });
+  }
 });
 
 // ── 提示词 ──

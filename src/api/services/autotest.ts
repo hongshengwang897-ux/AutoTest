@@ -182,12 +182,16 @@ export const autotestService = {
     return get<{ items: Array<{ id: string; role: string; content: string; createdAt: string }> }>(API.ai.sessionMessages(sessionId));
   },
   /** AI 生成接口用例（含试跑修复，SP4） */
-  generateApiCase(payload: { projectId: string; interfaceId: string; environmentId?: string }) {
+  generateApiCase(payload: { projectId: string; interfaceId: string; environmentId?: string; userHint?: string }) {
     return post<{ caseId: string; attempts: number; finalStatus: string; reportId?: string }>(API.ai.generateApiCase, payload);
   },
   /** AI 生成 UI 用例（SP4） */
   generateUiCase(payload: { projectId: string; pageId: string; userHint?: string }) {
     return post<{ caseId: string; pageStepId: string }>(API.ai.generateUiCase, payload);
+  },
+  /** 测试 LLM 配置连通性 */
+  testAiConfig(id: string) {
+    return post<{ ok: boolean; model?: string; content?: string; tokensUsed?: number; error?: string }>(API.ai.configTest(id), {});
   },
 
   /** UI 用例运行（SP3） */

@@ -101,7 +101,7 @@ SQLite 单文件（`api/data/app.db`）。**基础表 15 张**（下表），另
 
 - 接口自动化与 UI 自动化按 AutoTest 功能模型重构（模块树/接口定义/两类用例/步骤快照/任务报告；页面/元素/页面步骤/执行机/Trace）。
 - 旧数据迁移：`cd api && npm run build && node dist/migrate-autotest.js`（可重复执行；回滚调用 rollbackMigration 或按 source_table 清理）。
-- AI 能力需在「AI 能力 → LLM 配置」页配置 OpenAI 兼容 API 后使用。
+- **AI 能力**：在「AI 能力 → LLM 配置」页配置 OpenAI 兼容 API（支持连接测试），含提示词管理与多会话对话。接口管理页的「AI 生成」可基于接口定义生成用例并自动试跑修复（≤5 次）；页面管理的「AI 生成」可基于页面元素生成 UI 页面步骤与用例。API Key 仅落库、接口不回传明文。
 - **任务中心**（`/task-center`）：按项目配置定时任务，支持 UI 自动化 / 接口任务套件两类模块、一次性/每小时/每天/每周四种调度策略、失败重试、UI 失败自愈；可启用/关闭/立即执行，并查看执行记录与日志。服务启动自动恢复运行中的任务调度。
 - 数据清理（仅保留种子数据）：`cd api && npx tsx src/clean-data.ts`，加 `--dry-run` 可先预览将删除的行数；已自动备份 `api/data/app.db.bak-clean-*`。
 

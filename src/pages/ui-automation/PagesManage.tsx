@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
+import { Plus, Pencil, Trash2, RefreshCw, Sparkles } from "lucide-react";
 import { autotestService } from "@/api/services";
 import type { UiPage, UiModule } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
@@ -20,6 +20,12 @@ export default function PagesManage({ projectId, defaultModuleId }: { projectId:
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<Record<string, any>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  // AI 生成用例状态
+  const [aiTarget, setAiTarget] = useState<UiPage | null>(null);
+  const [aiHint, setAiHint] = useState("");
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiResult, setAiResult] = useState<string | null>(null);
 
   const loadModules = async () => {
     const res = await autotestService.uiModules.list({ projectId });
@@ -70,6 +76,33 @@ export default function PagesManage({ projectId, defaultModuleId }: { projectId:
     toast.success("已删除"); void load();
   };
 
+  const openAiGenerate = (row: UiPage) => {
+    setAiTarget(row);
+    setAiHint("");
+    setAiResult(null);
+  };
+
+  const generateAiCase = async () => {
+    if (!aiTarget) return;
+    setAiGenerating(true);
+    setAiResult(null);
+    try {
+      const res = await autotestService.generateUiCase({
+        projectId, pageId: aiTarget.id,
+        userHint: aiHint.trim() || undefined,
+      });
+      if (!res.ok) {
+        const msg = String(res.error || "生成失败");
+        toast.error(msg.includes("未配置") ? "请先在「AI 配置」中启用 LLM 配置" : msg);
+        return;
+      }
+      setAiResult("生成成功，已创建页面步骤与测试用例，可在「页面步骤」「测试用例」页签查看。");
+      toast.success("AI 用例生成成功");
+    } finally {
+      setAiGenerating(false);
+    }
+  };
+
   // 客户端搜索（名称/URL），与 DataTable pagination 配合
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -111,6 +144,7 @@ export default function PagesManage({ projectId, defaultModuleId }: { projectId:
         pagination
         rowActions={(r) => (
           <>
+            <TextAction icon={<Sparkles className="w-3 h-3" />} label="AI 生成" onClick={() => openAiGenerate(r)} />
             <TextAction icon={<Pencil className="w-3 h-3" />} label="编辑" onClick={() => openEdit(r)} />
             <Popconfirm title={`确定删除该页面「${r.name}」？若页面下存在步骤或元素被步骤引用，将无法删除。`} onConfirm={() => void del(r)}>
               <TextAction icon={<Trash2 className="w-3 h-3" />} label="删除" danger onClick={() => {}} />
@@ -141,6 +175,37 @@ export default function PagesManage({ projectId, defaultModuleId }: { projectId:
             </Select>
           </Field>
           <Field label="描述"><TextArea rows={3} value={form.description || ""} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
+        </div>
+      </Modal>
+
+      <Modal
+        open={!!aiTarget}
+        title="AI 生成 UI 用例"
+        onClose={() => setAiTarget(null)}
+        width="max-w-lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setAiTarget(null)}>关闭</Button>
+            <Button onClick={() => void generateAiCase()} loading={aiGenerating} disabled={aiGenerating}>
+              <Sparkles className="w-3.5 h-3.5" /> {aiGenerating ? "生成中…" : "生成用例"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="rounded-lg border border-border/60 bg-bg-elevated/40 p-3 text-xs">
+            <div className="font-medium text-text">{aiTarget?.name || "-"}</div>
+            <div className="mt-1 font-mono text-text-tertiary">{aiTarget?.url}</div>
+            <div className="mt-1.5 text-[11px] text-text-tertiary">
+              AI 将基于该页面已登记的元素生成页面步骤与测试用例，可在「页面步骤」「测试用例」页签查看。
+            </div>
+          </div>
+          <Field label="补充要求" hint="可选，例如：先登录再查询、覆盖异常输入等">
+            <TextArea value={aiHint} onChange={(e) => setAiHint(e.target.value)} rows={3} placeholder="描述用例需要覆盖的要点…" />
+          </Field>
+          {aiResult && (
+            <div className="rounded-lg border border-success/30 bg-success/10 p-3 text-xs text-success">{aiResult}</div>
+          )}
         </div>
       </Modal>
     </div>
