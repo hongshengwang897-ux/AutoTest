@@ -60,6 +60,8 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
   const [form, setForm] = useState<Record<string, any>>({});
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState<string | null>(null);
+  const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const [fetchingModels, setFetchingModels] = useState(false);
 
   const fields = tab === "llm" ? llmFields : promptFields;
 
@@ -77,6 +79,7 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
 
   const openNew = () => {
     setEditing(null);
+    setModelOptions([]);
     setForm(Object.fromEntries(fields.map((f) => [f.key,
       f.type === "checkbox" ? (f.key === "isActive" || f.key === "enableStreaming")
         : (f.key === "contextLimit" ? 8192 : f.key === "requestTimeout" ? 60000 : f.key === "maxRetries" ? 2 : "")
@@ -85,6 +88,7 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
   };
   const openEdit = (row: any) => {
     setEditing(row);
+    setModelOptions([]);
     // 后端不回传 apiKey（仅回传 apiKeyConfigured），留空表示不修改
     setForm(Object.fromEntries(fields.map((f) => [f.key, row[f.key] ?? (f.type === "checkbox" ? false : "")])));
     setShowForm(true);
@@ -116,6 +120,28 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
       toast.success(`连接成功（${res.data?.model || row.model}）· 回复：${res.data?.content || "OK"}`);
     } finally {
       setTesting(null);
+    }
+  };
+
+  /** 按 API 地址 + 密钥拉取可用模型列表（编辑且密钥留空时沿用已存密钥） */
+  const fetchModelList = async () => {
+    const apiUrl = String(form.apiUrl || "").trim();
+    if (!apiUrl) { toast.warning("请先填写 API 地址"); return; }
+    setFetchingModels(true);
+    try {
+      const res = await autotestService.fetchAiModels({
+        id: editing?.id, apiUrl, apiKey: String(form.apiKey || "").trim() || undefined, projectId,
+      });
+      if (!res.ok || res.data?.ok === false) {
+        toast.error(res.error || res.data?.error || "获取模型列表失败");
+        return;
+      }
+      const models = res.data?.models || [];
+      if (!models.length) { toast.warning("该服务未返回任何模型"); return; }
+      setModelOptions(models);
+      toast.success(`获取到 ${models.length} 个模型，点击模型输入框可选择`);
+    } finally {
+      setFetchingModels(false);
     }
   };
   const remove = async (row: any) => {
@@ -213,6 +239,21 @@ export default function AiConfigsPage({ projectId }: { projectId: string }) {
                   <Select value={form[f.key] ?? ""} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}>
                     {(f.options || []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </Select>
+                ) : f.key === "model" && tab === "llm" ? (
+                  <div className="flex gap-2">
+                    <TextInput
+                      list="llm-model-options"
+                      value={form[f.key] ?? ""}
+                      onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                      placeholder={modelOptions.length ? "点击右侧「获取」后可下拉选择，或手动输入" : (f.placeholder || "")}
+                    />
+                    <datalist id="llm-model-options">
+                      {modelOptions.map((m) => <option key={m} value={m} />)}
+                    </datalist>
+                    <Button variant="secondary" className="!py-2 !px-3 shrink-0" onClick={() => void fetchModelList()} loading={fetchingModels} title="从 API 地址获取可用模型列表">
+                      获取
+                    </Button>
+                  </div>
                 ) : (
                   <TextInput
                     type={f.type === "number" ? "number" : f.type === "password" ? "password" : "text"}

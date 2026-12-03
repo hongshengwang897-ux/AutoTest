@@ -64,6 +64,37 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
+ * 获取 OpenAI 兼容服务的模型列表（GET {apiUrl}/models）。
+ * 返回模型 id 数组；网络错误 / 非 2xx 抛出带状态信息的 Error。
+ */
+export async function fetchModels(
+  config: Pick<LlmClientConfig, "apiUrl" | "apiKey">,
+  timeoutMs = 15000
+): Promise<string[]> {
+  const url = `${config.apiUrl.replace(/\/+$/, "")}/models`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      headers: config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {},
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`获取模型列表失败：HTTP ${response.status}`);
+    const data = (await response.json()) as any;
+    const list = Array.isArray(data?.data) ? data.data : [];
+    const ids: string[] = list
+      .map((item: any) => (typeof item?.id === "string" ? item.id : ""))
+      .filter((s: any): s is string => typeof s === "string" && s.length > 0);
+    return [...new Set(ids)].sort((a, b) => a.localeCompare(b));
+  } catch (error: any) {
+    if (error?.name === "AbortError") throw new Error(`获取模型列表超时（${timeoutMs}ms）`);
+    throw error instanceof Error ? error : new Error(String(error));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * 发起一次非流式对话补全。
  * 网络错误 / 超时 / 429 / 5xx / 408 时重试 maxRetries 次（默认 2），重试间做简单退避；
  * 其余 4xx 为确定性错误，直接抛出。

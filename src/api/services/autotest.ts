@@ -201,6 +201,10 @@ export const autotestService = {
   testAiConfig(id: string) {
     return post<{ ok: boolean; model?: string; content?: string; tokensUsed?: number; error?: string }>(API.ai.configTest(id), {});
   },
+  /** 获取 OpenAI 兼容模型列表（传 id 可沿用已存密钥） */
+  fetchAiModels(payload: { id?: string; apiUrl?: string; apiKey?: string; projectId?: string }) {
+    return post<{ ok: boolean; models: string[]; error?: string }>(API.ai.configs + "/fetch-models", payload);
+  },
 
   // ── 测试用例管理 ──
   testcaseCenter: {

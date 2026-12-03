@@ -10,7 +10,7 @@ import { createEntityStore } from "./autotest-api-store.js";
 import { createCaseStore } from "./autotest-cases.js";
 import { toApiTestDefinition } from "./autotest-tasks.js";
 import { runApiTest } from "../api-test-runner.js";
-import { chatComplete, buildChatMessages } from "../ai/llm-client.js";
+import { chatComplete, buildChatMessages, fetchModels } from "../ai/llm-client.js";
 import { buildApiCasePrompt, buildUiCasePrompt, parseModelJson, shouldStopRepair } from "./ai-orchestrator.js";
 
 const router = Router();
@@ -57,6 +57,30 @@ router.get("/configs", (req, res) => {
   const { items, total } = configs.list(pid(req));
   res.json({ items: items.map(sanitizeConfig), total });
 });
+
+/** POST /configs/fetch-models — 按 apiUrl/apiKey 拉取 OpenAI 兼容模型列表；传 id 时可沿用已存密钥 */
+router.post("/configs/fetch-models", async (req, res) => {
+  const body = req.body || {};
+  const id = String(body.id || "");
+  let apiUrl = String(body.apiUrl || "");
+  let apiKey = String(body.apiKey || "");
+  if (id) {
+    const existing = configs.get(pid(req), id);
+    if (!existing) { res.status(404).json({ error: "not found" }); return; }
+    apiUrl = apiUrl || String(existing.apiUrl || "");
+    // 未显式提供 apiKey 时沿用已存的（前端编辑时密钥留空表示不修改）
+    apiKey = apiKey || String(existing.apiKey || "");
+  }
+  if (!apiUrl) { res.status(400).json({ error: "请先填写 API 地址" }); return; }
+  try {
+    const models = await fetchModels({ apiUrl, apiKey });
+    res.json({ ok: true, models });
+  } catch (err: any) {
+    const message = err?.message === "fetch failed" ? "无法连接到 API 地址，请检查地址与网络" : (err?.message || "获取模型列表失败");
+    res.status(400).json({ ok: false, error: message });
+  }
+});
+
 router.get("/configs/:id", (req, res) => {
   const item = configs.get(pid(req), req.params.id);
   if (!item) { res.status(404).json({ error: "not found" }); return; }
