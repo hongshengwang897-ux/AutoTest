@@ -141,7 +141,7 @@ cd api && npm run build
 │   │   └── openapi.ts          # OpenAPI 自动生成
 │   └── data/app.db             # SQLite 数据库文件
 ├── src/                        # 前端
-│   ├── pages/                  # 页面组件（42 个）
+│   ├── pages/                  # 页面组件（41 个）
 │   │   ├── api-testing/        #   接口自动化（10 个）
 │   │   ├── ui-automation/      #   UI 自动化（10 个）
 │   │   ├── task-center/        #   任务中心（定时任务配置 + 执行记录）

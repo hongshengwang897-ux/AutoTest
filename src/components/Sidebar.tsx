@@ -5,7 +5,6 @@ import {
   PlayCircle,
   FileBarChart,
   Server,
-  Clock,
   Bell,
   Settings,
   ChevronLeft,
@@ -50,7 +49,6 @@ const navGroups: NavGroup[] = [
     items: [
       { path: "/task-center", icon: PlayCircle, label: "任务中心" },
       { path: "/reports", icon: FileBarChart, label: "报告中心" },
-      { path: "/schedules", icon: Clock, label: "定时调度" },
       { path: "/alerts", icon: Bell, label: "告警通知" },
     ],
   },

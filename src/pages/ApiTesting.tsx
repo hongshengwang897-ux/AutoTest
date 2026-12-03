@@ -145,7 +145,6 @@ function ApiCaseFolderTree({
   onToggle,
   onSelect,
   onCreate,
-  onSchedule,
   onRun,
   runningCollectionPath,
   draggingCaseId,
@@ -163,7 +162,6 @@ function ApiCaseFolderTree({
   onToggle: (path: string) => void;
   onSelect: (item: ApiTestCase) => void;
   onCreate: (path: string) => void;
-  onSchedule: (path: string) => void;
   onRun: (path: string) => void;
   runningCollectionPath: string | null;
   draggingCaseId: string | null;
@@ -179,14 +177,6 @@ function ApiCaseFolderTree({
     return (
       <div key={folder.path} className="mb-1">
         <div className="group flex items-center rounded hover:bg-bg-elevated/70">
-          <button
-            type="button"
-            onClick={() => onSchedule(folder.path)}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-text-tertiary hover:bg-accent/10 hover:text-accent"
-            title={`为集合 ${folder.path} 创建定时任务`}
-          >
-            <Clock3 className="h-3.5 w-3.5" />
-          </button>
           <button
             type="button"
             aria-expanded={expanded}
@@ -226,7 +216,6 @@ function ApiCaseFolderTree({
               onToggle={onToggle}
               onSelect={onSelect}
               onCreate={onCreate}
-              onSchedule={onSchedule}
               onRun={onRun}
               runningCollectionPath={runningCollectionPath}
               draggingCaseId={draggingCaseId}
@@ -1078,7 +1067,6 @@ export default function ApiTesting() {
                 })}
                 onSelect={selectCase}
                 onCreate={startNewCase}
-                onSchedule={(path) => navigate(`/schedules?type=api&collection=${encodeURIComponent(path)}`)}
                 onRun={(path) => void runCollection(path)}
                 runningCollectionPath={runningCollectionPath}
                 draggingCaseId={draggingCaseId}

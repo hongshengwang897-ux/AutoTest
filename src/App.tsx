@@ -30,7 +30,6 @@ const ElementLibrary = lazy(() => import("@/pages/ElementLibrary"));
 const Reports = lazy(() => import("@/pages/Reports"));
 const ReportDetail = lazy(() => import("@/pages/ReportDetail"));
 const Environments = lazy(() => import("@/pages/Environments"));
-const Schedules = lazy(() => import("@/pages/Schedules"));
 const Alerts = lazy(() => import("@/pages/Alerts"));
 const Settings = lazy(() => import("@/pages/Settings"));
 const ApiTesting = lazy(() => import("@/pages/ApiTesting"));
@@ -53,7 +52,6 @@ const pageTitles: Record<string, string[]> = {
   "/performance-testing": ["首页", "性能测试"],
   "/reports": ["首页", "报告中心"],
   "/environments": ["首页", "环境管理"],
-  "/schedules": ["首页", "定时调度"],
   "/alerts": ["首页", "告警通知"],
   "/settings": ["首页", "系统设置"],
   // AutoTest 改造新增路由
@@ -128,7 +126,6 @@ function Layout() {
               <Route path="/reports" element={<Reports />} />
               <Route path="/reports/:id" element={<ReportDetail />} />
               <Route path="/environments" element={<Environments />} />
-              <Route path="/schedules" element={<Schedules />} />
               <Route path="/alerts" element={<Alerts />} />
               <Route path="/settings" element={<Settings />} />
               {/* AutoTest 改造新路由 */}

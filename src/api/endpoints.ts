@@ -145,12 +145,6 @@ export const API = {
   environment: (id: string) => `${BASE}/environments/${id}`,
   environmentsImportPostman: `${BASE}/environments/import/postman`,
 
-  // Schedules / 定时调度
-  schedules: `${BASE}/schedules`,
-  schedule: (id: string) => `${BASE}/schedules/${id}`,
-  scheduleToggle: (id: string) => `${BASE}/schedules/${id}/toggle`,
-  scheduleRun: (id: string) => `${BASE}/schedules/${id}/run`,
-
   // Alerts / 告警
   alerts: `${BASE}/alerts`,
   alert: (id: string) => `${BASE}/alerts/${id}`,
