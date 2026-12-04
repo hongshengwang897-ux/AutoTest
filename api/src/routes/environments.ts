@@ -86,6 +86,31 @@ router.post("/import/postman", (req, res) => {
         insert("environments", { id, ...row });
         createdCount++;
       }
+      // 变量同步写入 api_env_variables（「环境变量」页签读的是这张表，不写则导入的变量看不到）
+      for (const [name, value] of Object.entries(parsed.variables)) {
+        const srcId = `${id}#${name}`;
+        const existingVar = all("api_env_variables").find(
+          (v) => String(v.environment_id) === id && String(v.name) === name,
+        );
+        if (existingVar) {
+          update("api_env_variables", String(existingVar.id), { value: String(value ?? ""), updated_at: new Date().toISOString() });
+        } else {
+          insert("api_env_variables", {
+            id: createId(),
+            project_id: String(req.body?.projectId || ""),
+            source_id: srcId,
+            source_table: "environments",
+            environment_id: id,
+            name,
+            value: String(value ?? ""),
+            type: "string",
+            description: "",
+            is_sensitive: 0,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          });
+        }
+      }
       if (parsed.skippedCount > 0) warnings.push(`${parsed.name}: ${parsed.skippedCount} 个已禁用变量未导入`);
       imported.push(toApi({ id, ...row, variables: parsed.variables, accounts: existing?.accounts || [] }));
     });

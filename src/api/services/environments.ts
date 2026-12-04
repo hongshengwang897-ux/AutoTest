@@ -35,7 +35,7 @@ export const environmentsService = {
   remove(id: string) {
     return del(API.environment(id));
   },
-  importPostman(collection: unknown, scope: "platform" | "api") {
-    return post<PostmanEnvironmentsImportResult>(API.environmentsImportPostman, { collection, scope }, { timeout: 60000 });
+  importPostman(collection: unknown, scope: "platform" | "api", projectId?: string) {
+    return post<PostmanEnvironmentsImportResult>(API.environmentsImportPostman, { collection, scope, projectId }, { timeout: 60000 });
   },
 };
