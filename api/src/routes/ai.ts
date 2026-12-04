@@ -581,4 +581,141 @@ router.post("/generate/testcase", async (req, res) => {
   }
 });
 
+// ── AI 批量生成接口测试用例（对齐 WHartTest：生成范围/登录前置/业务描述） ──
+
+/** 批量生成的提示词构建（对齐 WHartTest 生成规范：基本功能验证/参数验证/登录前置/业务描述） */
+function buildBatchCasePrompt(ifaceView: any, scopeText: string, loginView: any | null, businessDescription: string): string {
+  const loginNote = loginView
+    ? `\n【登录前置】每条用例的第一个步骤必须是调用登录接口获取鉴权凭证，登录接口定义：${JSON.stringify(loginView)}；登录返回的 token 以 {{shareToken}} 等变量引用（从提取规则获得），后续步骤复用。`
+    : "";
+  const bizNote = businessDescription ? `\n【业务描述】${businessDescription}（业务规则相关场景归入基本功能验证的分支场景或参数验证的组合校验）` : "";
+  return `请为以下接口批量生成接口测试用例（生成范围：${scopeText}）。
+
+【接口定义】${JSON.stringify(ifaceView)}
+${loginNote}${bizNote}
+
+【生成规则（对齐 AutoTest 规范）】
+1. 只输出 JSON 对象：{"cases":[{"name":"[接口名]-[类别]-[简述]","priority":"P0|P1|P2","description":"用例描述","steps":[{"name":"步骤名","interfaceData":{"method":"GET","url":"...","headers":[],"params":[],"pathParams":[],"body":{}}}]}]}
+2. 基本功能验证（勾选时必生成，2~4 条）：正向主流程 + 业务规则分支；断言三件套 status_code/业务码/关键字段。
+3. 参数验证（勾选时必生成，按参数收敛）：必填缺失每必填参数 1 条、类型错误每类型代表 1 条、有范围约束的参数边界值 2 条；免鉴权 401、资源不存在等鉴权/数据状态类异常不属于参数验证，禁止计入。
+4. 每条用例的 steps 是完整可执行序列（含必要的鉴权前置）；URL 支持 {{变量名}} 占位。
+5. 禁止以任何总量/配额理由裁剪用例；接口无对应参数维度时跳过该维度。`;
+}
+
+/** 对单个接口生成并落库多条用例；返回生成的用例清单 */
+async function generateCasesForOneInterface(
+  projectId: string, iface: any, scopes: string[], loginView: any | null,
+  businessDescription: string, config: any, system: string, store: ReturnType<typeof createCaseStore>,
+): Promise<Array<{ id: string; name: string; interfaceName: string }>> {
+  const parseIface = (raw: any, fb: any) => {
+    if (raw === undefined || raw === null || raw === "") return fb;
+    if (typeof raw !== "string") return raw;
+    try { return JSON.parse(raw); } catch { return fb; }
+  };
+  const ifaceView = {
+    name: iface.name, method: iface.method, url: iface.url,
+    headers: parseIface(iface.headers, []), params: parseIface(iface.params, []),
+    pathParams: parseIface(iface.path_params, []), body: parseIface(iface.body, {}),
+  };
+  const scopeText = scopes.includes("params") && scopes.includes("basic")
+    ? "基本功能验证 + 参数验证"
+    : scopes.includes("params") ? "仅参数验证" : "仅基本功能验证";
+  const userPrompt = buildBatchCasePrompt(ifaceView, scopeText, loginView, businessDescription);
+
+  const completion = await chatComplete(config, buildChatMessages(system, [], userPrompt));
+  recordTokenUsage(projectId, config, "", "api_case_batch_gen", { totalTokens: completion.tokensUsed });
+  // 免费模型对复杂提示偶发输出不可解析，解析失败重试一次
+  let parsed = parseModelJson(completion.content);
+  if (!parsed || !Array.isArray(parsed?.cases) || !parsed.cases.length) {
+    const retry = await chatComplete(config, buildChatMessages(system, [], `${userPrompt}\n\n【重要】上一次输出无法解析。请严格只输出一个 JSON 对象，不要任何其他文字或 markdown 代码块。`));
+    tokensUsedRetryRecord(projectId, config, retry.tokensUsed);
+    parsed = parseModelJson(retry.content);
+  }
+  const cases = Array.isArray(parsed?.cases) ? parsed.cases : [];
+
+  const createdCases: Array<{ id: string; name: string; interfaceName: string }> = [];
+  for (const c of cases) {
+    const created = store.createInterfaceCase(projectId, {
+      name: String(c.name || `${iface.name} 用例`),
+      interfaceId: String(iface.id),
+      priority: ["P0", "P1", "P2", "P3"].includes(String(c.priority)) ? String(c.priority) : "P2",
+    });
+    const steps: any[] = Array.isArray(c.steps) ? c.steps : [];
+    // 本地用例模型 = precondition(0..n) + 唯一 main：登录前置/后续步骤为 precondition，首业务步骤为 main
+    const validSteps = steps.filter((s) => s?.interfaceData);
+    validSteps.forEach((s, idx) => {
+      const role: "main" | "precondition" = idx === 0 ? "main" : "precondition";
+      store.addInterfaceStep(projectId, created.id, role, JSON.stringify({ name: String(s.name || `步骤${idx + 1}`), ...s.interfaceData }), String(iface.id));
+    });
+    createdCases.push({ id: created.id, name: created.name, interfaceName: String(iface.name) });
+  }
+  return createdCases;
+}
+
+/** 重试请求的 token 记录 */
+function tokensUsedRetryRecord(projectId: string, config: any, tokens: number) {
+  recordTokenUsage(projectId, config, "", "api_case_batch_gen", { totalTokens: tokens });
+}
+
+router.post("/generate/api-cases-batch", async (req, res) => {
+  try {
+    const projectId = String(req.body?.projectId || "");
+    const interfaceIds: string[] = Array.isArray(req.body?.interfaceIds) ? req.body.interfaceIds.map(String) : [];
+    const scopes: string[] = Array.isArray(req.body?.scopes) && req.body.scopes.length
+      ? req.body.scopes.map(String).filter((s: string) => ["basic", "params"].includes(s))
+      : ["basic"];
+    const loginInterfaceId = String(req.body?.loginInterfaceId || "");
+    const businessDescription = String(req.body?.businessDescription || "").trim();
+
+    if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+    if (!interfaceIds.length) { res.status(400).json({ error: "请至少选择一个接口" }); return; }
+
+    const config = activeConfig(projectId);
+    if (!config) { res.status(400).json({ error: "未配置可用 LLM" }); return; }
+
+    const interfaces = (all("api_interfaces") as any[]).filter(
+      (r) => interfaceIds.includes(String(r.id)) && (!projectId || String(r.project_id || "") === projectId),
+    );
+    if (!interfaces.length) { res.status(404).json({ error: "所选接口不存在" }); return; }
+
+    // 登录接口（可选）：作为鉴权用例的登录前置步骤
+    const loginIface = loginInterfaceId
+      ? (all("api_interfaces") as any[]).find((r) => String(r.id) === loginInterfaceId)
+      : undefined;
+    const parseIface = (raw: any, fb: any) => {
+      if (raw === undefined || raw === null || raw === "") return fb;
+      if (typeof raw !== "string") return raw;
+      try { return JSON.parse(raw); } catch { return fb; }
+    };
+    const loginView = loginIface
+      ? { name: loginIface.name, method: loginIface.method, url: loginIface.url, headers: parseIface(loginIface.headers, []), params: parseIface(loginIface.params, []), body: parseIface(loginIface.body, {}) }
+      : null;
+
+    const system = activeSystemPrompt(projectId, "你是接口自动化测试专家，只输出 JSON。");
+    const store = createCaseStore(getDb());
+    const createdCases: Array<{ id: string; name: string; interfaceName: string }> = [];
+    const failures: Array<{ interfaceName: string; error: string }> = [];
+    let tokensUsed = 0;
+
+    for (const iface of interfaces) {
+      try {
+        const created = await generateCasesForOneInterface(projectId, iface, scopes, loginView, businessDescription, config, system, store);
+        createdCases.push(...created);
+      } catch (err: any) {
+        failures.push({ interfaceName: String(iface.name), error: err?.message || "生成失败" });
+      }
+    }
+
+    res.status(createdCases.length ? 201 : 400).json({
+      ok: createdCases.length > 0,
+      created: createdCases.length,
+      cases: createdCases,
+      failures,
+      tokensUsed,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "批量生成接口用例失败" });
+  }
+});
+
 export default router;

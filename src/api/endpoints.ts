@@ -85,6 +85,7 @@ export const API = {
     chatStream: `${BASE}/ai/chat/stream`,
     tokenUsage: `${BASE}/ai/token-usage`,
     generateApiCase: `${BASE}/ai/generate/api-case`,
+  generateApiCasesBatch: `${BASE}/ai/generate/api-cases-batch`,
     generateUiCase: `${BASE}/ai/generate/ui-case`,
     generateTestcase: `${BASE}/ai/generate/testcase`,
   },

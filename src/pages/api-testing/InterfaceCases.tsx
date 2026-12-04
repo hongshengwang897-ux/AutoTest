@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2, RefreshCw } from "lucide-react";
+import { Plus, Trash2, RefreshCw, Sparkles } from "lucide-react";
 import { autotestService } from "@/api/services";
 import { post, del } from "@/api/client";
 import { API } from "@/api/endpoints";
@@ -9,6 +9,7 @@ import { TextAction, Tag } from "@/components/ui/DataTable";
 import { PageHeader, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import { promptAction } from "@/components/PromptDialog";
+import AiGenerateCasesModal from "./AiGenerateCasesModal";
 import type { ApiInterface, ApiInterfaceCase } from "@/types/autotest";
 
 /** 页签 2：接口用例 — 单接口用例（precondition + 唯一 main） */
@@ -17,6 +18,7 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
   const [cases, setCases] = useState<ApiInterfaceCase[]>([]);
   const [activeId, setActiveId] = useState("");
   const [steps, setSteps] = useState<any[]>([]);
+  const [showAiGenerate, setShowAiGenerate] = useState(false);
 
   const load = async () => {
     const [iRes, cRes] = await Promise.all([
@@ -77,7 +79,10 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
       <aside className="w-60 shrink-0 rounded-lg border border-border/60 bg-bg-card p-2 flex flex-col">
         <div className="flex items-center justify-between px-1 py-1">
           <span className="text-xs font-semibold">单接口用例 ({cases.length})</span>
-          <button onClick={() => void createCase()} className="p-1 text-text-tertiary hover:text-accent" title="新建"><Plus className="w-3.5 h-3.5" /></button>
+          <div className="flex items-center gap-0.5">
+            <button onClick={() => setShowAiGenerate(true)} className="p-1 text-text-tertiary hover:text-accent" title="AI 批量生成接口测试用例"><Sparkles className="w-3.5 h-3.5" /></button>
+            <button onClick={() => void createCase()} className="p-1 text-text-tertiary hover:text-accent" title="新建"><Plus className="w-3.5 h-3.5" /></button>
+          </div>
         </div>
         <div className="flex-1 overflow-auto space-y-0.5">
           {cases.map((c) => (
@@ -119,6 +124,12 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
           {!activeId && <div className="py-10 text-center text-xs text-text-tertiary">请先选择或创建单接口用例</div>}
         </div>
       </section>
+      <AiGenerateCasesModal
+        open={showAiGenerate}
+        projectId={projectId}
+        onClose={() => setShowAiGenerate(false)}
+        onGenerated={() => { setActiveId(""); void load(); }}
+      />
     </div>
   );
 }

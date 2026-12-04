@@ -275,6 +275,15 @@ export const autotestService = {
   generateApiCase(payload: { projectId: string; interfaceId: string; environmentId?: string; userHint?: string }) {
     return post<{ caseId: string; attempts: number; finalStatus: string; reportId?: string }>(API.ai.generateApiCase, payload);
   },
+  /** AI 批量生成接口测试用例（对齐 WHartTest：生成范围/登录前置/业务描述） */
+  generateApiCasesBatch(payload: {
+    projectId: string; interfaceIds: string[]; scopes: Array<"basic" | "params">;
+    loginInterfaceId?: string; businessDescription?: string;
+  }, options?: { timeout?: number }) {
+    return post<{ ok: boolean; created: number; cases: Array<{ id: string; name: string; interfaceName: string }>; failures: Array<{ interfaceName: string; error: string }>; tokensUsed: number }>(
+      API.ai.generateApiCasesBatch, payload, options,
+    );
+  },
   /** AI 生成 UI 用例（SP4） */
   generateUiCase(payload: { projectId: string; pageId: string; userHint?: string }) {
     return post<{ caseId: string; pageStepId: string }>(API.ai.generateUiCase, payload);
