@@ -42,6 +42,14 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
 
   useEffect(() => { void load(); }, [load]);
 
+  // 执行为后台异步：存在「运行中」记录时每 3s 轮询刷新，全部终态后停止
+  useEffect(() => {
+    const hasRunning = items.some((e) => Number(e.status) === 1);
+    if (!hasRunning) return;
+    const timer = setInterval(() => { void load(); }, 3000);
+    return () => clearInterval(timer);
+  }, [items, load]);
+
   const toggleExpand = (id: string) => {
     setExpanded((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
   };
@@ -54,7 +62,8 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
     setRunning(true);
     try {
       const res = await autotestService.runUiBatch({ projectId, name: batchName || "批量执行", caseIds: [...selectedCaseIds] });
-      if (res.ok) toast.success(`批量完成：通过 ${res.data?.passed}/${res.data?.total}`);
+      // 批量为后台执行：提交后立即返回 batchId，结果在本页轮询刷新
+      if (res.ok) toast.success(`已提交批量执行（批次 ${res.data?.batchId}），完成后可在下方批次列表查看结果`);
       else toast.error(res.error || "批量执行失败");
       void load();
     } finally {

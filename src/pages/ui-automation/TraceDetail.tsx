@@ -6,9 +6,23 @@ import { useProjectStore } from "@/store/projectStore";
 import { toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Form";
 
-interface TraceStep { stepId: string; name: string; startedAt: string; endedAt: string; }
+interface TraceStep {
+  stepId: string; name: string; startedAt?: string; endedAt?: string;
+  status?: string; message?: string; duration?: number;
+}
 
-/** 执行 Trace 详情 — 步骤时间线 + 日志。路由参数名是 :id，故用 useParams 取。 */
+const STEP_STATUS_STYLE: Record<string, { dot: string; text: string; label: string }> = {
+  success: { dot: "bg-success border-success", text: "text-success", label: "成功" },
+  failed: { dot: "bg-danger border-danger", text: "text-danger", label: "失败" },
+  error: { dot: "bg-danger border-danger", text: "text-danger", label: "错误" },
+  skipped: { dot: "bg-text-tertiary border-text-tertiary", text: "text-text-tertiary", label: "跳过" },
+};
+
+function stepStyle(status?: string) {
+  return STEP_STATUS_STYLE[String(status || "")] || { dot: "border-accent bg-bg-card", text: "text-text-tertiary", label: "" };
+}
+
+/** 执行 Trace 详情 — 步骤时间线（状态/消息/耗时）+ 日志。路由参数名是 :id，故用 useParams 取。 */
 export default function TraceDetail() {
   const { id } = useParams<{ id: string }>();
   const executionId = id || "";
@@ -47,16 +61,23 @@ export default function TraceDetail() {
           <div className="py-8 text-center text-xs text-text-tertiary">无步骤数据</div>
         ) : (
           <ol className="space-y-1">
-            {steps.map((s, i) => (
-              <li key={s.stepId || i} className="relative border-l-2 border-accent/30 pl-4 py-1.5 hover:bg-bg-elevated/40 text-xs">
-                <span className="absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full border-2 border-accent bg-bg-card" />
-                <div className="flex items-center gap-2">
-                  <span className="w-5 shrink-0 text-text-tertiary font-mono">{i + 1}</span>
-                  <span className="flex-1 min-w-0 truncate">{s.name}</span>
-                  <span className="shrink-0 font-mono text-text-tertiary text-[11px]">{s.startedAt} → {s.endedAt}</span>
-                </div>
-              </li>
-            ))}
+            {steps.map((s, i) => {
+              const style = stepStyle(s.status);
+              return (
+                <li key={s.stepId || i} className="relative border-l-2 border-accent/30 pl-4 py-1.5 hover:bg-bg-elevated/40 text-xs">
+                  <span className={`absolute left-0 top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rounded-full border-2 ${style.dot}`} />
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 shrink-0 text-text-tertiary font-mono">{i + 1}</span>
+                    <span className="flex-1 min-w-0 truncate">{s.name}</span>
+                    {s.status && <span className={`shrink-0 font-medium ${style.text}`}>{style.label || s.status}</span>}
+                    {typeof s.duration === "number" && s.duration > 0 && (
+                      <span className="shrink-0 font-mono text-text-tertiary text-[11px]">{s.duration}ms</span>
+                    )}
+                  </div>
+                  {s.message && <div className="mt-0.5 pl-7 text-[11px] text-text-tertiary break-all">{s.message}</div>}
+                </li>
+              );
+            })}
           </ol>
         )}
       </section>

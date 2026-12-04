@@ -89,7 +89,7 @@ async function main() {
   await step("delete ai config", () =>
     j("DELETE", `/api/ai/configs/${aiConfig?.id}?projectId=${encodeURIComponent(projectId)}`));
 
-  // ── UI 自动化：模块 → 页面 → 元素 → 逆序删除 ──
+  // ── UI 自动化：模块 → 页面 → 元素 → 步骤 → 用例 → 提交执行 → 逆序删除 ──
   const uiModule = await step("create ui module", () =>
     j("POST", "/api/autotest/ui/modules", { projectId, name: "smoke-ui" }));
   const uiPage = await step("create ui page", () =>
@@ -99,6 +99,33 @@ async function main() {
       projectId, pageId: uiPage?.id ?? "", name: "smoke-el",
       locatorType: "css", locatorValue: "#smoke",
     }));
+  const uiPageStep = await step("create ui page step", () =>
+    j("POST", "/api/autotest/ui/page-steps", {
+      projectId, pageId: uiPage?.id ?? "", name: "smoke-step",
+    }));
+  const uiStepDetail = await step("create ui step detail", () =>
+    j("POST", "/api/autotest/ui/page-step-details", {
+      projectId, pageStepId: uiPageStep?.id ?? "", stepType: 0,
+      elementId: uiElement?.id ?? "", stepSort: 0, opeKey: "click", opeValue: "{}",
+    }));
+  const uiCase = await step("create ui testcase", () =>
+    j("POST", "/api/autotest/ui/testcases", { projectId, name: "smoke-ui-case", level: "P2", status: "draft" }));
+  const uiCaseStep = await step("create ui case step", () =>
+    j("POST", "/api/autotest/ui/case-step-details", {
+      projectId, testCaseId: uiCase?.id ?? "", pageStepId: uiPageStep?.id ?? "", caseSort: 0,
+    }));
+  // 真实执行为后台异步：提交后立即返回 executionId（status=1 执行中），结果回写执行记录
+  const uiRun = await step("run ui testcase", () =>
+    j("POST", `/api/autotest/ui/testcases/${uiCase?.id}/run`, { projectId }));
+  if (!uiRun?.executionId) throw new Error("UI 用例执行未返回 executionId");
+  await step("delete ui case step", () =>
+    j("DELETE", `/api/autotest/ui/case-step-details/${uiCaseStep?.id}?projectId=${encodeURIComponent(projectId)}`));
+  await step("delete ui testcase", () =>
+    j("DELETE", `/api/autotest/ui/testcases/${uiCase?.id}?projectId=${encodeURIComponent(projectId)}`));
+  await step("delete ui step detail", () =>
+    j("DELETE", `/api/autotest/ui/page-step-details/${uiStepDetail?.id}?projectId=${encodeURIComponent(projectId)}`));
+  await step("delete ui page step", () =>
+    j("DELETE", `/api/autotest/ui/page-steps/${uiPageStep?.id}?projectId=${encodeURIComponent(projectId)}`));
   await step("delete ui element", () =>
     j("DELETE", `/api/autotest/ui/elements/${uiElement?.id}?projectId=${encodeURIComponent(projectId)}`));
   await step("delete ui page", () =>

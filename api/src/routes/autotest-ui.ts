@@ -3,7 +3,7 @@ import { crudRouter } from "./autotest-entities.js";
 import { createEntityStore } from "./autotest-api-store.js";
 import { getDb, all } from "../data/db.js";
 import { now } from "../data/db-util.js";
-import { runUiCase } from "./autotest-ui-runner.js";
+import { startUiCaseExecution, startUiBatchExecution } from "./autotest-ui-executor.js";
 
 const router = Router();
 const elementStore = createEntityStore(getDb(), "ui_elements");
@@ -116,48 +116,40 @@ router.delete("/env-configs/:id", (req, res) => {
 
 // ── 运行端点 ──
 
-/** POST /testcases/:id/run — 执行单个 UI 用例，产出一条 ui_executions 行 */
+/** POST /testcases/:id/run — 后台执行单个 UI 用例，立即返回 executionId（status=1 执行中） */
 router.post("/testcases/:id/run", (req, res) => {
   const db = getDb();
   const projectId = pid(req);
   const id = req.params.id;
   const caseRow = db.prepare("SELECT * FROM ui_testcases WHERE id=? AND project_id=?").get(id, projectId) as Record<string, any> | undefined;
   if (!caseRow) { res.status(404).json({ error: "not found" }); return; }
-  let envConfig: unknown = {};
   const envConfigId = String(req.body?.environmentConfigId || caseRow.env_config_id || "");
-  if (envConfigId) {
-    envConfig = db.prepare("SELECT * FROM ui_env_configs WHERE id=? AND project_id=?").get(envConfigId, projectId) || {};
-  }
-  // TODO(SP5+): 接入 case-execution 引擎真实执行；当前为 dry-run 装配 + 记录层
-  const execution = runUiCase(db, projectId, id, { envConfig, triggerType: "manual" });
+  const execution = startUiCaseExecution(db, projectId, id, {
+    envConfigId,
+    triggerType: "manual",
+    browserType: String(req.body?.browserType || "chromium"),
+    headless: req.body?.headless !== false,
+    failFast: !!req.body?.failFast,
+  });
   res.json({ executionId: execution.id, status: execution.status });
 });
 
-/** POST /batch-run — 批量执行多个用例，产出 ui_batch_executions + 关联 ui_executions */
+/** POST /batch-run — 批量执行，立即返回 batchId；全部用例终态后回写批次统计 */
 router.post("/batch-run", (req, res) => {
   const db = getDb();
   const projectId = pid(req);
   const name = String(req.body?.name || "批量执行");
   const caseIds: string[] = Array.isArray(req.body?.caseIds) ? req.body.caseIds.map(String) : [];
-  const batchStore = createEntityStore(db, "ui_batch_executions");
-  const batch = batchStore.create({
-    projectId, name,
-    totalCases: caseIds.length, passedCases: 0, failedCases: 0,
-    status: 0, triggerType: "manual", startTime: now(),
+  if (!caseIds.length) { res.status(400).json({ error: "caseIds 不能为空" }); return; }
+  const batch = startUiBatchExecution(db, projectId, name, caseIds, {
+    envConfigId: String(req.body?.environmentConfigId || ""),
+    triggerType: "manual",
+    browserType: String(req.body?.browserType || "chromium"),
+    headless: req.body?.headless !== false,
+    failFast: !!req.body?.failFast,
+    concurrency: Number(req.body?.concurrency) || 1,
   });
-  let passed = 0;
-  let failed = 0;
-  for (const cid of caseIds) {
-    const caseRow = db.prepare("SELECT * FROM ui_testcases WHERE id=? AND project_id=?").get(cid, projectId) as Record<string, any> | undefined;
-    if (!caseRow) { failed += 1; continue; }
-    runUiCase(db, projectId, cid, { batchId: batch.id, triggerType: "manual" });
-    passed += 1; // dry-run 恒成功
-  }
-  batchStore.update(projectId, batch.id, {
-    status: 4, passedCases: passed, failedCases: failed,
-    totalCases: caseIds.length, endTime: now(),
-  });
-  res.json({ batchId: batch.id, passed, failed, total: caseIds.length });
+  res.json({ batchId: batch.id, total: caseIds.length, status: batch.status });
 });
 
 // ── 执行机注册 / 心跳 ──
