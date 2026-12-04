@@ -3,7 +3,7 @@ import { Send, Save, RefreshCw, Copy, CheckCircle2, XCircle, Loader2 } from "luc
 import { Button, TextInput, Select } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import {
-  KeyValueEditor, BodyEditor, AssertEditor, HooksEditor, ExtractEditor, type KeyValueItem,
+  KeyValueEditor, BodyEditor, AssertEditor, HooksEditor, ExtractEditor, VariablesEditor, type KeyValueItem,
 } from "@/components/api/InterfaceConfigTabs";
 import type { ApiInterface, ApiModule } from "@/types/autotest";
 
@@ -14,6 +14,7 @@ const CONFIG_TABS = [
   { key: "path_params", label: "Path Params" },
   { key: "body", label: "Body" },
   { key: "auth", label: "Auth" },
+  { key: "variables", label: "Variables" },
   { key: "setup_hooks", label: "Setup Hooks" },
   { key: "teardown_hooks", label: "Teardown Hooks" },
   { key: "extract", label: "Extract" },
@@ -35,7 +36,11 @@ export interface InterfaceDraft {
   setupHooks: string[];
   teardownHooks: string[];
   extract: Record<string, string>;
+  /** 提取元信息：变量名 → { source: "response" | "request" } */
+  extractMeta: Record<string, { source?: "response" | "request"; [k: string]: any }>;
   validators: Array<Record<string, any>>;
+  /** 接口级变量（执行时注入） */
+  variables: Record<string, string>;
 }
 
 export interface RunResult {
@@ -71,10 +76,12 @@ export function toDraft(row: ApiInterface): InterfaceDraft {
     params: parseJson<KeyValueItem[]>(row.params, []),
     pathParams: parseJson<KeyValueItem[]>(row.pathParams, []),
     body,
-    setupHooks: [],
-    teardownHooks: [],
-    extract: {},
-    validators: [],
+    setupHooks: parseJson<string[]>(row.setupHooks, []),
+    teardownHooks: parseJson<string[]>(row.teardownHooks, []),
+    extract: parseJson<Record<string, string>>(row.extract, {}),
+    extractMeta: parseJson<Record<string, { source?: "response" | "request"; [k: string]: any }>>(row.extractMeta, {}),
+    validators: parseJson<Array<Record<string, any>>>(row.validators, []),
+    variables: parseJson<Record<string, string>>(row.variables, {}),
   };
 }
 
@@ -303,9 +310,10 @@ export default function InterfaceDetail({
               {tab === "path_params" && <KeyValueEditor items={draft.pathParams} onChange={(pathParams) => patch({ pathParams })} keyPlaceholder="路径参数名" />}
               {tab === "body" && <BodyEditor body={draft.body} onChange={(body) => patch({ body })} />}
               {tab === "auth" && <div className="py-16 text-center text-xs text-text-tertiary">暂未实现认证配置</div>}
+              {tab === "variables" && <VariablesEditor variables={draft.variables} onChange={(variables) => patch({ variables })} />}
               {tab === "setup_hooks" && <HooksEditor hooks={draft.setupHooks} onChange={(setupHooks) => patch({ setupHooks })} kind="setup" />}
               {tab === "teardown_hooks" && <HooksEditor hooks={draft.teardownHooks} onChange={(teardownHooks) => patch({ teardownHooks })} kind="teardown" />}
-              {tab === "extract" && <ExtractEditor extract={draft.extract} onChange={(extract) => patch({ extract })} />}
+              {tab === "extract" && <ExtractEditor extract={draft.extract} extractMeta={draft.extractMeta} onChange={(extract) => patch({ extract })} onMetaChange={(extractMeta) => patch({ extractMeta })} />}
               {tab === "assert" && <AssertEditor validators={draft.validators} onChange={(validators) => patch({ validators })} />}
             </div>
           </>

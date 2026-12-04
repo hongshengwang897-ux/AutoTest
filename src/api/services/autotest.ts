@@ -131,8 +131,14 @@ export const autotestService = {
     url?: string;
     headers?: Array<{ key: string; value: string; enabled?: boolean }>;
     params?: Array<{ key: string; value: string; enabled?: boolean }>;
+    pathParams?: Array<{ key: string; value: string; enabled?: boolean }>;
+    body?: { type: string; content: any };
     validators?: Array<Record<string, any>>;
     variables?: Record<string, string>;
+    setupHooks?: string[];
+    teardownHooks?: string[];
+    extract?: Record<string, string>;
+    extractMeta?: Record<string, { source?: "response" | "request"; [k: string]: any }>;
   }) {
     return post<{
       status_code: number | null;

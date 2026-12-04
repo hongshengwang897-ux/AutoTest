@@ -9,7 +9,7 @@ import { createId, now } from "../data/db-util.js";
 
 /** 各表的 JSON 字段（读取时 JSON.parse，写入时 JSON.stringify） */
 const JSON_FIELDS: Record<string, string[]> = {
-  api_interfaces: ["headers", "params", "path_params", "body", "sql_params", "constraints", "file_ids"],
+  api_interfaces: ["headers", "params", "path_params", "body", "sql_params", "constraints", "file_ids", "setup_hooks", "teardown_hooks", "variables", "validators", "extract", "extract_meta"],
   api_testcases: ["config", "tags", "file_ids"],
   api_testcase_steps: ["interface_data", "config", "sync_fields"],
   api_interface_cases: ["config"],

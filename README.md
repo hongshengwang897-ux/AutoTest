@@ -102,6 +102,7 @@ SQLite 单文件（`api/data/app.db`）。**基础表 15 张**（下表），另
 
 - 接口自动化与 UI 自动化按 AutoTest 功能模型重构（模块树/接口定义/两类用例/步骤快照/任务报告；页面/元素/页面步骤/执行机/Trace）。
 - 旧数据迁移：`cd api && npm run build && node dist/migrate-autotest.js`（可重复执行；回滚调用 rollbackMigration 或按 source_table 清理）。
+- **接口执行引擎（WHartTest 对齐）**：`api_interfaces` 表新增 `setup_hooks`/`teardown_hooks`/`variables`/`validators`/`extract`/`extract_meta` 六列（幂等补列，老库自动迁移）。执行器 `api-test-runner.ts` 支持路径参数替换（`{param}` / `:param`）、变量模板（`{{var}}` / `${var}` / `$var`）、**前后置 hook**（`node:vm` 受限沙箱执行，可注入自定义函数）、请求体类型扩展（none/json/text/form/form-data/binary），断言**比较器补齐至 18 种**（对齐 httprunner：eq/ne/gt/ge/gte/lt/le/lte/contains/contained_by/type_match/regex_match/startswith/endswith/str_eq/length_*），提取规则支持 `extract_meta.source`（response/request）。接口详情页新增 Variables / Setup Hooks / Teardown Hooks / Extract / Assert 配置页签并持久化。纯函数逻辑（路径参数、hook、提取 source）抽到 `api/src/autotest/payloads.ts`。
 - **AI 能力**：在「AI 能力 → LLM 配置」页配置 OpenAI 兼容 API（支持连接测试、从 API 自动获取模型列表），含提示词管理（内置 11 条测试平台模板库：需求评审/用例设计/用例评审等，可一键导入）与多会话对话——支持 **SSE 流式输出**、会话标题自动生成、会话批量删除；**Token 用量独立统计**（按天/按模块汇总，近 7 天展示，不随会话删除丢失）。接口管理页的「AI 生成」可基于接口定义生成用例并自动试跑修复（≤5 次）；页面管理的「AI 生成」可基于页面元素生成 UI 页面步骤与用例；**测试用例管理的「AI 生成」可基于需求描述智能生成功能用例**（预览 → 编辑 → 勾选 → 入库）。API Key 仅落库、接口不回传明文。
 - **任务中心**（`/task-center`）：按项目配置定时任务，支持 UI 自动化 / 接口任务套件两类模块、一次性/每小时/每天/每周四种调度策略、失败重试、UI 失败自愈；可启用/关闭/立即执行，并查看执行记录与日志。服务启动自动恢复运行中的任务调度。
 - **测试用例**（`/testcases`）：功能测试用例管理——5 级模块树、7 种测试类型（冒烟/功能/边界/异常/权限/安全/兼容）、P0-P3 等级、用例审核状态流转（待审核/通过/优化/优化待审核/不可用）、测试套件（组合用例 + 最大并发数）、Excel 导入导出（内置字段映射模板，模块按名称自动创建）、批量操作（创建/编辑/移动/删除/导出选中）。

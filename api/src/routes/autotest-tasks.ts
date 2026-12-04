@@ -12,7 +12,7 @@ export function toApiTestDefinition(step: { name?: string; interfaceData?: any }
   const data = step.interfaceData || {};
   const assertions: ApiAssertion[] = (data.validators || []).map((v: any): ApiAssertion | null => {
     if (!v || typeof v !== "object") return null;
-    // AutoTest 风格：[{"eq": ["status_code", 200]}]；兼容旧 {source,operator,expected}
+    // AutoTest 风格：[{"eq": ["status_code", 200]}]；兼容旧 {source,operator,expected} 与 {check,expect,comparator}
     if (v.eq && Array.isArray(v.eq)) {
       const [target, expected] = v.eq;
       if (String(target) === "status_code" || String(target) === "status") {
@@ -21,8 +21,21 @@ export function toApiTestDefinition(step: { name?: string; interfaceData?: any }
       return { source: "json", operator: "equals", target: String(target), expected: String(expected) };
     }
     if (v.source && v.operator) return v as ApiAssertion;
+    if (v.check && v.expect) {
+      const t = String(v.check);
+      return {
+        source: t === "status_code" || t === "status" ? "status" : "json",
+        operator: mapComparator(v.comparator || v.assert || "equals") as ApiAssertion["operator"],
+        target: t === "status_code" || t === "status" ? undefined : t,
+        expected: String(v.expect),
+      };
+    }
     return null;
   }).filter(Boolean) as ApiAssertion[];
+
+  // 提取规则：extract 为 {variable: path}，extract_meta 可选 source
+  const extract = data.extract && typeof data.extract === "object" ? data.extract : {};
+  const extractMeta = data.extract_meta && typeof data.extract_meta === "object" ? data.extract_meta : {};
 
   return {
     name: step.name || "AutoTest 步骤",
@@ -30,12 +43,31 @@ export function toApiTestDefinition(step: { name?: string; interfaceData?: any }
     url: String(data.url || ""),
     headers: Array.isArray(data.headers) ? data.headers : [],
     queryParams: Array.isArray(data.params) ? data.params : [],
+    pathParams: Array.isArray(data.pathParams) ? data.pathParams : [],
     bodyType: data.body && typeof data.body === "object" ? "json" : "none",
     body: typeof data.body === "string" ? data.body : data.body ? JSON.stringify(data.body) : "",
     variables: data.variables && typeof data.variables === "object" ? data.variables : {},
     assertions: assertions.length ? assertions : [{ source: "status", operator: "equals", expected: "200" }],
     environmentId: data.environmentId || "",
+    setupHooks: Array.isArray(data.setupHooks) ? data.setupHooks : [],
+    teardownHooks: Array.isArray(data.teardownHooks) ? data.teardownHooks : [],
+    extractions: Object.entries(extract).map(([variable, path]) => ({ variable, path: String(path), scope: "case" })),
+    extractMeta,
   };
+}
+
+/** 比较器映射：httprunner/AutoTest 名称 → 本地 AssertionOperator（含 18 种别名） */
+function mapComparator(comparator: string): string {
+  const map: Record<string, string> = {
+    eq: "equals", ne: "not_equals", contains: "contains",
+    gt: "greater_than", ge: "gte", gte: "gte", lt: "less_than", le: "lte", lte: "lte",
+    regex_match: "regex_match", type_match: "type_match",
+    startswith: "startswith", endswith: "endswith", str_eq: "str_eq",
+    length_equal: "length_equal", length_greater_than: "length_greater_than",
+    length_less_than: "length_less_than", length_greater_or_equals: "length_greater_or_equals",
+    length_less_or_equals: "length_less_or_equals",
+  };
+  return map[String(comparator).toLowerCase()] || String(comparator).toLowerCase();
 }
 
 export function shouldStop(failFast: boolean, status: string): boolean {

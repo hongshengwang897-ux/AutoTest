@@ -26,6 +26,7 @@ describe("autotest types", () => {
       ...base, id: "i1", moduleId: "", name: "login", type: "http", method: "POST", url: "/api/login",
       headers: "[]", params: "[]", pathParams: "[]", body: "{}", sqlMethod: "", sql: "", sqlParams: "[]",
       sqlSize: 0, status: "自测中", constraints: "{}", fileIds: [],
+      setupHooks: [], teardownHooks: [], variables: {}, validators: [], extract: {}, extractMeta: {},
     };
     const tc: ApiTestcase = {
       ...base, id: "t1", groupId: "", name: "case", description: "", priority: "P2", config: "{}", tags: [], fileIds: [],

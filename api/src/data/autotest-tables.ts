@@ -35,7 +35,7 @@ const STATEMENTS: string[] = [
 
   // ── 接口自动化 ──
   `CREATE TABLE IF NOT EXISTS api_modules (${COMMON}, name TEXT NOT NULL, parent_id TEXT DEFAULT '', level INTEGER DEFAULT 1, sort_order INTEGER DEFAULT 0, description TEXT DEFAULT '')`,
-  `CREATE TABLE IF NOT EXISTS api_interfaces (${COMMON}, module_id TEXT DEFAULT '', name TEXT NOT NULL, type TEXT DEFAULT 'http', method TEXT DEFAULT 'GET', url TEXT DEFAULT '', headers TEXT DEFAULT '[]', params TEXT DEFAULT '[]', path_params TEXT DEFAULT '[]', body TEXT DEFAULT '{}', sql_method TEXT DEFAULT '', sql TEXT DEFAULT '', sql_params TEXT DEFAULT '[]', sql_size INTEGER DEFAULT 0, status TEXT DEFAULT '', constraints TEXT DEFAULT '{}', file_ids TEXT DEFAULT '[]')`,
+  `CREATE TABLE IF NOT EXISTS api_interfaces (${COMMON}, module_id TEXT DEFAULT '', name TEXT NOT NULL, type TEXT DEFAULT 'http', method TEXT DEFAULT 'GET', url TEXT DEFAULT '', headers TEXT DEFAULT '[]', params TEXT DEFAULT '[]', path_params TEXT DEFAULT '[]', body TEXT DEFAULT '{}', sql_method TEXT DEFAULT '', sql TEXT DEFAULT '', sql_params TEXT DEFAULT '[]', sql_size INTEGER DEFAULT 0, status TEXT DEFAULT '', constraints TEXT DEFAULT '{}', file_ids TEXT DEFAULT '[]', setup_hooks TEXT DEFAULT '[]', teardown_hooks TEXT DEFAULT '[]', variables TEXT DEFAULT '{}', validators TEXT DEFAULT '[]', extract TEXT DEFAULT '{}', extract_meta TEXT DEFAULT '{}')`,
   `CREATE TABLE IF NOT EXISTS api_testcases (${COMMON}, group_id TEXT DEFAULT '', name TEXT NOT NULL, description TEXT DEFAULT '', priority TEXT DEFAULT 'P2', config TEXT DEFAULT '{}', tags TEXT DEFAULT '[]', file_ids TEXT DEFAULT '[]')`,
   `CREATE TABLE IF NOT EXISTS api_testcase_steps (${COMMON}, testcase_id TEXT DEFAULT '', step_order INTEGER DEFAULT 0, name TEXT DEFAULT '', interface_data TEXT DEFAULT '{}', config TEXT DEFAULT '{}', origin_interface_id TEXT DEFAULT '', sync_fields TEXT DEFAULT '[]', last_sync_time TEXT DEFAULT '')`,
   `CREATE TABLE IF NOT EXISTS api_interface_cases (${COMMON}, interface_id TEXT DEFAULT '', name TEXT NOT NULL, priority TEXT DEFAULT 'P2', config TEXT DEFAULT '{}')`,
@@ -118,4 +118,11 @@ export function createAutotestTables(db: DatabaseSync): void {
   patchColumn(db, "schedules", "auto_heal_enabled", "INTEGER DEFAULT 0");
   patchColumn(db, "schedules", "heal_case_limit", "INTEGER DEFAULT 0");
   patchColumn(db, "schedules", "actuator_id", "TEXT DEFAULT ''");
+  // api_interfaces 完整度：WHartTest 对齐（setup/teardown hooks、variables、validators、extract、extract_meta）
+  patchColumn(db, "api_interfaces", "setup_hooks", "TEXT DEFAULT '[]'");
+  patchColumn(db, "api_interfaces", "teardown_hooks", "TEXT DEFAULT '[]'");
+  patchColumn(db, "api_interfaces", "variables", "TEXT DEFAULT '{}'");
+  patchColumn(db, "api_interfaces", "validators", "TEXT DEFAULT '[]'");
+  patchColumn(db, "api_interfaces", "extract", "TEXT DEFAULT '{}'");
+  patchColumn(db, "api_interfaces", "extract_meta", "TEXT DEFAULT '{}'");
 }

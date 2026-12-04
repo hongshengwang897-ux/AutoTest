@@ -9,6 +9,49 @@ export interface KeyValueItem {
   enabled?: boolean;
 }
 
+/** 接口级变量编辑器（变量名 → 值，执行时注入 variables 作用域） */
+export function VariablesEditor({
+  variables, onChange,
+}: {
+  variables: Record<string, string>;
+  onChange: (variables: Record<string, string>) => void;
+}) {
+  const entries = Object.entries(variables || {});
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  return (
+    <div className="p-4 space-y-3">
+      {entries.length > 0 && (
+        <div className="grid grid-cols-[1fr_1fr_28px] gap-2 mb-1.5 text-[11px] text-text-tertiary">
+          <span>变量名</span>
+          <span>变量值</span>
+          <span />
+        </div>
+      )}
+      {entries.map(([key, val]) => (
+        <div key={key} className="grid grid-cols-[1fr_1fr_28px] gap-2 items-center">
+          <TextInput value={key} onChange={(e) => { const next = { ...variables }; delete next[key]; next[e.target.value] = val; onChange(next); }} className="font-mono" />
+          <TextInput value={String(val)} onChange={(e) => onChange({ ...variables, [key]: e.target.value })} className="font-mono" />
+          <button onClick={() => { const next = { ...variables }; delete next[key]; onChange(next); }} className="p-1 text-text-tertiary hover:text-danger">
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      ))}
+      <div className="flex gap-2 items-center">
+        <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder="变量名" className="flex-1 font-mono" />
+        <TextInput value={value} onChange={(e) => setValue(e.target.value)} placeholder="变量值" className="flex-1 font-mono" />
+        <button
+          onClick={() => { if (name.trim()) { onChange({ ...variables, [name.trim()]: value }); setName(""); setValue(""); } }}
+          className="shrink-0 rounded-md bg-bg-elevated border border-border/60 px-2.5 py-1.5 text-[11px] text-text-secondary hover:text-text"
+        >
+          添加
+        </button>
+      </div>
+      {entries.length === 0 && <div className="py-4 text-center text-[11px] text-text-tertiary">暂无接口变量</div>}
+    </div>
+  );
+}
+
 /** 键值行编辑器（Headers / Params / Path Params 通用） */
 export function KeyValueEditor({
   items, onChange, keyPlaceholder = "名称", valuePlaceholder = "值",
@@ -219,29 +262,48 @@ export function HooksEditor({
 
 /** 变量提取编辑器（extract：{变量名: JSON路径}） */
 export function ExtractEditor({
-  extract, onChange,
+  extract, extractMeta = {}, onChange, onMetaChange,
 }: {
   extract: Record<string, string>;
+  extractMeta?: Record<string, { source?: "response" | "request"; [k: string]: any }>;
   onChange: (extract: Record<string, string>) => void;
+  onMetaChange?: (meta: Record<string, { source?: "response" | "request"; [k: string]: any }>) => void;
 }) {
   const entries = Object.entries(extract || {});
   const [name, setName] = useState("");
   const [path, setPath] = useState("");
 
+  const setSource = (key: string, source: "response" | "request") => {
+    onMetaChange?.({ ...(extractMeta || {}), [key]: { ...(extractMeta?.[key] || {}), source } });
+  };
+  const removeEntry = (key: string) => {
+    const next = { ...extract }; delete next[key]; onChange(next);
+    if (onMetaChange) { const meta = { ...(extractMeta || {}) }; delete meta[key]; onMetaChange(meta); }
+  };
+
   return (
     <div className="p-4 space-y-3">
       {entries.length > 0 && (
-        <div className="grid grid-cols-[1fr_1fr_28px] gap-2 mb-1.5 text-[11px] text-text-tertiary">
+        <div className="grid grid-cols-[1fr_1fr_110px_28px] gap-2 mb-1.5 text-[11px] text-text-tertiary">
           <span>变量名</span>
           <span>JSON 路径</span>
+          <span>来源</span>
           <span />
         </div>
       )}
       {entries.map(([key, value]) => (
-        <div key={key} className="grid grid-cols-[1fr_1fr_28px] gap-2 items-center">
+        <div key={key} className="grid grid-cols-[1fr_1fr_110px_28px] gap-2 items-center">
           <TextInput value={key} onChange={(e) => { const next = { ...extract }; delete next[key]; next[e.target.value] = value; onChange(next); }} className="font-mono" />
           <TextInput value={String(value)} onChange={(e) => onChange({ ...extract, [key]: e.target.value })} className="font-mono" placeholder="data.token" />
-          <button onClick={() => { const next = { ...extract }; delete next[key]; onChange(next); }} className="p-1 text-text-tertiary hover:text-danger">
+          <Select
+            value={extractMeta?.[key]?.source || "response"}
+            onChange={(e) => setSource(key, e.target.value as "response" | "request")}
+            className="font-mono"
+          >
+            <option value="response">response</option>
+            <option value="request">request</option>
+          </Select>
+          <button onClick={() => removeEntry(key)} className="p-1 text-text-tertiary hover:text-danger">
             <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>

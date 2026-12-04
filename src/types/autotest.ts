@@ -113,6 +113,17 @@ export interface ApiInterface extends EntityBase {
   status: string;
   constraints: string;
   fileIds: string[];
+  /** WHartTest 对齐：前后置 hook（httprunner 风格字符串数组，如 ["${setup_hook_xxx()}"]） */
+  setupHooks: string[];
+  teardownHooks: string[];
+  /** 接口级变量（变量名 → 值），供执行时注入 */
+  variables: Record<string, string>;
+  /** 断言列表：AutoTest 风格 [{"eq":["status_code",200]}] 或 {check,expect,comparator} 结构 */
+  validators: Array<Record<string, any>>;
+  /** 提取规则：变量名 → jmespath/点路径表达式 */
+  extract: Record<string, string>;
+  /** 提取元信息：变量名 → { source: "response" | "request", ... } */
+  extractMeta: Record<string, { source?: "response" | "request"; [k: string]: any }>;
 }
 
 export interface ApiTestcase extends EntityBase {

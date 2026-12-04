@@ -177,7 +177,13 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
         pathParams: JSON.stringify(draft.pathParams),
         body: JSON.stringify(draft.body),
         constraints: JSON.stringify(activeInterface?.constraints || {}),
-      };
+        setupHooks: draft.setupHooks || [],
+        teardownHooks: draft.teardownHooks || [],
+        variables: draft.variables || {},
+        validators: draft.validators || [],
+        extract: draft.extract || {},
+        extractMeta: draft.extractMeta || {},
+      } as Partial<ApiInterface>;
       const res = activeId
         ? await autotestService.apiInterfaces.update(activeId, payload)
         : await autotestService.apiInterfaces.create(payload);
@@ -198,7 +204,14 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
       url: d.url,
       headers: d.headers,
       params: d.params,
+      pathParams: d.pathParams,
+      body: d.body,
+      variables: d.variables,
       validators: d.validators,
+      setupHooks: d.setupHooks,
+      teardownHooks: d.teardownHooks,
+      extract: d.extract,
+      extractMeta: d.extractMeta,
     });
     if (!res.ok) { toast.error(res.error || "调试失败"); return null; }
     return res.data as unknown as RunResult;

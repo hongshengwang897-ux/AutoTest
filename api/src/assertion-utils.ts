@@ -5,6 +5,11 @@
 
 export type AssertionSource = "status" | "body" | "header" | "json";
 
+/**
+ * 断言操作符 —— 对齐 WHartTest `api_interfaces/validators.py` 的 18 种比较器。
+ * 既有 9 种保持不变；新增 gte/lte/type_match/regex_match/startswith/endswith/
+ * str_eq/length_equal/length_greater_than/length_less_than/length_greater_or_equals/length_less_or_equals。
+ */
 export type AssertionOperator =
   | "equals"
   | "not_equals"
@@ -14,7 +19,20 @@ export type AssertionOperator =
   | "not_exists"
   | "matches"
   | "greater_than"
-  | "less_than";
+  | "less_than"
+  // WHartTest 对齐新增
+  | "gte"
+  | "lte"
+  | "type_match"
+  | "regex_match"
+  | "startswith"
+  | "endswith"
+  | "str_eq"
+  | "length_equal"
+  | "length_greater_than"
+  | "length_less_than"
+  | "length_greater_or_equals"
+  | "length_less_or_equals";
 
 export interface ApiAssertionDefinition {
   source: AssertionSource;
@@ -27,12 +45,19 @@ const NESTED_QUANTIFIER = /(\([^)]*[+*][^)]*\)[+*])/;
 const MAX_REGEX_LENGTH = 200;
 
 /**
- * 渲染 {{key}} 模板变量
+ * 渲染 {{key}} 模板变量（兼容 ${key} 与 $key 前缀引用）
  */
 export function renderTemplate(value: string, variables: Record<string, string>): string {
-  return value.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (original, key: string) =>
+  let out = value.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (original, key: string) =>
     Object.prototype.hasOwnProperty.call(variables, key) ? String(variables[key]) : original
   );
+  out = out.replace(/\$\{([\w.-]+)\}/g, (original, key: string) =>
+    Object.prototype.hasOwnProperty.call(variables, key) ? String(variables[key]) : original
+  );
+  out = out.replace(/^\$([\w.-]+)$/, (original, key: string) =>
+    Object.prototype.hasOwnProperty.call(variables, key) ? String(variables[key]) : original
+  );
+  return out;
 }
 
 /**
@@ -103,6 +128,43 @@ export function compare(actual: unknown, operator: AssertionOperator, expected: 
       return Number(actual) > Number(expected);
     case "less_than":
       return Number(actual) < Number(expected);
+    case "gte":
+      return Number(actual) >= Number(expected);
+    case "lte":
+      return Number(actual) <= Number(expected);
+    case "type_match": {
+      // 对齐 httprunner：actual 的 Python 类型名应与 expected 描述一致（如 "int"/"str"/"list"/"dict"/"bool"/"float"/"None"）
+      const want = normalizeTypeName(String(expected));
+      const got = typeName(actual);
+      return got === want;
+    }
+    case "regex_match": {
+      if (typeof expected !== "string" || expected.length === 0) return false;
+      if (expected.length > MAX_REGEX_LENGTH) return false;
+      if (NESTED_QUANTIFIER.test(expected)) return false;
+      try {
+        return new RegExp(expected).test(actualText);
+      } catch {
+        return false;
+      }
+    }
+    case "startswith":
+      return actualText.startsWith(expected);
+    case "endswith":
+      return actualText.endsWith(expected);
+    case "str_eq":
+      // 严格字符串相等（不经过 displayValue 的引号化处理之外，直接比较原值）
+      return String(actual) === String(expected);
+    case "length_equal":
+      return lengthOf(actual) === Number(expected);
+    case "length_greater_than":
+      return lengthOf(actual) > Number(expected);
+    case "length_less_than":
+      return lengthOf(actual) < Number(expected);
+    case "length_greater_or_equals":
+      return lengthOf(actual) >= Number(expected);
+    case "length_less_or_equals":
+      return lengthOf(actual) <= Number(expected);
     case "matches": {
       if (typeof expected !== "string" || expected.length === 0) return false;
       if (expected.length > MAX_REGEX_LENGTH) return false;
@@ -116,6 +178,35 @@ export function compare(actual: unknown, operator: AssertionOperator, expected: 
     default:
       return false;
   }
+}
+
+/** 取值的类型名（与 httprunner type_match 语义对齐：Python 内置类型名） */
+export function typeName(value: unknown): string {
+  if (value === null) return "None";
+  if (Array.isArray(value)) return "list";
+  const t = typeof value;
+  if (t === "number") return Number.isInteger(value) ? "int" : "float";
+  if (t === "object") return "dict";
+  if (t === "boolean") return "bool";
+  return "str"; // string
+}
+
+/** type_match 期望值别名归一化：str/string → str；bool/boolean → bool；None/NoneType → None */
+function normalizeTypeName(name: string): string {
+  const n = String(name).toLowerCase();
+  if (n === "string") return "str";
+  if (n === "boolean") return "bool";
+  if (n === "none" || n === "nonetype") return "None";
+  if (n === "integer") return "int";
+  return n;
+}
+
+/** 取长度：字符串按字符数，数组按元素数，对象按键数；其余 0 */
+export function lengthOf(value: unknown): number {
+  if (typeof value === "string") return value.length;
+  if (Array.isArray(value)) return value.length;
+  if (value && typeof value === "object") return Object.keys(value).length;
+  return 0;
 }
 
 /**

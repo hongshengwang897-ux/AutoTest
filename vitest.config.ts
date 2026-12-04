@@ -10,7 +10,7 @@ export default defineConfig({
     environmentMatchGlobs: [
       ['src/**', 'jsdom'],
     ],
-    exclude: ['**/node_modules/**', '**/dist/**', '**/.git/**'],
+    exclude: ['**/node_modules/**', '**/dist/**', '**/.git/**', '**/.tmp-build/**'],
     setupFiles: [],
     globals: true,
   },
