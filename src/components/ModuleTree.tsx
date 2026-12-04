@@ -141,12 +141,21 @@ export default function ModuleTree({
         <div className={`group relative flex items-center rounded-md pr-1 transition-colors ${selectedId === node.id ? "bg-accent/10" : "hover:bg-bg-elevated/70"}`}>
           {/* show-line 连接线 */}
           <div className="absolute left-[13px] top-0 h-full w-px bg-border/50" aria-hidden />
-          <button type="button" onClick={() => toggle(node.id)} disabled={!hasChildren}
+          <button type="button" onClick={() => {
+            const willExpand = collapsed.has(node.id);
+            toggle(node.id);
+            // 展开文件夹的同时选中该模块，右侧接口列表随之过滤（否则「展开但列表不过滤」不符合直觉）
+            if (willExpand) onSelect?.(node.id);
+          }} disabled={!hasChildren}
             className={`relative z-10 flex h-7 w-7 shrink-0 items-center justify-center bg-bg-card text-text-tertiary disabled:opacity-0 ${hasChildren ? "" : "opacity-0"}`}
             aria-label={expanded ? "折叠" : "展开"}>
             <ChevronRight className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-90" : ""}`} />
           </button>
-          <button type="button" onClick={() => onSelect?.(node.id)}
+          <button type="button" onClick={() => {
+            onSelect?.(node.id);
+            // 选中模块时自动展开其子节点，方便直接看到下级
+            setCollapsed((prev) => { const next = new Set(prev); next.delete(node.id); return next; });
+          }}
             className={`relative z-10 flex min-w-0 flex-1 items-center gap-1.5 bg-bg-card py-1.5 text-left text-xs ${selectedId === node.id ? "font-medium text-accent" : "text-text-secondary"}`}>
             {expanded ? <FolderOpen className="h-4 w-4 shrink-0 text-accent" /> : <Folder className="h-4 w-4 shrink-0 text-text-tertiary" />}
             <span className="min-w-0 flex-1 truncate">{node.name}</span>
