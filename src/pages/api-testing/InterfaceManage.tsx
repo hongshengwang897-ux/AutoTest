@@ -275,6 +275,11 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-text-tertiary">{selectedModuleName} · 共 {filteredItems.length} 条</span>
+            {/* 全局调试环境：页面级选择一次，列表/详情所有接口共用（environments 表，与执行链路一致） */}
+            <Select value={environmentId} onChange={(e) => setEnvironmentId(e.target.value)} className="!w-44" aria-label="全局调试环境" title="调试环境：发送时按该环境解析 baseUrl 与变量">
+              <option value="">（未选环境）</option>
+              {environments.map((env) => <option key={env.id} value={env.id}>{env.name}</option>)}
+            </Select>
             <Button variant="secondary" onClick={() => void loadItems()} title="刷新" className="!py-1.5 !px-2.5"><RefreshCw className="w-3.5 h-3.5" /></Button>
             <ExportMenu projectId={projectId} onExported={() => void loadItems()} />
             <Button variant="secondary" onClick={() => setShowImport(true)} className="!py-1.5 !px-2.5"><Upload className="w-3.5 h-3.5" /> 导入文档</Button>
@@ -305,8 +310,6 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
               projectId={projectId}
               modules={modules}
               environmentId={environmentId}
-              environments={environments}
-              onEnvironmentChange={setEnvironmentId}
               draft={draft}
               onDraftChange={setDraft}
               onSave={() => void saveDetail()}
