@@ -461,6 +461,8 @@ export interface FunctionalTestcase extends EntityBase {
   reviewStatus: ReviewStatus;
   notes: string;
   uiTestcaseId: string;
+  /** 执行模式：hybrid 智能双模 / script_only 仅脚本 / ai_only 纯 AI 探索 */
+  executionMode: "" | "hybrid" | "script_only" | "ai_only";
   steps: TestcaseStep[];
 }
 

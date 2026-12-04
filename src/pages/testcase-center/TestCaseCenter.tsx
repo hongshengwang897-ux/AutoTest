@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Pencil, Trash2, RefreshCw, Search, Layers, Upload, Download, CheckCheck, FolderInput, Sparkles } from "lucide-react";
+import { Plus, Pencil, Trash2, RefreshCw, Search, Layers, Upload, Download, CheckCheck, FolderInput, Sparkles, Play } from "lucide-react";
 import ModuleTree from "@/components/ModuleTree";
 import { autotestService } from "@/api/services";
 import { confirmAction } from "@/components/ConfirmDialog";
@@ -12,6 +12,7 @@ import type { FunctionalTestcase, TestcaseModule } from "@/types/autotest";
 import TestcaseFormModal, { TEST_TYPES, REVIEW_STATUS_LABELS, LEVELS, type TestcaseFormState } from "./TestcaseFormModal";
 import SuiteManageModal from "./SuiteManageModal";
 import AiGenerateCaseModal from "./AiGenerateCaseModal";
+import ExecuteTestCaseModal, { type ExecutionMode } from "./ExecuteTestCaseModal";
 
 const STATUS_TAG_COLOR: Record<string, "blue" | "green" | "orange" | "gray" | "red"> = {
   pending_review: "orange", approved: "green", needs_optimization: "blue",
@@ -56,6 +57,8 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
   const [moveTarget, setMoveTarget] = useState("");
   // AI 生成用例弹窗
   const [aiOpen, setAiOpen] = useState(false);
+  // 执行测试用例弹窗（三种执行模式）
+  const [executeTarget, setExecuteTarget] = useState<FunctionalTestcase | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -323,6 +326,7 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
           onRowClick={openEdit}
           rowActions={(row) => (
             <>
+              <TextAction icon={<Play className="w-3.5 h-3.5" />} label="执行" onClick={() => setExecuteTarget(row)} />
               <TextAction icon={<Pencil className="w-3.5 h-3.5" />} label="编辑" onClick={() => openEdit(row)} />
               <Popconfirm title="删除该用例？" okText="删除" onConfirm={() => void deleteCase(row)}>
                 <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => {}} />
@@ -352,6 +356,14 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
       />
 
       <SuiteManageModal open={suiteOpen} projectId={projectId} cases={cases} onClose={() => setSuiteOpen(false)} />
+
+      <ExecuteTestCaseModal
+        open={!!executeTarget}
+        testcase={executeTarget}
+        projectId={projectId}
+        onClose={() => setExecuteTarget(null)}
+        onSubmitted={(_executionId: string, _mode: ExecutionMode) => { void loadCases(); }}
+      />
 
       {/* 批量移动弹窗 */}
       <Modal open={moveOpen} title={`批量移动 ${selectedIds.size} 条用例`} onClose={() => setMoveOpen(false)}

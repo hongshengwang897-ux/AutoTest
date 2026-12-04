@@ -100,8 +100,8 @@ interface EnvBundle {
   authState: Record<string, unknown> | null;
 }
 
-function loadEnvBundle(db: DatabaseSync, projectId: string, envConfigId: string): EnvBundle {
-  if (!envConfigId) return { envConfig: {}, baseUrl: "", authState: null };
+function loadEnvBundle(db: DatabaseSync, projectId: string, envConfigId: string, fallbackBaseUrl = ""): EnvBundle {
+  if (!envConfigId) return { envConfig: {}, baseUrl: fallbackBaseUrl, authState: null };
   const envConfig = (db.prepare("SELECT * FROM ui_env_configs WHERE id=? AND project_id=?").get(envConfigId, projectId) || {}) as Record<string, any>;
   const baseUrl = String(envConfig.base_url || "");
   const authRow = db.prepare(
@@ -466,6 +466,10 @@ export interface UiCaseRunOptions {
   failFast?: boolean;
   /** 批量执行并发度（同时运行的用例数），默认 1 顺序执行 */
   concurrency?: number;
+  /** 无环境配置时的备用 baseUrl（AI 探索生成场景），环境配置优先 */
+  baseUrl?: string;
+  /** 执行完成（终态回写后）回调：用于 hybrid 模式的 AI 诊断等后处理 */
+  onComplete?: (row: Record<string, any>) => void | Promise<void>;
 }
 
 /** 执行结果汇总（写回 ui_executions） */
@@ -545,7 +549,16 @@ async function runAndRecord(
     execution, projectId, testCaseId, opts, outcome.status,
     outcome.stepResults, outcome.screenshots, outcome.errorMessage, outcome.duration, env,
   );
-  return execStore.update(projectId, execution.id, row) || row;
+  const updated = execStore.update(projectId, execution.id, row) || row;
+  if (opts.onComplete) {
+    try {
+      await opts.onComplete(updated);
+    } catch (err) {
+      // onComplete 失败不影响执行结果本身，只记日志
+      console.error("[UI 执行] onComplete 回调失败:", err instanceof Error ? err.message : err);
+    }
+  }
+  return updated;
 }
 
 /**
@@ -558,7 +571,7 @@ export async function executeUiCaseReal(
   testCaseId: string,
   opts: UiCaseRunOptions = {},
 ): Promise<Record<string, any>> {
-  const env = loadEnvBundle(db, projectId, String(opts.envConfigId || ""));
+  const env = loadEnvBundle(db, projectId, String(opts.envConfigId || ""), String(opts.baseUrl || ""));
   const execution = createRunningRecord(db, projectId, testCaseId, opts, env);
   return runAndRecord(db, execution, projectId, testCaseId, opts, env);
 }
@@ -633,7 +646,7 @@ export function startUiCaseExecution(
   testCaseId: string,
   opts: UiCaseRunOptions = {},
 ): Record<string, any> {
-  const env = loadEnvBundle(db, projectId, String(opts.envConfigId || ""));
+  const env = loadEnvBundle(db, projectId, String(opts.envConfigId || ""), String(opts.baseUrl || ""));
   const execution = createRunningRecord(db, projectId, testCaseId, opts, env);
   void runAndRecord(db, execution, projectId, testCaseId, opts, env).catch((err) => {
     console.error("[UI 执行] 用例执行失败:", err instanceof Error ? (err.stack || err.message) : err);
@@ -680,7 +693,7 @@ async function runBatchCases(
   opts: UiCaseRunOptions,
 ): Promise<void> {
   const batchStore = createEntityStore(db, "ui_batch_executions");
-  const env = loadEnvBundle(db, projectId, String(opts.envConfigId || ""));
+  const env = loadEnvBundle(db, projectId, String(opts.envConfigId || ""), String(opts.baseUrl || ""));
   const startedAt = Date.now();
   const statuses: number[] = [];
   const queue = [...caseIds];

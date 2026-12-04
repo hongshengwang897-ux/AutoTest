@@ -15,6 +15,7 @@ import * as XLSX from "xlsx";
 import { getDb } from "../data/db.js";
 import { createId, now } from "../data/db-util.js";
 import { createEntityStore } from "./autotest-api-store.js";
+import { createTestcaseExecuteRouter } from "./testcase-execute.js";
 
 type Row = Record<string, any>;
 type Pid = (req: any) => string;
@@ -63,6 +64,7 @@ function testcaseApi(row: Row, db: DatabaseSync) {
     testType: String(row.testType ?? row.test_type ?? "functional"),
     reviewStatus: String(row.reviewStatus ?? row.review_status ?? "pending_review"),
     notes: String(row.notes || ""), uiTestcaseId: String(row.uiTestcaseId ?? row.ui_testcase_id ?? ""),
+    executionMode: String(row.executionMode ?? row.execution_mode ?? ""),
     steps, createdAt: String(row.createdAt ?? row.created_at ?? ""), updatedAt: String(row.updatedAt ?? row.updated_at ?? ""),
   };
 }
@@ -98,25 +100,27 @@ export function upsertTestcase(db: DatabaseSync, projectId: string, body: Row, e
   const ts = now();
   let caseId = existingId || "";
   if (caseId) {
+    const existing = db.prepare("SELECT execution_mode FROM testcases WHERE id=?").get(caseId) as Row | undefined;
+    const executionMode = String(body.executionMode ?? existing?.execution_mode ?? "");
     db.prepare(
-      `UPDATE testcases SET updated_at=?, name=?, precondition=?, level=?, test_type=?, review_status=?, notes=?, ui_testcase_id=?, module_id=? WHERE id=?`
+      `UPDATE testcases SET updated_at=?, name=?, precondition=?, level=?, test_type=?, review_status=?, notes=?, ui_testcase_id=?, execution_mode=?, module_id=? WHERE id=?`
     ).run(
       ts, String(body.name || "未命名用例"), String(body.precondition || ""),
       String(body.level || "P2"), String(body.testType || "functional"),
       String(body.reviewStatus || "pending_review"), String(body.notes || ""),
-      String(body.uiTestcaseId || ""), String(body.moduleId || ""), caseId,
+      String(body.uiTestcaseId || ""), executionMode, String(body.moduleId || ""), caseId,
     );
   } else {
     caseId = createId();
     db.prepare(
-      `INSERT INTO testcases (id, project_id, created_at, updated_at, module_id, name, precondition, level, test_type, review_status, notes, ui_testcase_id)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+      `INSERT INTO testcases (id, project_id, created_at, updated_at, module_id, name, precondition, level, test_type, review_status, notes, ui_testcase_id, execution_mode)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
     ).run(
       caseId, projectId, ts, ts, String(body.moduleId || ""),
       String(body.name || "未命名用例"), String(body.precondition || ""),
       String(body.level || "P2"), String(body.testType || "functional"),
       String(body.reviewStatus || "pending_review"), String(body.notes || ""),
-      String(body.uiTestcaseId || ""),
+      String(body.uiTestcaseId || ""), String(body.executionMode || ""),
     );
   }
   db.prepare("DELETE FROM testcase_steps WHERE testcase_id=?").run(caseId);
@@ -524,6 +528,8 @@ export function createTestcaseCenterRouter(): Router {
   router.use(testcaseRoutes(db, pid));
   router.use(batchRoutes(db, pid));
   router.use(suiteRoutes(db, pid));
+  // 功能用例执行（三种模式）：/testcases/:id/execute 需先于 /testcases/:id 通用 PUT/DELETE 语义，POST 不冲突
+  router.use(createTestcaseExecuteRouter(db, pid));
   return router;
 }
 

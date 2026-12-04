@@ -125,4 +125,6 @@ export function createAutotestTables(db: DatabaseSync): void {
   patchColumn(db, "api_interfaces", "validators", "TEXT DEFAULT '[]'");
   patchColumn(db, "api_interfaces", "extract", "TEXT DEFAULT '{}'");
   patchColumn(db, "api_interfaces", "extract_meta", "TEXT DEFAULT '{}'");
+  // testcases（功能用例）执行模式：hybrid 智能双模 / script_only 仅脚本 / ai_only 纯 AI 探索
+  patchColumn(db, "testcases", "execution_mode", "TEXT DEFAULT ''");
 }

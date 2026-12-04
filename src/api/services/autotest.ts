@@ -346,6 +346,20 @@ export const autotestService = {
     review(id: string, status: ReviewStatus) {
       return post<FunctionalTestcase>(API.testcaseCenter.review(id), { status });
     },
+    /** 功能用例执行（三种模式：hybrid/script_only/ai_only） */
+    execute(id: string, payload: {
+      executionMode: "hybrid" | "script_only" | "ai_only";
+      uiTestCaseId?: string;
+      generatePlaywrightScript?: boolean;
+      environmentConfigId?: string;
+      browserType?: string;
+      headless?: boolean;
+      concurrency?: number;
+    }) {
+      return post<{ executionId: string; mode: string; uiTestCaseId: string; generateAsset: boolean }>(
+        API.testcaseCenter.execute(id), payload,
+      );
+    },
     batchDelete(ids: string[]) {
       return post<{ ok: boolean; deleted: number }>(API.testcaseCenter.batchDelete, { ids });
     },
