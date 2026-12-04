@@ -187,7 +187,7 @@
 
 | 风险 | 影响 | 对策 |
 |------|------|------|
-| `mysql2` 依赖引入 | M2 SQL 步骤 | 先评估本地是否已有 MySQL 连接能力；无则 SQL 步骤后置到 M2.5，其余先行 |
+| SQL 步骤（引入 mysql2） | M2.6（**已实现后移除**） | 曾引入 mysql2@3 接入 UI stepType=2 + 接口 type=sql，2026-12-04 决定移除：平台元数据用 SQLite，不依赖外部 MySQL，避免引入未实测的 MySQL 客户端代码 |
 | `node:vm` 执行自定义函数/hook 的安全 | 代码执行风险 | 严格沙箱 + 禁 `require`/`process` 关键 API + 超时；参照本地已有 vm 用法；审计门禁提示 |
 | 改 `api_interfaces` 表 | 既有数据 | 只加可空列；迁移前备份 `api/data/app.db`；保留 rollback |
 | 本地执行引擎（execution-engine.ts）与 AutoTest 步骤模型不匹配 | M2 接线复杂 | 先用 `executor.py` 行为做参考，抽象出「步骤 → Playwright 动作」纯映射，避免耦合现有引擎 |
@@ -204,7 +204,7 @@
 | 1 | 读法 A / B | **A + B**：升级平台两个功能模块，同时升级本项目自己的测试代码 |
 | 2 | 范围（知识库/RAG、MCP、Skill、六维） | **纳入**，排为 Phase 3 |
 | 3 | 优先级 | **先接口（M1）后 UI（M2）** |
-| 4 | SQL 步骤（引入 mysql2） | **后置待定**——需评估是否引入 MySQL 驱动 |
+| 4 | SQL 步骤（引入 mysql2） | **已实现后移除**（2026-12-04）：曾接入 UI stepType=2 + 接口 type=sql，因平台元数据用 SQLite、无需外部 MySQL，决定移除以保持工程干净 |
 | 5 | 推送 | 完成后先本地提交 + 审计，**推送前再确认** |
 
 ---

@@ -6,7 +6,7 @@
  * - 多层 iframe（>>> / >> 逐层 frame_locator）
  * - 页面级 / 元素级 / 断言三类操作（goto/wait/click/fill/assert_* 等）
  * - 登录态注入（ui_auth_states → storageState）、失败截图、步骤 Trace、失败重试
- * - SQL 步骤暂以 skipped 处理（待 MySQL 驱动评估，见计划 §5-4）
+ * - SQL 步骤暂以 skipped 处理（平台元数据用 SQLite，不连外部 MySQL）
  * - 自定义代码步骤以 JS 沙箱执行（本地 Node 技术栈的等价实现；WHartTest 为 Python）
  *
  * 执行模型：POST /testcases/:id/run 立即返回 executionId（status=1 执行中），
@@ -60,7 +60,6 @@ interface StepDetailPlan {
   stepType: number;
   opeKey: string;
   opeValue: Record<string, unknown>;
-  sqlExecute: string;
   custom: string;
   conditionValue: string;
   func: string;
@@ -158,7 +157,6 @@ export function loadCasePlan(db: DatabaseSync, projectId: string, testCaseId: st
         stepType: Number(d.step_type ?? 0),
         opeKey: String(d.ope_key || ""),
         opeValue,
-        sqlExecute: String(d.sql_execute || ""),
         custom: String(d.custom || ""),
         conditionValue: String(d.condition_value || ""),
         func: String(d.func || ""),
@@ -400,7 +398,7 @@ async function executeStepOnce(ctx: UiRunContext, plan: StepDetailPlan): Promise
 /** 非 0 类型步骤（SQL/变量/条件/代码），返回结果消息；SQL 后置为 skipped */
 async function executeSpecialStep(ctx: UiRunContext, plan: StepDetailPlan): Promise<{ message: string; status: UiStepResult["status"] }> {
   if (plan.stepType === 2) {
-    return { message: "SQL 步骤暂未启用（需评估 MySQL 驱动，见计划 §5-4）", status: "skipped" };
+    return { message: "SQL 步骤暂未启用", status: "skipped" };
   }
   if (plan.stepType === 3) {
     const vars = parseCustomVariables(plan.custom);
