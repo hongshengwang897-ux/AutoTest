@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw, Upload, List, FileText, Sparkles } from "lucide-react";
 import ModuleTree from "@/components/ModuleTree";
-import { autotestService } from "@/api/services";
+import { autotestService, environmentsService } from "@/api/services";
 import type { ApiInterface, ApiModule } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTable";
@@ -49,10 +49,13 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
     else toast.error(res.error || "加载接口失败");
   };
   const loadEnvironments = async () => {
-    const res = await autotestService.uiEnvConfigs.list({ projectId });
+    // 接口调试的环境来自 environments 表（runApiTest 按 environmentId 查这张表），
+    // 不能用 uiEnvConfigs（UI 自动化环境），否则选了也解析不到
+    const res = await environmentsService.list();
     if (res.ok) {
-      setEnvironments((res.data.items || []).map((e) => ({ id: e.id, name: e.name })));
-      if (res.data.items[0]) setEnvironmentId((prev) => prev || res.data.items[0].id);
+      const items = (res.data.items || []).map((e) => ({ id: e.id, name: e.name }));
+      setEnvironments(items);
+      if (items[0]) setEnvironmentId((prev) => prev || items[0].id);
     }
   };
 
@@ -302,6 +305,8 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
               projectId={projectId}
               modules={modules}
               environmentId={environmentId}
+              environments={environments}
+              onEnvironmentChange={setEnvironmentId}
               draft={draft}
               onDraftChange={setDraft}
               onSave={() => void saveDetail()}

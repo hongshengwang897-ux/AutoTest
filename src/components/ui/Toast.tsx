@@ -51,7 +51,7 @@ export default function ToastHost() {
   if (!item) return null;
   const s = STYLE[item.type];
   return (
-    <div className="fixed bottom-5 right-5 z-[90] pointer-events-none" role="status" aria-live="polite">
+    <div className="fixed left-1/2 top-[15%] -translate-x-1/2 z-[90] flex flex-col items-center gap-2 pointer-events-none" role="status" aria-live="polite">
       <div className={`pointer-events-auto flex items-center gap-2.5 max-w-md px-4 py-3 rounded-lg border ${s.cls} bg-bg-card shadow-xl animate-slide-up`}>
         {s.icon}
         <span className="text-sm text-text leading-5">{item.text}</span>
