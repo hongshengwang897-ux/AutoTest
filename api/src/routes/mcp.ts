@@ -228,8 +228,10 @@ function callRoutes(db: DatabaseSync, pid: Pid): Router {
 
     if (needsHitlGate(db, configRow, toolName)) {
       expireStaleRequests(db);
-      // 已放行（approved）的审批直接复用；否则创建新的审批请求并 202 返回
-      const approved = db.prepare("SELECT * FROM mcp_hitl_requests WHERE config_id=? AND tool_name=? AND status='approved' ORDER BY resolved_at DESC LIMIT 1").get(String(configRow.id), toolName) as Row | undefined;
+      // 审批一次性消费：仅当存在与本请求 arguments 完全一致的 approved 记录时放行，
+      // 放行后立即标记 consumed，避免「审批一次 = 永久以任意参数调用」的绕过。
+      const approved = db.prepare("SELECT * FROM mcp_hitl_requests WHERE config_id=? AND tool_name=? AND status='approved' AND arguments=? ORDER BY resolved_at DESC LIMIT 1")
+        .get(String(configRow.id), toolName, JSON.stringify(args)) as Row | undefined;
       if (!approved) {
         const reqId = createHitlRequest(db, pid(req), String(configRow.id), toolName, args);
         res.status(202).json({
@@ -238,6 +240,7 @@ function callRoutes(db: DatabaseSync, pid: Pid): Router {
         });
         return;
       }
+      db.prepare("UPDATE mcp_hitl_requests SET status='consumed', updated_at=? WHERE id=?").run(now(), String(approved.id));
     }
 
     try {

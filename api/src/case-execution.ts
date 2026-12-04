@@ -146,6 +146,16 @@ export function markInterruptedExecutions(): void {
     "UPDATE api_executions SET status = 'failed', ended_at = ?, error_message = '服务重启，执行已中断' WHERE status IN ('pending', 'running')",
     ts
   );
+  // M2 UI 执行记录（status 为整数：1=执行中）——重启后永远无法到终态，需兜底置失败
+  exec(
+    "UPDATE ui_executions SET status = 3, end_time = ?, error_message = '服务重启，执行已中断' WHERE status = 1",
+    ts
+  );
+  // M2 UI 批次执行记录（status=1 执行中；该表无 error_message 列，只置状态与耗时）
+  exec(
+    "UPDATE ui_batch_executions SET status = 3, end_time = ?, duration = ? WHERE status = 1",
+    ts, 0
+  );
   exec("UPDATE executions SET runner_token = '' WHERE runner_token IS NOT NULL AND runner_token != ''");
 }
 

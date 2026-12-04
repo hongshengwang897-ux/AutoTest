@@ -6,6 +6,8 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Router } from "express";
 import type { DatabaseSync } from "node:sqlite";
 import { getDb } from "../data/db.js";
@@ -14,7 +16,14 @@ import { safeExtractZip, parseSkillDir, parseSkillCommand, validateSkillCommand,
 
 type Row = Record<string, any>;
 
-const SKILLS_DIR = path.resolve(process.cwd(), "api", "data", "skills");
+// 基于 import.meta.url 推导（api/src/routes → api/data/skills），不用 process.cwd()：
+// 服务/测试的 cwd 可能是项目根或 api/，用 cwd 会得到 api/api/data/skills 双重路径
+const SKILLS_DIR = path.resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "data", "skills");
+
+/** 由 skill_path（存 skillId）解析出 Skill 目录绝对路径 */
+function resolveSkillDir(skillId: string): string {
+  return path.join(SKILLS_DIR, path.basename(skillId)); // basename 防路径注入
+}
 
 function skillApi(row: Row): Row {
   return {
@@ -60,7 +69,7 @@ async function createSkill(db: DatabaseSync, projectId: string, body: Row): Prom
     db.prepare("INSERT INTO skills (id, project_id, created_at, updated_at, name, description, skill_content, skill_path, is_active, entry_script) VALUES (?,?,?,?,?,?,?,?,?,?)")
       .run(skillId, projectId, now(), now(), meta.name, meta.description,
         body?.skillContent ? String(body.skillContent) : "",
-        path.relative(process.cwd(), skillDir), 1, meta.entryScript || "");
+        skillId, 1, meta.entryScript || ""); // skill_path 存 skillId（相对 SKILLS_DIR），cwd 无关
   } catch (err: any) {
     fs.rmSync(skillDir, { recursive: true, force: true });
     if (String(err?.message || "").includes("UNIQUE")) return { status: 400, body: { error: `Skill 名称「${meta.name}」已存在` } };
@@ -95,7 +104,12 @@ function skillRoutes(db: DatabaseSync, pid: (req: any) => string): Router {
   router.delete("/:id", (req, res) => {
     const row = db.prepare("SELECT * FROM skills WHERE id=?").get(req.params.id) as Row | undefined;
     if (!row) { res.status(404).json({ error: "not found" }); return; }
-    if (row.skill_path) fs.rmSync(path.resolve(process.cwd(), String(row.skill_path)), { recursive: true, force: true });
+    // 路径守卫：resolveSkillDir 内用 basename 防路径注入，确保位于 SKILLS_DIR 下
+    if (row.skill_path) {
+      const resolved = resolveSkillDir(String(row.skill_path));
+      if (resolved.startsWith(SKILLS_DIR + path.sep)) fs.rmSync(resolved, { recursive: true, force: true });
+      else console.warn("[Skill] 跳过非预期路径:", resolved);
+    }
     db.prepare("DELETE FROM skill_executions WHERE skill_id=?").run(String(row.id));
     db.prepare("DELETE FROM skills WHERE id=?").run(String(row.id));
     res.json({ ok: true });
@@ -123,13 +137,14 @@ function executionRoutes(db: DatabaseSync, pid: (req: any) => string): Router {
       return;
     }
 
-    const skillDir = row.skill_path ? path.resolve(process.cwd(), String(row.skill_path)) : null;
+    const skillDir = row.skill_path ? resolveSkillDir(String(row.skill_path)) : null;
     if (!skillDir || !fs.existsSync(skillDir)) { res.status(400).json({ error: "Skill 目录缺失，请重新导入" }); return; }
 
     const execId = createId();
     db.prepare("INSERT INTO skill_executions (id, project_id, created_at, updated_at, skill_id, command, status) VALUES (?,?,?,?,?,?,?)")
       .run(execId, pid(req), now(), now(), String(row.id), command, "running");
-    const timeoutMs = Number(req.body?.timeoutMs) || 120000;
+    // timeoutMs 钳制在 1s~300s：防用户传超大值长期占用后台进程
+    const timeoutMs = Math.min(Math.max(Number(req.body?.timeoutMs) || 120000, 1000), 300000);
     void (async () => {
       try {
         const result = await runSkillCommand(argv, { cwd: skillDir, envOverrides, timeoutMs });

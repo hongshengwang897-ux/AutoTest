@@ -15,6 +15,7 @@ export class SkillGuardError extends Error {}
 // ── 1. 安全解压 ──
 const MAX_FILES = 2000;
 const MAX_TOTAL_SIZE = 50 * 1024 * 1024;
+const MAX_ENTRY_BYTES = 10 * 1024 * 1024; // 单文件解压上限（防 zip bomb 单条目膨胀）
 
 /**
  * 安全解压 ZIP buffer 到 destDir。
@@ -48,8 +49,6 @@ export async function safeExtractZip(zipBuf: Buffer, destDir: string): Promise<s
     if (!name || name.endsWith("/")) continue; // 目录项
     fileCount += 1;
     if (fileCount > MAX_FILES) throw new SkillGuardError("ZIP 包含过多文件");
-    totalSize += uncompressedSize;
-    if (totalSize > MAX_TOTAL_SIZE) throw new SkillGuardError("ZIP 解压后总大小超出限制");
     // 防穿越
     const posix = name.split("/").filter(Boolean);
     if (!posix.length || posix.some((p) => p === "..")) throw new SkillGuardError("ZIP 包含非法路径");
@@ -62,10 +61,24 @@ export async function safeExtractZip(zipBuf: Buffer, destDir: string): Promise<s
 
     const data = zipBuf.subarray(dataStart, dataStart + compressedSize);
     let content: Buffer;
-    if (method === 0) content = Buffer.from(data);
-    else if (method === 8) content = zlib.inflateRawSync(data);
-    else throw new SkillGuardError(`不支持的压缩方式（method=${method}）`);
-    if (content.length !== uncompressedSize && uncompressedSize !== 0xffffffff) throw new SkillGuardError("ZIP 解压数据长度不匹配");
+    if (method === 0) {
+      content = Buffer.from(data);
+    } else if (method === 8) {
+      // 流式解压加硬上限：恶意 ZIP 可把 header 的 uncompressedSize 写小但实际膨胀数 GB，
+      // 若一次性解压再事后校验会在校验前 OOM。maxOutputLength 超限即抛，防 zip bomb。
+      try {
+        content = zlib.inflateRawSync(data, { maxOutputLength: MAX_ENTRY_BYTES });
+      } catch (e: any) {
+        if (/output length|too long/i.test(String(e?.message))) throw new SkillGuardError("解压后单文件超出大小限制（疑似 zip bomb）");
+        throw e;
+      }
+    } else {
+      throw new SkillGuardError(`不支持的压缩方式（method=${method}）`);
+    }
+    if (content.length > MAX_ENTRY_BYTES) throw new SkillGuardError("解压后单文件超出大小限制");
+    // 用真实解压大小累计（而非 header 声明值），ZIP64/伪造 header 均无法绕过总大小限制
+    totalSize += content.length;
+    if (totalSize > MAX_TOTAL_SIZE) throw new SkillGuardError("ZIP 解压后总大小超出限制");
     fs.writeFileSync(targetAbs, content);
     written.push(targetAbs);
   }
@@ -125,7 +138,8 @@ const ALLOWED_LAUNCHERS = new Set(["python", "python3", "node", "npx"]);
 const INLINE_CODE_FLAGS: Record<string, Set<string>> = {
   python: new Set(["-c", "-", "-i"]),
   python3: new Set(["-c", "-", "-i"]),
-  node: new Set(["-e", "--eval", "-p", "--print", "-", "-i"]),
+  // --require/-r 可预加载任意模块（如 require('child_process')），属护栏旁路，一并拒绝
+  node: new Set(["-e", "--eval", "-p", "--print", "-", "-i", "--require", "-r"]),
   npx: new Set(["-c", "--node-options"]),
 };
 // 运行期装包 = 供应链风险，拒绝

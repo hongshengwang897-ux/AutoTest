@@ -20,6 +20,7 @@ export default function McpPage({ projectId }: { projectId: string }) {
   const [loading, setLoading] = useState(true);
   const [toolsFor, setToolsFor] = useState<McpConfig | null>(null);
   const [tools, setTools] = useState<McpTool[]>([]);
+  const [busyId, setBusyId] = useState<string>("");
 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(""); const [url, setUrl] = useState(""); const [transport, setTransport] = useState("streamable-http");
@@ -51,10 +52,16 @@ export default function McpPage({ projectId }: { projectId: string }) {
   };
 
   const doSync = async (cfg: McpConfig) => {
-    toast.info("正在发现工具…");
-    const res = await mcpService.sync(cfg.id);
-    if (!res.ok) { toast.error(res.error || "同步失败"); return; }
-    toast.success(`发现 ${res.data.count} 个工具`); void loadConfigs();
+    if (busyId) return;
+    setBusyId(cfg.id);
+    try {
+      toast.info("正在发现工具…");
+      const res = await mcpService.sync(cfg.id);
+      if (!res.ok) { toast.error(res.error || "同步失败"); return; }
+      toast.success(`发现 ${res.data.count} 个工具`); void loadConfigs();
+    } finally {
+      setBusyId("");
+    }
   };
 
   const doDelete = async (cfg: McpConfig) => {
@@ -68,6 +75,7 @@ export default function McpPage({ projectId }: { projectId: string }) {
     setToolsFor(cfg);
     const res = await mcpService.listTools(cfg.id);
     if (res.ok) setTools(res.data.items || []);
+    else toast.error(res.error || "加载工具失败");
   };
 
   const resolve = async (req: McpHitlRequest, decision: "approved" | "rejected") => {

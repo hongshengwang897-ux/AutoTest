@@ -549,7 +549,13 @@ async function runAndRecord(
     execution, projectId, testCaseId, opts, outcome.status,
     outcome.stepResults, outcome.screenshots, outcome.errorMessage, outcome.duration, env,
   );
-  const updated = execStore.update(projectId, execution.id, row) || row;
+  // 终态回写加保护：update 抛错不能逃逸（否则记录永久卡 status=1），降级记日志并回退用 row
+  let updated: Record<string, any> = row;
+  try {
+    updated = execStore.update(projectId, execution.id, row) || row;
+  } catch (persistError) {
+    console.error("[UI 执行] 终态回写失败（记录可能停留执行中，已降级）:", persistError instanceof Error ? persistError.message : persistError);
+  }
   if (opts.onComplete) {
     try {
       await opts.onComplete(updated);

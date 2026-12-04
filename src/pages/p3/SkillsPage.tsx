@@ -17,6 +17,8 @@ export default function SkillsPage({ projectId }: { projectId: string }) {
   const [execFor, setExecFor] = useState<Skill | null>(null);
   const [command, setCommand] = useState(""); const [running, setRunning] = useState(false);
   const [result, setResult] = useState<SkillExecution | null>(null);
+  const [importing, setImporting] = useState(false);
+  const cancelRef = useRef(false);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [skillName, setSkillName] = useState(""); const [skillDesc, setSkillDesc] = useState(""); const [skillContent, setSkillContent] = useState("");
@@ -29,6 +31,8 @@ export default function SkillsPage({ projectId }: { projectId: string }) {
     setLoading(false);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // 卸载兜底：停止执行轮询，避免卸载后仍 setRunning/setResult
+  useEffect(() => () => { cancelRef.current = true; }, []);
 
   const createByContent = async () => {
     if (!skillContent.trim()) { toast.error("请粘贴 SKILL.md 内容"); return; }
@@ -39,16 +43,22 @@ export default function SkillsPage({ projectId }: { projectId: string }) {
   };
 
   const importZip = async (file: File) => {
-    const base64 = await new Promise<string>((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(String(r.result).split(",")[1] || "");
-      r.onerror = () => reject(new Error("读取文件失败"));
-      r.readAsDataURL(file);
-    });
-    const res = await skillService.createByZip(projectId, base64);
-    if (!res.ok) { toast.error(res.error || "导入失败"); return; }
-    toast.success(`Skill 已导入：${res.data.name}`);
-    void load();
+    if (importing) return;
+    setImporting(true);
+    try {
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(",")[1] || "");
+        r.onerror = () => reject(new Error("读取文件失败"));
+        r.readAsDataURL(file);
+      });
+      const res = await skillService.createByZip(projectId, base64);
+      if (!res.ok) { toast.error(res.error || "导入失败"); return; }
+      toast.success(`Skill 已导入：${res.data.name}`);
+      void load();
+    } finally {
+      setImporting(false);
+    }
   };
 
   const doDelete = async (skill: Skill) => {
@@ -60,14 +70,17 @@ export default function SkillsPage({ projectId }: { projectId: string }) {
 
   const doExecute = async () => {
     if (!execFor || !command.trim()) { toast.error("请输入执行命令"); return; }
+    cancelRef.current = false;
     setRunning(true); setResult(null);
     const res = await skillService.execute(projectId, execFor.id, command);
     if (!res.ok) { setRunning(false); toast.error(res.error || "提交失败"); return; }
-    // 轮询执行结果
+    // 轮询执行结果（可取消：关闭弹窗/卸载后停止）
     const execId = res.data.executionId;
     let done = false;
     for (let i = 0; i < 60 && !done; i++) {
+      if (cancelRef.current) { setRunning(false); return; }
       await new Promise((r) => setTimeout(r, 1000));
+      if (cancelRef.current) { setRunning(false); return; }
       const r2 = await skillService.execution(execId);
       if (r2.ok && !["pending", "running"].includes(r2.data.status)) { setResult(r2.data); done = true; }
     }
@@ -88,7 +101,7 @@ export default function SkillsPage({ projectId }: { projectId: string }) {
       <PageHeader title="Skill 沙箱" count={skills.length}
         actions={
           <div className="flex items-center gap-2">
-            <Button variant="secondary" onClick={() => zipInputRef.current?.click()}><Upload className="w-3.5 h-3.5" /> 导入 ZIP</Button>
+            <Button variant="secondary" loading={importing} onClick={() => zipInputRef.current?.click()}><Upload className="w-3.5 h-3.5" /> 导入 ZIP</Button>
             <Button variant="secondary" onClick={() => void load()}><RefreshCw className="w-3.5 h-3.5" /></Button>
             <Button onClick={() => setCreateOpen(true)}><Plus className="w-3.5 h-3.5" /> 新建 Skill</Button>
           </div>
@@ -121,8 +134,8 @@ export default function SkillsPage({ projectId }: { projectId: string }) {
       </Modal>
 
       {/* 执行 */}
-      <Modal open={!!execFor} title={`沙箱执行：${execFor?.name || ""}`} onClose={() => { setExecFor(null); setResult(null); }} width="max-w-2xl"
-        footer={<><Button variant="secondary" onClick={() => { setExecFor(null); setResult(null); }}>关闭</Button><Button onClick={() => void doExecute()} loading={running}>执行</Button></>}>
+      <Modal open={!!execFor} title={`沙箱执行：${execFor?.name || ""}`} onClose={() => { cancelRef.current = true; setExecFor(null); setResult(null); }} width="max-w-2xl"
+        footer={<><Button variant="secondary" onClick={() => { cancelRef.current = true; setExecFor(null); setResult(null); }}>关闭</Button><Button onClick={() => void doExecute()} loading={running}>执行</Button></>}>
         <div className="space-y-3">
           <Field label="执行命令" hint="仅 python/node/npx；命令在 Skill 目录内执行">
             <TextInput value={command} onChange={(e) => setCommand(e.target.value)} placeholder="python main.py" />

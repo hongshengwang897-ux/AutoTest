@@ -16,6 +16,8 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
   const [selectedKb, setSelectedKb] = useState<KnowledgeBase | null>(null);
   const [docs, setDocs] = useState<KnowledgeDocument[]>([]);
   const [loading, setLoading] = useState(true);
+  const [docsLoading, setDocsLoading] = useState(false);
+  const [busyId, setBusyId] = useState<string>("");
 
   const [kbOpen, setKbOpen] = useState(false);
   const [kbName, setKbName] = useState(""); const [kbDesc, setKbDesc] = useState(""); const [kbChunk, setKbChunk] = useState(1000); const [kbOverlap, setKbOverlap] = useState(200);
@@ -32,8 +34,13 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
   }, [projectId]);
 
   const loadDocs = useCallback(async (kb: KnowledgeBase) => {
-    const res = await knowledgeService.listDocuments(projectId, kb.id);
-    if (res.ok) setDocs(res.data.items || []);
+    setDocsLoading(true);
+    try {
+      const res = await knowledgeService.listDocuments(projectId, kb.id);
+      if (res.ok) setDocs(res.data.items || []); else toast.error(res.error || "加载文档失败");
+    } finally {
+      setDocsLoading(false);
+    }
   }, [projectId]);
 
   useEffect(() => { void loadBases(); }, [loadBases]);
@@ -73,6 +80,19 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除");
     if (selectedKb) { void loadDocs(selectedKb); void loadBases(); }
+  };
+
+  const doRechunk = async (doc: KnowledgeDocument) => {
+    if (!selectedKb || busyId) return;
+    setBusyId(doc.id);
+    try {
+      const res = await knowledgeService.rechunk(projectId, doc.id);
+      if (!res.ok) { toast.error(res.error || "分块失败"); return; }
+      toast.success(`已分块（${res.data.chunkCount} 块）`);
+      void loadDocs(selectedKb); void loadBases();
+    } finally {
+      setBusyId("");
+    }
   };
 
   const docColumns: Column<KnowledgeDocument>[] = [
@@ -128,14 +148,10 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
               <Button onClick={() => setDocOpen(true)}><Plus className="w-3.5 h-3.5" /> 添加文档</Button>
             </div>
           </div>
-          <DataTable columns={docColumns} rows={docs} emptyText="暂无文档" emptyHint="点击「添加文档」粘贴文本或抓取 URL"
+          <DataTable columns={docColumns} rows={docs} loading={docsLoading} emptyText="暂无文档" emptyHint="点击「添加文档」粘贴文本或抓取 URL"
             rowActions={(doc) => (
               <>
-                <TextAction label="重新分块" onClick={() => void (async () => {
-                  const res = await knowledgeService.rechunk(projectId, doc.id);
-                  if (!res.ok) { toast.error(res.error || "分块失败"); return; }
-                  toast.success(`已分块（${res.data.chunkCount} 块）`); void loadDocs(selectedKb); void loadBases();
-                })()} />
+                <TextAction label="重新分块" onClick={() => void doRechunk(doc)} />
                 <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => void doDeleteDoc(doc)} />
               </>
             )} />

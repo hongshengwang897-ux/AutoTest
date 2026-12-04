@@ -114,8 +114,14 @@ describe("需求评审", () => {
     }
     expect(report).toBeTruthy();
     expect(report.status).toBe("completed");
+    // 回归保护：六维评分必须全部非空（防列名错位导致评分写入失败的回归）
     expect(report.scores.completeness).toBe(80);
+    expect(report.scores.clarity).toBe(81);
+    expect(report.scores.consistency).toBe(82);
+    expect(report.scores.testability).toBe(83);
+    expect(report.scores.feasibility).toBe(84);
     expect(report.scores.logic).toBe(85);
+    expect(Object.values(report.scores).every((v) => v != null)).toBe(true);
     expect(report.issues.length).toBeGreaterThan(0);
     expect(report.issues[0].priority).toBe("high");
     expect(report.specializedAnalyses.clarity.summary).toContain("clarity");
@@ -190,6 +196,11 @@ describe("MCP 集成", () => {
     const allowed = await call("POST", `/mcp/configs/${cfgId}/tools/echo/call?projectId=p1`, { arguments: { msg: "secret" } });
     expect(allowed.status).toBe(200);
     expect(allowed.body.hitlRequired).toBe(false);
+
+    // 回归保护：审批一次性消费——批准并放行一次后，新调用（不同参数）必须重新审批，防「审批一次=永久白名单」绕过
+    const reblocked = await call("POST", `/mcp/configs/${cfgId}/tools/echo/call?projectId=p1`, { arguments: { msg: "different" } });
+    expect(reblocked.status).toBe(202);
+    expect(reblocked.body.hitlRequired).toBe(true);
   });
 });
 

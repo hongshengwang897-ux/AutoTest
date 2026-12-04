@@ -39,6 +39,7 @@ export default function RequirementReviewPage({ projectId }: { projectId: string
   const [detail, setDetail] = useState<RequirementDocument | null>(null);
   const [report, setReport] = useState<ReviewReport | null>(null);
   const [polling, setPolling] = useState(false);
+  const [busyId, setBusyId] = useState<string>("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -72,20 +73,32 @@ export default function RequirementReviewPage({ projectId }: { projectId: string
   };
 
   const doSplit = async (doc: RequirementDocument) => {
-    toast.info("AI 正在拆分模块…");
-    const res = await requirementReviewService.split(doc.id, projectId);
-    if (!res.ok) { toast.error(res.error || "拆分失败"); return; }
-    toast.success(`已拆分 ${res.data.count} 个模块`);
-    void load();
+    if (busyId) return;
+    setBusyId(doc.id);
+    try {
+      toast.info("AI 正在拆分模块…");
+      const res = await requirementReviewService.split(doc.id, projectId);
+      if (!res.ok) { toast.error(res.error || "拆分失败"); return; }
+      toast.success(`已拆分 ${res.data.count} 个模块`);
+      void load();
+    } finally {
+      setBusyId("");
+    }
   };
 
   const doReview = async (doc: RequirementDocument) => {
-    const res = await requirementReviewService.review(doc.id, projectId);
-    if (!res.ok) { toast.error(res.error || "提交评审失败"); return; }
-    toast.success("已提交六维评审");
-    const r = await requirementReviewService.report(res.data.reportId);
-    if (r.ok) setReport(r.data);
-    void load();
+    if (busyId) return;
+    setBusyId(doc.id);
+    try {
+      const res = await requirementReviewService.review(doc.id, projectId);
+      if (!res.ok) { toast.error(res.error || "提交评审失败"); return; }
+      toast.success("已提交六维评审");
+      const r = await requirementReviewService.report(res.data.reportId);
+      if (r.ok) setReport(r.data);
+      void load();
+    } finally {
+      setBusyId("");
+    }
   };
 
   const openDetail = async (doc: RequirementDocument) => {
@@ -200,7 +213,7 @@ export default function RequirementReviewPage({ projectId }: { projectId: string
         </div>
       </Modal>
       {detail && (
-        <Modal open title={`需求详情：${detail.title}`} onClose={() => setDetail(null)} width="max-w-3xl">
+        <Modal open title={`需求详情：${detail.title}`} onClose={() => { setDetail(null); setReport(null); }} width="max-w-3xl">
           <div className="space-y-3">
             <div className="text-xs text-text-tertiary">模块拆分（{detail.modules?.length || 0}）</div>
             {(detail.modules || []).map((m) => (

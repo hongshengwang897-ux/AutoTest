@@ -16,6 +16,26 @@ type Pid = (req: any) => string;
 
 const DOC_TYPES = ["txt", "md", "csv", "json", "html", "url"] as const;
 
+/** URL 抓取的响应体上限（防超大响应撑爆内存） */
+const MAX_FETCH_BYTES = 2 * 1024 * 1024;
+
+/**
+ * 校验抓取目标为公网 http/https，拒绝内网/环回/链路本地地址（防 SSRF）。
+ * 用户输入的 URL 直接 fetch 可触达 127.0.0.1/内网/169.254.169.254 云元数据。
+ */
+function assertPublicHttpUrl(u: string): URL {
+  let url: URL;
+  try { url = new URL(u); } catch { throw new Error("URL 格式非法"); }
+  if (!["http:", "https:"].includes(url.protocol)) throw new Error("仅允许 http/https 协议");
+  const host = url.hostname.toLowerCase();
+  const blocked = host === "localhost" || host.endsWith(".localhost") || host === "::1"
+    || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)
+    || /^169\.254\./.test(host) || /^0\./.test(host)
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+  if (blocked) throw new Error("禁止访问内网/环回/链路本地地址");
+  return url;
+}
+
 function kbApi(row: Row): Row {
   return {
     id: String(row.id), projectId: String(row.project_id || ""),
@@ -39,19 +59,33 @@ function docApi(row: Row): Row {
   };
 }
 
-/** 重新分块一个文档（删除旧块 → 切块 → 写入） */
+/** 重新分块一个文档（删除旧块 → 切块 → 写入），整体在事务内保证一致性 */
 export function rechunkDocument(db: DatabaseSync, projectId: string, document: Row, kb: Row): number {
   const content = String(document.content || "");
-  db.prepare("DELETE FROM knowledge_chunks WHERE document_id=?").run(String(document.id));
-  if (!content.trim()) return 0;
-  const pieces = chunkText(content, Number(kb.chunk_size) || 1000, Number(kb.chunk_overlap) || 200);
-  const insert = db.prepare("INSERT INTO knowledge_chunks (id, project_id, created_at, updated_at, document_id, kb_id, chunk_index, content, start_index, end_index) VALUES (?,?,?,?,?,?,?,?,?,?)");
-  pieces.forEach((p, i) => {
-    insert.run(createId(), projectId, now(), now(), String(document.id), String(kb.id), i, p.content, p.startIndex, p.endIndex);
-  });
-  db.prepare("UPDATE knowledge_documents SET status='completed', word_count=?, chunk_count=?, error_message='', updated_at=? WHERE id=?")
-    .run(content.length, pieces.length, now(), String(document.id));
-  return pieces.length;
+  // 钳制 overlap < size：overlap ≥ size 会使 chunkText 步长退化到 1，产生 O(n) 近重复块
+  const chunkSize = Math.max(200, Number(kb.chunk_size) || 1000);
+  const chunkOverlap = Math.min(Math.max(0, Number(kb.chunk_overlap) || 0), Math.floor(chunkSize / 2));
+  db.exec("BEGIN");
+  try {
+    db.prepare("DELETE FROM knowledge_chunks WHERE document_id=?").run(String(document.id));
+    if (!content.trim()) {
+      db.prepare("UPDATE knowledge_documents SET status='completed', word_count=0, chunk_count=0, error_message='', updated_at=? WHERE id=?").run(now(), String(document.id));
+      db.exec("COMMIT");
+      return 0;
+    }
+    const pieces = chunkText(content, chunkSize, chunkOverlap);
+    const insert = db.prepare("INSERT INTO knowledge_chunks (id, project_id, created_at, updated_at, document_id, kb_id, chunk_index, content, start_index, end_index) VALUES (?,?,?,?,?,?,?,?,?,?)");
+    pieces.forEach((p, i) => {
+      insert.run(createId(), projectId, now(), now(), String(document.id), String(kb.id), i, p.content, p.startIndex, p.endIndex);
+    });
+    db.prepare("UPDATE knowledge_documents SET status='completed', word_count=?, chunk_count=?, error_message='', updated_at=? WHERE id=?")
+      .run(content.length, pieces.length, now(), String(document.id));
+    db.exec("COMMIT");
+    return pieces.length;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
 }
 
 /** 知识库 CRUD 子路由 */
@@ -125,12 +159,16 @@ function documentRoutes(db: DatabaseSync, pid: Pid): Router {
     const documentType = DOC_TYPES.includes(String(req.body?.documentType) as any) ? String(req.body.documentType) : "txt";
     let content = String(req.body?.content || "");
     const sourceUrl = String(req.body?.url || "").trim();
-    // URL 类型：服务端抓取正文（失败则内容为空 → 后续标记 failed，不抛出）
+    // URL 类型：服务端抓取正文（先做 SSRF 公网校验；失败则内容为空 → 后续标记 failed，不抛出）
     if (documentType === "url" && sourceUrl) {
       try {
+        assertPublicHttpUrl(sourceUrl);
         const fetched = await fetch(sourceUrl, { signal: AbortSignal.timeout(15000) });
+        if (!fetched.ok) throw new Error(`HTTP ${fetched.status}`);
         const raw = await fetched.text();
-        content = raw.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\s{3,}/g, "\n").trim();
+        // 响应体上限（text() 已读入内存，此处再截断，防超大响应）
+        const capped = raw.length > MAX_FETCH_BYTES ? raw.slice(0, MAX_FETCH_BYTES) : raw;
+        content = capped.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\s{3,}/g, "\n").trim();
       } catch { content = ""; }
     }
 

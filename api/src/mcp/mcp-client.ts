@@ -54,8 +54,13 @@ function extractResult(body: string, id: number): any {
     throw new McpError("MCP SSE 流中未找到匹配响应");
   }
 
-  // 纯 JSON
-  const msg = JSON.parse(contentTypeText);
+  // 纯 JSON（服务器返回非 JSON 如 HTML 错误页时，转成友好 McpError 而非裸 SyntaxError）
+  let msg: any;
+  try {
+    msg = JSON.parse(contentTypeText);
+  } catch {
+    throw new McpError(`MCP 返回非 JSON 响应：${contentTypeText.slice(0, 200)}`);
+  }
   if (msg.error) throw new McpError(String(msg.error.message || msg.error), msg.error.code);
   return msg.result;
 }

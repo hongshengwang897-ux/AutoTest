@@ -157,14 +157,14 @@ async function runReviewInBackground(db: DatabaseSync, projectId: string, report
     const s = (v: number | null | undefined) => (v == null ? null : Math.round(v));
     db.prepare(
       `UPDATE review_reports SET status='completed', progress=1, current_step='评审完成', overall_rating=?,
-         completion_score=?, clarity_score=?, consistency_score=?, completeness_score=?,
+         completeness_score=?, clarity_score=?, consistency_score=?,
          testability_score=?, feasibility_score=?, logic_score=?,
          total_issues=?, high_priority_issues=?, medium_priority_issues=?, low_priority_issues=?,
          summary=?, recommendations=?, specialized_analyses=?, updated_at=? WHERE id=?`,
     ).run(
       rating,
-      s(scoreCols.completion_score), s(scoreCols.clarity_score), s(scoreCols.consistency_score),
-      s(scoreCols.completeness_score), s(scoreCols.testability_score), s(scoreCols.feasibility_score), s(scoreCols.logic_score),
+      s(scoreCols.completeness_score), s(scoreCols.clarity_score), s(scoreCols.consistency_score),
+      s(scoreCols.testability_score), s(scoreCols.feasibility_score), s(scoreCols.logic_score),
       totalIssues, high, medium, low,
       summaries.join("\n"), "", JSON.stringify(analyses), now(), reportId,
     );
