@@ -1,0 +1,197 @@
+/**
+ * 知识库页 — 知识库管理 + 文档入库（粘贴/URL 抓取）+ BM25 检索问答
+ */
+import { useCallback, useEffect, useState } from "react";
+import { Plus, Trash2, RefreshCw, Search, Database } from "lucide-react";
+import { knowledgeService } from "@/api/services";
+import { confirmAction } from "@/components/ConfirmDialog";
+import { toast } from "@/components/ui/Toast";
+import Modal from "@/components/ui/Modal";
+import DataTable, { Tag, TextAction, type Column } from "@/components/ui/DataTable";
+import { Field, Button, PageHeader, TextInput, Select } from "@/components/ui/Form";
+import type { KnowledgeBase, KnowledgeDocument, SearchHit } from "@/types/p3";
+
+export default function KnowledgePage({ projectId }: { projectId: string }) {
+  const [bases, setBases] = useState<KnowledgeBase[]>([]);
+  const [selectedKb, setSelectedKb] = useState<KnowledgeBase | null>(null);
+  const [docs, setDocs] = useState<KnowledgeDocument[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [kbOpen, setKbOpen] = useState(false);
+  const [kbName, setKbName] = useState(""); const [kbDesc, setKbDesc] = useState(""); const [kbChunk, setKbChunk] = useState(1000); const [kbOverlap, setKbOverlap] = useState(200);
+  const [docOpen, setDocOpen] = useState(false);
+  const [docTitle, setDocTitle] = useState(""); const [docType, setDocType] = useState("txt"); const [docContent, setDocContent] = useState(""); const [docUrl, setDocUrl] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState(""); const [hits, setHits] = useState<SearchHit[]>([]); const [searching, setSearching] = useState(false);
+
+  const loadBases = useCallback(async () => {
+    setLoading(true);
+    const res = await knowledgeService.listBases(projectId);
+    if (res.ok) setBases(res.data.items || []); else toast.error(res.error || "加载失败");
+    setLoading(false);
+  }, [projectId]);
+
+  const loadDocs = useCallback(async (kb: KnowledgeBase) => {
+    const res = await knowledgeService.listDocuments(projectId, kb.id);
+    if (res.ok) setDocs(res.data.items || []);
+  }, [projectId]);
+
+  useEffect(() => { void loadBases(); }, [loadBases]);
+
+  const createKb = async () => {
+    if (!kbName.trim()) { toast.error("知识库名称必填"); return; }
+    const res = await knowledgeService.createBase(projectId, { name: kbName, description: kbDesc, chunkSize: kbChunk, chunkOverlap: kbOverlap });
+    if (!res.ok) { toast.error(res.error || "创建失败"); return; }
+    toast.success("知识库已创建"); setKbOpen(false); setKbName(""); setKbDesc("");
+    void loadBases();
+  };
+
+  const addDoc = async () => {
+    if (!selectedKb || !docTitle.trim()) { toast.error("文档标题必填"); return; }
+    if (docType === "url") { if (!docUrl.trim()) { toast.error("请填写 URL"); return; } }
+    else if (!docContent.trim()) { toast.error("请粘贴文档内容"); return; }
+    const res = await knowledgeService.addDocument(projectId, selectedKb.id, { title: docTitle, content: docContent, documentType: docType, url: docUrl });
+    if (!res.ok) { toast.error(res.error || "入库失败"); return; }
+    toast.success(`已入库并分块（${res.data.chunkCount} 块）`);
+    setDocOpen(false); setDocTitle(""); setDocContent(""); setDocUrl("");
+    void loadDocs(selectedKb); void loadBases();
+  };
+
+  const doSearch = async () => {
+    if (!query.trim()) { toast.error("请输入检索问题"); return; }
+    setSearching(true);
+    const res = await knowledgeService.search(projectId, query, selectedKb ? [selectedKb.id] : undefined, 5);
+    setSearching(false);
+    if (!res.ok) { toast.error(res.error || "检索失败"); return; }
+    setHits(res.data.results || []);
+    if (!res.data.results?.length) toast.info("未检索到相关知识");
+  };
+
+  const doDeleteDoc = async (doc: KnowledgeDocument) => {
+    if (!(await confirmAction({ title: "删除文档？", message: `将永久删除「${doc.title}」及其分块。`, confirmLabel: "确认删除" }))) return;
+    const res = await knowledgeService.deleteDocument(projectId, doc.id);
+    if (!res.ok) { toast.error(res.error || "删除失败"); return; }
+    toast.success("已删除");
+    if (selectedKb) { void loadDocs(selectedKb); void loadBases(); }
+  };
+
+  const docColumns: Column<KnowledgeDocument>[] = [
+    { key: "title", title: "文档标题", render: (r) => <span className="font-medium text-text">{r.title}</span> },
+    { key: "documentType", title: "类型", align: "center", render: (r) => <Tag color="blue">{r.documentType.toUpperCase()}</Tag> },
+    { key: "status", title: "状态", align: "center", render: (r) => <Tag color={r.status === "completed" ? "green" : r.status === "failed" ? "red" : "blue"}>{r.status}</Tag> },
+    { key: "chunkCount", title: "分块数", align: "center", render: (r) => r.chunkCount },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title="知识库 / RAG" count={bases.length}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" onClick={() => setSearchOpen(true)}><Search className="w-3.5 h-3.5" /> 知识检索</Button>
+            <Button variant="secondary" onClick={() => void loadBases()}><RefreshCw className="w-3.5 h-3.5" /></Button>
+            <Button onClick={() => setKbOpen(true)}><Plus className="w-3.5 h-3.5" /> 新建知识库</Button>
+          </div>
+        } />
+
+      {!selectedKb ? (
+        <DataTable
+          columns={[
+            { key: "name", title: "知识库名称", render: (r) => <span className="font-medium text-text">{r.name}</span> },
+            { key: "description", title: "描述", render: (r) => <span className="text-xs text-text-tertiary">{r.description || "—"}</span> },
+            { key: "documentCount", title: "文档", align: "center" },
+            { key: "chunkCount", title: "分块", align: "center" },
+            { key: "chunkSize", title: "分块大小", align: "center", render: (r) => `${r.chunkSize}/${r.chunkOverlap}` },
+            { key: "isActive", title: "启用", align: "center", render: (r) => <Tag color={r.isActive ? "green" : "gray"}>{r.isActive ? "启用" : "停用"}</Tag> },
+          ]}
+          rows={bases} loading={loading} emptyText="暂无知识库" emptyHint="点击「新建知识库」开始"
+          onRowClick={(kb) => { setSelectedKb(kb); void loadDocs(kb); }}
+          rowActions={(kb) => (
+            <>
+              <TextAction icon={<Database className="w-3.5 h-3.5" />} label="进入" onClick={() => { setSelectedKb(kb); void loadDocs(kb); }} />
+              <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => void (async () => {
+                if (!(await confirmAction({ title: "删除知识库？", message: `将永久删除「${kb.name}」及全部文档。`, confirmLabel: "确认删除" }))) return;
+                const res = await knowledgeService.deleteBase(projectId, kb.id);
+                if (!res.ok) { toast.error(res.error || "删除失败"); return; }
+                toast.success("已删除"); void loadBases();
+              })()} />
+            </>
+          )}
+        />
+      ) : (
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" onClick={() => { setSelectedKb(null); setDocs([]); }}>← 返回</Button>
+            <span className="text-sm font-semibold text-text">{selectedKb.name}</span>
+            <span className="text-xs text-text-tertiary">文档 {docs.length}</span>
+            <div className="ml-auto flex gap-2">
+              <Button variant="secondary" onClick={() => setSearchOpen(true)}><Search className="w-3.5 h-3.5" /> 检索</Button>
+              <Button onClick={() => setDocOpen(true)}><Plus className="w-3.5 h-3.5" /> 添加文档</Button>
+            </div>
+          </div>
+          <DataTable columns={docColumns} rows={docs} emptyText="暂无文档" emptyHint="点击「添加文档」粘贴文本或抓取 URL"
+            rowActions={(doc) => (
+              <>
+                <TextAction label="重新分块" onClick={() => void (async () => {
+                  const res = await knowledgeService.rechunk(projectId, doc.id);
+                  if (!res.ok) { toast.error(res.error || "分块失败"); return; }
+                  toast.success(`已分块（${res.data.chunkCount} 块）`); void loadDocs(selectedKb); void loadBases();
+                })()} />
+                <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => void doDeleteDoc(doc)} />
+              </>
+            )} />
+        </div>
+      )}
+
+      {/* 新建知识库 */}
+      <Modal open={kbOpen} title="新建知识库" onClose={() => setKbOpen(false)}
+        footer={<><Button variant="secondary" onClick={() => setKbOpen(false)}>取消</Button><Button onClick={() => void createKb()}>创建</Button></>}>
+        <div className="space-y-3">
+          <Field label="知识库名称"><TextInput value={kbName} onChange={(e) => setKbName(e.target.value)} placeholder="如：产品文档库" /></Field>
+          <Field label="描述"><TextInput value={kbDesc} onChange={(e) => setKbDesc(e.target.value)} /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="分块大小"><TextInput type="number" value={kbChunk} onChange={(e) => setKbChunk(Number(e.target.value))} /></Field>
+            <Field label="分块重叠"><TextInput type="number" value={kbOverlap} onChange={(e) => setKbOverlap(Number(e.target.value))} /></Field>
+          </div>
+        </div>
+      </Modal>
+
+      {/* 添加文档 */}
+      <Modal open={docOpen} title="添加文档" onClose={() => setDocOpen(false)}
+        footer={<><Button variant="secondary" onClick={() => setDocOpen(false)}>取消</Button><Button onClick={() => void addDoc()}>入库</Button></>}>
+        <div className="space-y-3">
+          <Field label="文档标题"><TextInput value={docTitle} onChange={(e) => setDocTitle(e.target.value)} /></Field>
+          <Field label="来源类型">
+            <Select value={docType} onChange={(e) => setDocType(e.target.value)}>
+              <option value="txt">粘贴文本</option><option value="md">Markdown</option><option value="url">URL 抓取</option>
+            </Select>
+          </Field>
+          {docType === "url"
+            ? <Field label="网页 URL"><TextInput value={docUrl} onChange={(e) => setDocUrl(e.target.value)} placeholder="https://…" /></Field>
+            : <Field label="文档内容"><textarea value={docContent} onChange={(e) => setDocContent(e.target.value)} rows={8} className="input w-full font-mono text-xs" /></Field>}
+        </div>
+      </Modal>
+
+      {/* 知识检索 */}
+      <Modal open={searchOpen} title="知识检索（BM25）" onClose={() => setSearchOpen(false)} width="max-w-2xl">
+        <div className="space-y-3">
+          <div className="flex gap-2">
+            <TextInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="输入检索问题…" onKeyDown={(e) => e.key === "Enter" && void doSearch()} />
+            <Button onClick={() => void doSearch()} loading={searching}>检索</Button>
+          </div>
+          <div className="space-y-2">
+            {hits.map((h) => (
+              <div key={h.id} className="rounded-lg border border-border/60 bg-bg-elevated/40 p-3">
+                <div className="mb-1 flex items-center gap-2 text-xs">
+                  <Tag color="blue">{h.documentTitle || "未知文档"}</Tag>
+                  <span className="text-text-tertiary">相关度 {h.score}</span>
+                </div>
+                <div className="whitespace-pre-wrap text-xs text-text-secondary">{h.snippet}</div>
+              </div>
+            ))}
+            {!hits.length && <div className="py-6 text-center text-xs text-text-tertiary">输入问题开始检索</div>}
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}

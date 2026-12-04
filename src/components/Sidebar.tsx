@@ -64,6 +64,20 @@ const navGroups: NavGroup[] = [
       { path: "/ai/configs", icon: Bot, label: "LLM 配置" },
     ],
   },
+  {
+    label: "需求与知识",
+    items: [
+      { path: "/requirements", icon: ListChecks, label: "需求评审" },
+      { path: "/knowledge", icon: FileText, label: "知识库 RAG" },
+    ],
+  },
+  {
+    label: "扩展集成",
+    items: [
+      { path: "/mcp", icon: Bot, label: "MCP 工具" },
+      { path: "/skills", icon: Sparkles, label: "Skill 沙箱" },
+    ],
+  },
 ];
 
 const navItems = navGroups.flatMap((g) => g.items);

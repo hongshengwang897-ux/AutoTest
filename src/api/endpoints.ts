@@ -119,6 +119,47 @@ export const API = {
     suite: (id: string) => `${BASE}/testcase-center/suites/${id}`,
   },
 
+  // P3 / 需求评审
+  requirementReview: {
+    documents: `${BASE}/requirement-review/documents`,
+    document: (id: string) => `${BASE}/requirement-review/documents/${id}`,
+    split: (id: string) => `${BASE}/requirement-review/documents/${id}/split`,
+    review: (id: string) => `${BASE}/requirement-review/documents/${id}/review`,
+    report: (id: string) => `${BASE}/requirement-review/reports/${id}`,
+    resolveIssue: (id: string) => `${BASE}/requirement-review/issues/${id}/resolve`,
+  },
+
+  // P3 / 知识库 RAG
+  knowledge: {
+    bases: `${BASE}/knowledge/bases`,
+    base: (id: string) => `${BASE}/knowledge/bases/${id}`,
+    documents: (kbId: string) => `${BASE}/knowledge/bases/${kbId}/documents`,
+    document: (id: string) => `${BASE}/knowledge/documents/${id}`,
+    rechunk: (id: string) => `${BASE}/knowledge/documents/${id}/rechunk`,
+    search: `${BASE}/knowledge/search`,
+    queryLogs: `${BASE}/knowledge/query-logs`,
+  },
+
+  // P3 / MCP 集成
+  mcp: {
+    configs: `${BASE}/mcp/configs`,
+    config: (id: string) => `${BASE}/mcp/configs/${id}`,
+    sync: (id: string) => `${BASE}/mcp/configs/${id}/sync`,
+    tools: (id: string) => `${BASE}/mcp/configs/${id}/tools`,
+    call: (id: string, toolName: string) => `${BASE}/mcp/configs/${id}/tools/${encodeURIComponent(toolName)}/call`,
+    requests: `${BASE}/mcp/requests`,
+    resolve: (id: string) => `${BASE}/mcp/requests/${id}/resolve`,
+  },
+
+  // P3 / Skill 沙箱
+  skills: {
+    root: `${BASE}/skills`,
+    skill: (id: string) => `${BASE}/skills/${id}`,
+    execute: (id: string) => `${BASE}/skills/${id}/execute`,
+    execution: (id: string) => `${BASE}/skills/executions/${id}`,
+    executions: (id: string) => `${BASE}/skills/${id}/executions`,
+  },
+
   // Dashboard
   stats: `${BASE}/stats`,
 

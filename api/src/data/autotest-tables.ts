@@ -19,6 +19,11 @@ export const AUTOTEST_TABLES = [
   "scheduled_tasks", "task_executions",
   "testcase_modules", "testcases", "testcase_steps", "test_suites", "test_suite_cases",
   "app_devices", "app_apps", "app_modules", "app_testcases", "app_case_steps", "app_executions",
+  // P3 新增模块
+  "requirement_documents", "requirement_modules", "review_reports", "review_issues",
+  "knowledge_bases", "knowledge_documents", "knowledge_chunks", "knowledge_query_logs",
+  "mcp_configs", "mcp_tools", "mcp_hitl_requests",
+  "skills", "skill_executions",
 ] as const;
 
 const COMMON = `id TEXT PRIMARY KEY, project_id TEXT DEFAULT '', source_id TEXT DEFAULT '', source_table TEXT DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL`;
@@ -96,6 +101,40 @@ const STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS app_case_steps (${COMMON}, testcase_id TEXT DEFAULT '', step_order INTEGER DEFAULT 0, action TEXT DEFAULT 'click', locator_strategy TEXT DEFAULT 'accessibility id', locator_value TEXT DEFAULT '', text TEXT DEFAULT '', timeout INTEGER DEFAULT 10, description TEXT DEFAULT '', expected_result TEXT DEFAULT '')`,
   // APP 执行记录
   `CREATE TABLE IF NOT EXISTS app_executions (${COMMON}, batch_id TEXT DEFAULT '', testcase_id TEXT DEFAULT '', device_id TEXT DEFAULT '', app_id TEXT DEFAULT '', executor TEXT DEFAULT '', status TEXT DEFAULT 'pending', trigger_type TEXT DEFAULT 'manual', step_results TEXT DEFAULT '[]', screenshots TEXT DEFAULT '[]', log TEXT DEFAULT '', error_message TEXT DEFAULT '', start_time TEXT DEFAULT '', end_time TEXT DEFAULT '', duration INTEGER DEFAULT 0)`,
+
+  // ── P3-A 需求评审（六维评分 + 专项分析 + 问题清单）──
+  // 需求文档：txt/md 粘贴或上传；状态流转 uploaded→processing→module_split→user_reviewing→ready_for_review→reviewing→review_completed/failed
+  `CREATE TABLE IF NOT EXISTS requirement_documents (${COMMON}, title TEXT NOT NULL, description TEXT DEFAULT '', document_type TEXT DEFAULT 'md', content TEXT DEFAULT '', status TEXT DEFAULT 'uploaded', error_message TEXT DEFAULT '', version TEXT DEFAULT '1.0', word_count INTEGER DEFAULT 0, last_split_level TEXT DEFAULT 'h2')`,
+  // 需求模块：AI 拆分或用户调整的功能模块
+  `CREATE TABLE IF NOT EXISTS requirement_modules (${COMMON}, document_id TEXT DEFAULT '', title TEXT NOT NULL, content TEXT DEFAULT '', sort_order INTEGER DEFAULT 0, is_auto_generated INTEGER DEFAULT 1, confidence_score REAL DEFAULT 0)`,
+  // 评审报告：六维评分（null 表示未产出）+ 问题统计 + 专项分析 JSON
+  `CREATE TABLE IF NOT EXISTS review_reports (${COMMON}, document_id TEXT DEFAULT '', reviewer TEXT DEFAULT 'AI需求评审助手', review_type TEXT DEFAULT 'comprehensive', status TEXT DEFAULT 'pending', progress REAL DEFAULT 0, current_step TEXT DEFAULT '', error_message TEXT DEFAULT '', overall_rating TEXT DEFAULT '', completion_score INTEGER DEFAULT 0, clarity_score INTEGER DEFAULT 0, consistency_score INTEGER DEFAULT 0, completeness_score INTEGER DEFAULT 0, testability_score INTEGER DEFAULT 0, feasibility_score INTEGER DEFAULT 0, logic_score INTEGER DEFAULT 0, total_issues INTEGER DEFAULT 0, high_priority_issues INTEGER DEFAULT 0, medium_priority_issues INTEGER DEFAULT 0, low_priority_issues INTEGER DEFAULT 0, summary TEXT DEFAULT '', recommendations TEXT DEFAULT '', specialized_analyses TEXT DEFAULT '{}')`,
+  // 评审问题：六类问题（specification/clarity/completeness/consistency/feasibility/logic）+ 优先级
+  `CREATE TABLE IF NOT EXISTS review_issues (${COMMON}, report_id TEXT DEFAULT '', module_id TEXT DEFAULT '', issue_type TEXT DEFAULT 'clarity', priority TEXT DEFAULT 'medium', title TEXT NOT NULL, description TEXT DEFAULT '', suggestion TEXT DEFAULT '', location TEXT DEFAULT '', is_resolved INTEGER DEFAULT 0, resolution_note TEXT DEFAULT '')`,
+
+  // ── P3-B 知识库 / RAG ──
+  // 知识库：项目级，分块参数可覆盖全局默认
+  `CREATE TABLE IF NOT EXISTS knowledge_bases (${COMMON}, name TEXT NOT NULL, description TEXT DEFAULT '', is_active INTEGER DEFAULT 1, chunk_size INTEGER DEFAULT 1000, chunk_overlap INTEGER DEFAULT 200)`,
+  // 知识文档：粘贴文本或上传 txt/md；状态 pending/processing/completed/failed
+  `CREATE TABLE IF NOT EXISTS knowledge_documents (${COMMON}, kb_id TEXT DEFAULT '', title TEXT NOT NULL, document_type TEXT DEFAULT 'txt', content TEXT DEFAULT '', url TEXT DEFAULT '', status TEXT DEFAULT 'pending', error_message TEXT DEFAULT '', file_size INTEGER DEFAULT 0, word_count INTEGER DEFAULT 0, chunk_count INTEGER DEFAULT 0)`,
+  // 文档分块：BM25 检索直接扫描 content；vector_id 留给可选 embedding 升级
+  `CREATE TABLE IF NOT EXISTS knowledge_chunks (${COMMON}, document_id TEXT DEFAULT '', kb_id TEXT DEFAULT '', chunk_index INTEGER DEFAULT 0, content TEXT DEFAULT '', start_index INTEGER DEFAULT 0, end_index INTEGER DEFAULT 0)`,
+  // 查询日志：检索历史与耗时
+  `CREATE TABLE IF NOT EXISTS knowledge_query_logs (${COMMON}, kb_id TEXT DEFAULT '', query TEXT NOT NULL, response TEXT DEFAULT '', retrieved_chunks TEXT DEFAULT '[]', retrieval_time REAL DEFAULT 0)`,
+
+  // ── P3-C MCP 集成 ──
+  // 远程 MCP 服务器配置：全局共享；HITL（人工审批）可按服务器/工具两级配置
+  `CREATE TABLE IF NOT EXISTS mcp_configs (${COMMON}, name TEXT NOT NULL UNIQUE, url TEXT NOT NULL, transport TEXT DEFAULT 'streamable-http', headers TEXT DEFAULT '{}', is_active INTEGER DEFAULT 1, require_hitl INTEGER DEFAULT 0, hitl_tools TEXT DEFAULT '[]')`,
+  // MCP 工具：同步自远程服务器的工具清单；require_hitl null 表示继承服务器级配置
+  `CREATE TABLE IF NOT EXISTS mcp_tools (${COMMON}, config_id TEXT DEFAULT '', name TEXT NOT NULL, description TEXT DEFAULT '', input_schema TEXT DEFAULT '{}', require_hitl INTEGER DEFAULT -1, synced_at TEXT DEFAULT '')`,
+  // MCP 调用审批队列：pending/approved/rejected，过期自动失效
+  `CREATE TABLE IF NOT EXISTS mcp_hitl_requests (${COMMON}, config_id TEXT DEFAULT '', tool_name TEXT NOT NULL, arguments TEXT DEFAULT '{}', status TEXT DEFAULT 'pending', resolved_by TEXT DEFAULT '', resolved_at TEXT DEFAULT '', expires_at TEXT DEFAULT '')`,
+
+  // ── P3-D Skill 沙箱 ──
+  // Skill：ZIP 上传（安全解压）或内容直接粘贴；SKILL.md 元数据单独解析
+  `CREATE TABLE IF NOT EXISTS skills (${COMMON}, name TEXT NOT NULL UNIQUE, description TEXT DEFAULT '', skill_content TEXT DEFAULT '', skill_path TEXT DEFAULT '', entry_script TEXT DEFAULT '', is_active INTEGER DEFAULT 1)`,
+  // Skill 执行记录：命令、退出码、输出（脱敏后）
+  `CREATE TABLE IF NOT EXISTS skill_executions (${COMMON}, skill_id TEXT DEFAULT '', command TEXT DEFAULT '', exit_code INTEGER DEFAULT -1, stdout TEXT DEFAULT '', stderr TEXT DEFAULT '', duration INTEGER DEFAULT 0, status TEXT DEFAULT 'pending', error_message TEXT DEFAULT '')`,
 ];
 
 /** 对已存在的旧表补充新列（幂等；旧表不存在时跳过，便于独立建库测试） */
@@ -127,4 +166,8 @@ export function createAutotestTables(db: DatabaseSync): void {
   patchColumn(db, "api_interfaces", "extract_meta", "TEXT DEFAULT '{}'");
   // testcases（功能用例）执行模式：hybrid 智能双模 / script_only 仅脚本 / ai_only 纯 AI 探索
   patchColumn(db, "testcases", "execution_mode", "TEXT DEFAULT ''");
+  // skills 入口脚本路径（导入/解析后回写）
+  patchColumn(db, "skills", "entry_script", "TEXT DEFAULT ''");
+  // 知识文档分块数（老库幂等补列）
+  patchColumn(db, "knowledge_documents", "chunk_count", "INTEGER DEFAULT 0");
 }

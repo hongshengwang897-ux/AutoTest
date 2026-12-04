@@ -44,6 +44,10 @@ import { initializeScheduler, shutdownScheduler } from "./scheduler.js";
 import { initializeTaskCenterScheduler, shutdownTaskCenterScheduler } from "./task-center-scheduler.js";
 import { registerOpenApiDocs } from "./openapi.js";
 import { closeAllSessions as closeAllRecordingSessions } from "./recorder.js";
+import { createRequirementRouter } from "./routes/requirement-review.js";
+import { createKnowledgeRouter } from "./routes/knowledge.js";
+import { createMcpRouter } from "./routes/mcp.js";
+import { createSkillsRouter } from "./routes/skills.js";
 
 const app = express();
 const PORT = parseInt(process.env.PORT || "3001", 10);
@@ -96,6 +100,10 @@ app.use("/api/testcase-center", createTestcaseCenterRouter());
 app.use("/api/campaigns", campaignsRouter);
 app.use("/api/api-tests", apiTestsRouter);
 app.use("/api/performance-tests", performanceTestsRouter);
+app.use("/api/requirement-review", createRequirementRouter());
+app.use("/api/knowledge", createKnowledgeRouter());
+app.use("/api/mcp", createMcpRouter());
+app.use("/api/skills", createSkillsRouter());
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", service: "auto-detect-api", timestamp: new Date().toISOString() });

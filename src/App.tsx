@@ -16,6 +16,10 @@ import AiChatPage from "@/pages/ai/AiChatPage";
 import AiConfigsPage from "@/pages/ai/AiConfigsPage";
 import TaskCenter from "@/pages/task-center/TaskCenter";
 import TestCaseCenter from "@/pages/testcase-center/TestCaseCenter";
+import RequirementReviewPage from "@/pages/p3/RequirementReviewPage";
+import KnowledgePage from "@/pages/p3/KnowledgePage";
+import McpPage from "@/pages/p3/McpPage";
+import SkillsPage from "@/pages/p3/SkillsPage";
 import { useProjectStore } from "@/store/projectStore";
 import type { ReactNode } from "react";
 
@@ -66,6 +70,10 @@ const pageTitles: Record<string, string[]> = {
   "/ai/chat": ["首页", "AI 会话"],
   "/ai/configs": ["首页", "AI 能力", "LLM 配置"],
   "/ai/prompts": ["首页", "AI 能力", "提示词管理"],
+  "/requirements": ["首页", "需求评审"],
+  "/knowledge": ["首页", "知识库 RAG"],
+  "/mcp": ["首页", "MCP 工具"],
+  "/skills": ["首页", "Skill 沙箱"],
 };
 
 /** AutoTest 新增路由：精确/前缀匹配面包屑 */
@@ -77,6 +85,10 @@ const newRouteTitles: Record<string, string> = {
   "/testcases": "测试用例",
   "/ai/chat": "AI 会话",
   "/ai/configs": "LLM 配置",
+  "/requirements": "需求评审",
+  "/knowledge": "知识库 RAG",
+  "/mcp": "MCP 工具",
+  "/skills": "Skill 沙箱",
   "/ai/prompts": "提示词管理",
 };
 
@@ -147,6 +159,10 @@ function Layout() {
               <Route path="/ai/prompts" element={<ProjectAware>{(pid) => <AiConfigsPage projectId={pid} initialTab="prompts" />}</ProjectAware>} />
               <Route path="/task-center" element={<ProjectAware>{(pid) => <TaskCenter projectId={pid} />}</ProjectAware>} />
               <Route path="/testcases" element={<ProjectAware>{(pid) => <TestCaseCenter projectId={pid} />}</ProjectAware>} />
+              <Route path="/requirements" element={<ProjectAware>{(pid) => <RequirementReviewPage projectId={pid} />}</ProjectAware>} />
+              <Route path="/knowledge" element={<ProjectAware>{(pid) => <KnowledgePage projectId={pid} />}</ProjectAware>} />
+              <Route path="/mcp" element={<ProjectAware>{(pid) => <McpPage projectId={pid} />}</ProjectAware>} />
+              <Route path="/skills" element={<ProjectAware>{(pid) => <SkillsPage projectId={pid} />}</ProjectAware>} />
             </Routes>
           </Suspense>
         </main>
