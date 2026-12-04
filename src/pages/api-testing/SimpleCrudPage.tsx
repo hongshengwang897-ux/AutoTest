@@ -24,17 +24,23 @@ interface SimpleCrudPageProps<T extends { id: string }> {
   title: string;
   columns: CrudColumn<T>[];
   fields: CrudField[];
-  list: (params: { projectId: string }) => Promise<{ ok: boolean; data?: { items: T[] }; error?: string }>;
+  list: (params: { projectId: string } & Record<string, string | undefined>) => Promise<{ ok: boolean; data?: { items: T[] }; error?: string }>;
   create: (data: any) => Promise<{ ok: boolean; error?: string }>;
   update: (id: string, data: any) => Promise<{ ok: boolean; error?: string }>;
   remove: (id: string) => Promise<{ ok: boolean; error?: string }>;
   projectId: string;
   emptyHint?: string;
+  /** 附加列表过滤参数（如 environmentId）——变化时重新加载，实现按维度隔离显示 */
+  listParams?: Record<string, string | undefined>;
+  /** 新建表单的默认值（如当前选中的 environmentId） */
+  formDefaults?: Record<string, any>;
+  /** 页签栏右侧的额外操作区（如导入按钮/环境选择器） */
+  toolbar?: React.ReactNode;
 }
 
 /** 通用 CRUD 表格页面：4 个管理页共用，减少重复代码 */
 export default function SimpleCrudPage<T extends { id: string }>({
-  title, columns, fields, list, create, update, remove, projectId, emptyHint,
+  title, columns, fields, list, create, update, remove, projectId, emptyHint, listParams, formDefaults, toolbar,
 }: SimpleCrudPageProps<T>) {
   const [items, setItems] = useState<T[]>([]);
   const [loading, setLoading] = useState(false);
@@ -45,17 +51,18 @@ export default function SimpleCrudPage<T extends { id: string }>({
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await list({ projectId });
+    const res = await list({ projectId, ...(listParams || {}) });
     if (res.ok) setItems(res.data?.items || []);
     else toast.error(res.error || "加载失败");
     setLoading(false);
-  }, [list, projectId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list, projectId, JSON.stringify(listParams || {})]);
 
   useEffect(() => { void load(); }, [load]);
 
   const openNew = () => {
     setEditing(null);
-    setForm(Object.fromEntries(fields.map((f) => [f.key, f.type === "checkbox" ? false : ""])));
+    setForm({ ...Object.fromEntries(fields.map((f) => [f.key, f.type === "checkbox" ? false : ""])), ...(formDefaults || {}) });
     setShowForm(true);
   };
   const openEdit = (row: T) => {
@@ -132,6 +139,7 @@ export default function SimpleCrudPage<T extends { id: string }>({
         count={items.length}
         actions={
           <>
+            {toolbar}
             <Button variant="secondary" onClick={() => void load()} title="刷新" className="!py-1.5 !px-2.5"><RefreshCw className="w-3.5 h-3.5" /></Button>
             <Button onClick={openNew} className="!py-1.5 !px-2.5"><Plus className="w-3.5 h-3.5" /> 新建</Button>
           </>

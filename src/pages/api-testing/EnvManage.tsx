@@ -1,10 +1,10 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Upload } from "lucide-react";
 import { autotestService, environmentsService } from "@/api/services";
 import SimpleCrudPage, { type CrudColumn, type CrudField } from "./SimpleCrudPage";
 import type { GlobalHeader, EnvVariable, DbConfig } from "@/types/autotest";
 import { toast } from "@/components/ui/Toast";
-import { Button } from "@/components/ui/Form";
+import { Button, Select } from "@/components/ui/Form";
 
 const headerColumns: CrudColumn<GlobalHeader>[] = [
   { key: "name", label: "Header 名" },
@@ -22,13 +22,14 @@ const varColumns: CrudColumn<EnvVariable>[] = [
   { key: "type", label: "类型" },
   { key: "value", label: "值", render: (r) => (r.isSensitive ? "••••••" : r.value) },
 ];
-const varFields: CrudField[] = [
+/** 环境变量表单：environmentId 用环境下拉（数据隔离——变量必须归属明确的环境） */
+const buildVarFields = (envOptions: { value: string; label: string }[]): CrudField[] => [
   { key: "name", label: "变量名" },
   { key: "value", label: "值" },
   { key: "type", label: "类型", type: "select", options: ["string", "integer", "float", "boolean", "json", "list", "dict"].map((t) => ({ value: t, label: t })) },
   { key: "description", label: "描述" },
   { key: "isSensitive", label: "敏感", type: "checkbox" },
-  { key: "environmentId", label: "所属环境 ID" },
+  { key: "environmentId", label: "所属环境", type: "select", options: envOptions },
 ];
 const dbColumns: CrudColumn<DbConfig>[] = [
   { key: "name", label: "配置名" }, { key: "dbType", label: "类型" },
@@ -48,6 +49,24 @@ export default function EnvManage({ projectId }: { projectId: string }) {
   const [section, setSection] = useState<"headers" | "variables" | "db">("headers");
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // 环境数据隔离：变量按 environment_id 过滤显示，新建自动归属当前环境
+  const [envList, setEnvList] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedEnvId, setSelectedEnvId] = useState<string>("");
+
+  const loadEnvs = useCallback(async () => {
+    const res = await environmentsService.list();
+    if (res.ok) {
+      const items = res.data.items || [];
+      setEnvList(items.map((e) => ({ id: e.id, name: e.name })));
+      // 默认选中第一个环境（空 = 全部环境）
+      setSelectedEnvId((cur) => cur || (items[0]?.id ?? ""));
+    }
+  }, []);
+
+  useEffect(() => { void loadEnvs(); }, [loadEnvs]);
+
+  const envOptions = envList.map((e) => ({ value: e.id, label: e.name }));
+  const selectedEnvName = envList.find((e) => e.id === selectedEnvId)?.name || "全部环境";
 
   // 导入 Postman 环境变量：复用 /api/environments/import/postman（创建环境 + 变量落 api_env_variables）
   const importPostman = async (file: File | undefined) => {
@@ -66,6 +85,7 @@ export default function EnvManage({ projectId }: { projectId: string }) {
       if (d?.skipped) parts.push(`跳过 ${d.skipped} 个`);
       toast.success(`Postman 环境导入成功：${parts.join("，")}`);
       if (d?.warnings?.length) toast.info(d.warnings.slice(0, 3).join("；"));
+      void loadEnvs(); // 导入后刷新环境列表（新增的环境进入选择器）
     } catch (err: any) {
       toast.error(err?.message || "导入 Postman 环境失败");
     } finally {
@@ -90,7 +110,27 @@ export default function EnvManage({ projectId }: { projectId: string }) {
       </nav>
       <div className="flex-1 min-h-0">
         {section === "headers" && <SimpleCrudPage<GlobalHeader> title="全局 Header" projectId={projectId} columns={headerColumns} fields={headerFields} list={autotestService.apiGlobalHeaders.list} create={autotestService.apiGlobalHeaders.create} update={autotestService.apiGlobalHeaders.update} remove={autotestService.apiGlobalHeaders.remove} />}
-        {section === "variables" && <SimpleCrudPage<EnvVariable> title="环境变量" projectId={projectId} columns={varColumns} fields={varFields} list={autotestService.apiEnvVariables.list} create={autotestService.apiEnvVariables.create} update={autotestService.apiEnvVariables.update} remove={autotestService.apiEnvVariables.remove} emptyHint="暂无环境变量。父环境继承请在接口执行时由后端解析。" />}
+        {section === "variables" && (
+          <SimpleCrudPage<EnvVariable>
+            title="环境变量"
+            projectId={projectId}
+            columns={varColumns}
+            fields={buildVarFields(envOptions)}
+            list={autotestService.apiEnvVariables.list}
+            create={autotestService.apiEnvVariables.create}
+            update={autotestService.apiEnvVariables.update}
+            remove={autotestService.apiEnvVariables.remove}
+            emptyHint="当前环境暂无变量。可切换环境、新建变量或导入 Postman 环境。"
+            listParams={{ environmentId: selectedEnvId || undefined }}
+            formDefaults={{ environmentId: selectedEnvId || "" }}
+            toolbar={
+              <Select value={selectedEnvId} onChange={(e) => setSelectedEnvId(e.target.value)} className="!w-[200px]" aria-label="按环境隔离">
+                <option value="">全部环境</option>
+                {envList.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+              </Select>
+            }
+          />
+        )}
         {section === "db" && <SimpleCrudPage<DbConfig> title="数据库配置" projectId={projectId} columns={dbColumns} fields={dbFields} list={autotestService.apiDbConfigs.list} create={autotestService.apiDbConfigs.create} update={autotestService.apiDbConfigs.update} remove={autotestService.apiDbConfigs.remove} />}
       </div>
     </div>
