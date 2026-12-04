@@ -168,12 +168,17 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
           <div>
             <span className="mb-1.5 block text-xs font-medium text-text-secondary">步骤类型</span>
             <div className="flex flex-wrap gap-2">
-              {STEP_TYPES.map((t) => (
-                <button key={t.value} type="button" onClick={() => setForm({ ...form, stepType: t.value })}
-                  className={`rounded-lg border px-2.5 py-1 text-xs cursor-pointer transition-colors ${stepType === t.value ? "border-accent bg-accent/10 text-accent" : "border-border/60 text-text-secondary hover:text-text"}`}>
-                  {t.label}
-                </button>
-              ))}
+              {STEP_TYPES.map((t) => {
+                const disabled = t.value === 2; // SQL 步骤当前版本暂不执行，置灰
+                return (
+                  <button key={t.value} type="button" disabled={disabled}
+                    onClick={() => { if (!disabled) setForm({ ...form, stepType: t.value }); }}
+                    title={disabled ? "SQL 步骤当前版本暂不执行" : undefined}
+                    className={`rounded-lg border px-2.5 py-1 text-xs transition-colors ${stepType === t.value ? "border-accent bg-accent/10 text-accent" : "border-border/60 text-text-secondary hover:text-text"} ${disabled ? "opacity-40 cursor-not-allowed hover:text-text-secondary" : "cursor-pointer"}`}>
+                    {t.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -187,7 +192,10 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
             </>
           )}
           {stepType === 2 && (
-            <Field label="SQL 执行" required><TextArea rows={5} value={form.sqlExecute || ""} onChange={(e) => setForm({ ...form, sqlExecute: e.target.value })} /></Field>
+            <Field label="SQL 执行">
+              <TextArea rows={5} value={form.sqlExecute || ""} onChange={(e) => setForm({ ...form, sqlExecute: e.target.value })} />
+              <p className="mt-1 text-xs text-amber-600">⚠️ 当前版本暂不执行：SQL 步骤会被跳过（status=skipped），配置内容会保存但不生效。</p>
+            </Field>
           )}
           {stepType === 3 && (
             <Field label="自定义变量" required><TextArea rows={4} value={form.custom || ""} onChange={(e) => setForm({ ...form, custom: e.target.value })} /></Field>
