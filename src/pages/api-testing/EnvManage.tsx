@@ -5,6 +5,8 @@ import SimpleCrudPage, { type CrudColumn, type CrudField } from "./SimpleCrudPag
 import type { GlobalHeader, EnvVariable, DbConfig } from "@/types/autotest";
 import { toast } from "@/components/ui/Toast";
 import { Button, Select } from "@/components/ui/Form";
+import { promptAction } from "@/components/PromptDialog";
+import { confirmAction } from "@/components/ConfirmDialog";
 
 const headerColumns: CrudColumn<GlobalHeader>[] = [
   { key: "name", label: "Header 名" },
@@ -68,6 +70,32 @@ export default function EnvManage({ projectId }: { projectId: string }) {
   const envOptions = envList.map((e) => ({ value: e.id, label: e.name }));
   const selectedEnvName = envList.find((e) => e.id === selectedEnvId)?.name || "全部环境";
 
+  // 环境级 CRUD：新建 / 删除环境（删除级联清掉其变量）
+  const createEnv = async () => {
+    const name = await promptAction({ title: "新建环境", label: "环境名称" });
+    if (!name?.trim()) return;
+    const res = await environmentsService.create({ name: name.trim(), scope: "api", url: "", type: "dev", status: "online" });
+    if (!res.ok) { toast.error(res.error || "新建环境失败"); return; }
+    toast.success(`环境「${name.trim()}」已创建`);
+    await loadEnvs();
+    setSelectedEnvId(res.data.id); // 新环境自动选中，便于立即添加变量
+  };
+  const deleteEnv = async () => {
+    if (!selectedEnvId) { toast.warning("请先选择要删除的环境"); return; }
+    const ok = await confirmAction({
+      title: "确认删除环境",
+      message: `确定删除环境「${selectedEnvName}」吗？其下所有变量将一并删除，且不可恢复。`,
+      confirmLabel: "删除",
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await environmentsService.remove(selectedEnvId);
+    if (!res.ok) { toast.error(res.error || "删除环境失败"); return; }
+    toast.success(`环境「${selectedEnvName}」已删除（含其全部变量）`);
+    setSelectedEnvId("");
+    await loadEnvs();
+  };
+
   // 导入 Postman 环境变量：复用 /api/environments/import/postman（创建环境 + 变量落 api_env_variables）
   const importPostman = async (file: File | undefined) => {
     if (!file) { toast.warning("请先选择 Postman 环境文件（.json）"); return; }
@@ -101,6 +129,9 @@ export default function EnvManage({ projectId }: { projectId: string }) {
           <button key={k} onClick={() => setSection(k)} className={`px-3 py-1.5 rounded text-xs ${section === k ? "bg-accent/15 text-accent" : "text-text-secondary hover:bg-bg-elevated"}`}>{label}</button>
         ))}
         <span className="flex-1" />
+        {/* 环境级管理：新建 / 删除环境（变量按环境隔离，删除级联清变量） */}
+        <Button variant="secondary" onClick={() => void createEnv()} className="!py-1.5 !px-2.5" title="新建环境">新建环境</Button>
+        <Button variant="secondary" onClick={() => void deleteEnv()} className="!py-1.5 !px-2.5 text-danger hover:!text-danger" title="删除当前选中的环境（级联删除其变量）">删除环境</Button>
         {/* Postman 环境变量导入：文件选择后走 /api/environments/import/postman，环境+变量均落盘 */}
         <input ref={fileInputRef} type="file" accept=".json,application/json" className="hidden"
           onChange={(e) => void importPostman(e.target.files?.[0])} />

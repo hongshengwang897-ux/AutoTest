@@ -157,7 +157,10 @@ router.put("/:id", (req, res) => {
 router.delete("/:id", (req, res) => {
   const ok = remove("environments", req.params.id);
   if (!ok) { res.status(404).json({ error: "not found" }); return; }
-  res.json({ ok: true });
+  // 级联删除该环境下的所有变量，避免孤儿数据（环境变量页签按 environment_id 隔离）
+  const orphans = all("api_env_variables").filter((v) => String(v.environment_id || "") === req.params.id);
+  for (const v of orphans) remove("api_env_variables", String(v.id));
+  res.json({ ok: true, removedVariables: orphans.length });
 });
 
 export default router;
