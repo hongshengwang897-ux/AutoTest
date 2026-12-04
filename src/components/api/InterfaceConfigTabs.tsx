@@ -67,16 +67,18 @@ export function KeyValueEditor({
 
   return (
     <div className="p-4">
+      {/* 5 列：拖拽点 | 启用 | 参数名 | 值 | 删除（行内含 enabled checkbox，网格必须 5 列对齐） */}
       {rows.length > 0 && (
-        <div className="grid grid-cols-[24px_1fr_1fr_28px] gap-2 mb-1.5 text-[11px] text-text-tertiary">
+        <div className="grid grid-cols-[24px_24px_1fr_1fr_28px] gap-2 mb-1.5 text-[11px] text-text-tertiary">
           <span />
+          <span>启用</span>
           <span>{keyPlaceholder}</span>
           <span>{valuePlaceholder}</span>
           <span />
         </div>
       )}
       {rows.map((row, index) => (
-        <div key={row.id || index} className="grid grid-cols-[24px_1fr_1fr_28px] gap-2 items-center mb-1.5">
+        <div key={row.id || index} className="grid grid-cols-[24px_24px_1fr_1fr_28px] gap-2 items-center mb-1.5">
           <span className="flex items-center justify-center text-text-tertiary/60"><GripVertical className="w-3.5 h-3.5" /></span>
           <input
             type="checkbox"
