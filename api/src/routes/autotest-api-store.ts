@@ -103,7 +103,12 @@ export function createEntityStore<T extends { id: string } = any>(db: DatabaseSy
     list(projectId: string, extra?: Record<string, string>): { items: T[]; total: number } {
       const allowed = new Set(cols());
       let rows = db.prepare(`SELECT * FROM ${table} WHERE project_id=?`).all(projectId) as Record<string, any>[];
-      if (extra) rows = rows.filter((r) => Object.entries(extra).every(([k, v]) => allowed.has(snake(k)) && String(r[snake(k)]) === v));
+      if (extra) {
+        // 只对「真实存在的列」做等值过滤；非列名 key（page/pageSize 等分页参数）忽略，
+        // 否则 every 遇到非列 key 会判 false 而清空整个结果集（表现为列表"看不出来"）。
+        const filterEntries = Object.entries(extra).filter(([k]) => allowed.has(snake(k)));
+        rows = rows.filter((r) => filterEntries.every(([k, v]) => String(r[snake(k)]) === v));
+      }
       const items = rows.map(expand).sort((a: any, b: any) => (a.sortOrder || 0) - (b.sortOrder || 0));
       return { items, total: items.length };
     },

@@ -8,7 +8,15 @@ export function crudRouter(table: string): Router {
   const store = createEntityStore(getDb(), table);
   const pid = (req: any) => String(req.query.projectId || req.body?.projectId || "");
 
-  router.get("/", (req, res) => res.json(store.list(pid(req))));
+  // list 支持按列过滤（如 moduleId）：把 query 里除 projectId 外的参数透传给 store.list 的 extra。
+  // store.list 内部会用「列名白名单」校验，非列参数（page/pageSize 等）自动忽略，安全。
+  router.get("/", (req, res) => {
+    const { projectId: _pid, ...filters } = req.query;
+    const extra = Object.fromEntries(
+      Object.entries(filters).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]),
+    );
+    res.json(store.list(pid(req), Object.keys(extra).length ? extra : undefined));
+  });
   router.get("/:id", (req, res) => {
     const item = store.get(pid(req), req.params.id);
     if (!item) { res.status(404).json({ error: "not found" }); return; }
