@@ -172,7 +172,6 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
   const saveDetail = async () => {
     if (!draft) return;
     if (!draft.name.trim()) { toast.warning("请输入接口名称"); return; }
-    if (!draft.moduleId) { toast.warning("请选择模块"); return; }
     if (!draft.url.trim()) { toast.warning("请输入请求路径"); return; }
     setSaving(true);
     try {
@@ -274,13 +273,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
               </button>
             </div>
             {viewMode === "list" && (
-              <>
-                <Select value={selectedModuleId} onChange={(e) => setSelectedModuleId(e.target.value)} className="!w-[180px]" aria-label="模块筛选">
-                  <option value="">全部模块</option>
-                  {modules.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </Select>
-                <TextInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索接口名称/URL" className="!w-[260px]" />
-              </>
+              <TextInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索接口名称/URL" className="!w-[260px]" />
             )}
           </div>
           <div className="flex items-center gap-2">
@@ -318,7 +311,6 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
           draft ? (
             <InterfaceDetail
               projectId={projectId}
-              modules={modules}
               environmentId={environmentId}
               draft={draft}
               onDraftChange={setDraft}
@@ -366,7 +358,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
             <Field label="SQL 语句"><TextArea value={form.sql || ""} onChange={(e) => setForm({ ...form, sql: e.target.value })} rows={2} /></Field>
           </>}
           <Field label="状态"><TextInput value={form.status || ""} onChange={(e) => setForm({ ...form, status: e.target.value })} /></Field>
-          <Field label="所属模块" hint="留空为根级"><TextInput value={form.moduleId || ""} onChange={(e) => setForm({ ...form, moduleId: e.target.value })} className="font-mono" placeholder="留空为根级" /></Field>
+          {/* 所属模块暂不展示（模块功能未启用）；保存时沿用 selectedModuleId（当前为空） */}
           {["headers", "params", "pathParams", "body", "constraints"].map((k) => (
             <Field key={k} label={`${k}（JSON）`} className="col-span-2">
               <TextArea value={form[k] || ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })} rows={2} />

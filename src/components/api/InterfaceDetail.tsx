@@ -5,7 +5,7 @@ import { toast } from "@/components/ui/Toast";
 import {
   KeyValueEditor, BodyEditor, AssertEditor, HooksEditor, ExtractEditor, VariablesEditor, type KeyValueItem,
 } from "@/components/api/InterfaceConfigTabs";
-import type { ApiInterface, ApiModule } from "@/types/autotest";
+import type { ApiInterface } from "@/types/autotest";
 
 /** AutoTest 接口详情配置页签 */
 const CONFIG_TABS = [
@@ -87,7 +87,6 @@ export function toDraft(row: ApiInterface): InterfaceDraft {
 
 interface InterfaceDetailProps {
   projectId: string;
-  modules: ApiModule[];
   /** 调试环境 ID（页面级全局选择，由父级 InterfaceManage 持有） */
   environmentId: string;
   /** 受控草稿（父级保存） */
@@ -102,12 +101,12 @@ interface InterfaceDetailProps {
 
 /**
  * AutoTest 风格接口详情页 — 三段式：
- * ① 接口信息头（方法/URL/模块/状态 + 发送/保存）
+ * ① 接口信息头（方法/URL/名称 + 发送/保存）
  * ② 请求配置区（9 页签）
  * ③ 可拖拽响应区（status/耗时/大小 + 断言 + 提取变量）
  */
 export default function InterfaceDetail({
-  projectId, modules, environmentId, draft, onDraftChange, onSave, saving, interfaceId, onRun,
+  projectId, environmentId, draft, onDraftChange, onSave, saving, interfaceId, onRun,
 }: InterfaceDetailProps) {
   const [tab, setTab] = useState<ConfigTabKey>("headers");
   const [result, setResult] = useState<RunResult | null>(null);
@@ -188,10 +187,6 @@ export default function InterfaceDetail({
             {["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].map((m) => <option key={m}>{m}</option>)}
           </Select>
           <TextInput value={draft.url} onChange={(e) => patch({ url: e.target.value })} placeholder="请求路径，如 /api/users" className="flex-1 font-mono" />
-          <Select value={draft.moduleId} onChange={(e) => patch({ moduleId: e.target.value })} className="!w-40 shrink-0" aria-label="所属模块">
-            <option value="">（未选模块）</option>
-            {modules.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </Select>
           <TextInput value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder="接口名称" className="!w-40 shrink-0" />
           <Button variant="secondary" onClick={() => void send()} loading={sending} className="!py-1.5 shrink-0">
             {sending ? <Loader2 className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />} 发送
