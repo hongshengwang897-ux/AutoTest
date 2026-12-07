@@ -48,6 +48,7 @@ const JSON_FIELDS: Record<string, string[]> = {
 
 const BOOLEAN_FIELDS: Record<string, string[]> = {
   api_global_headers: ["is_enabled"],
+  api_env_variables: ["is_sensitive"],
   api_db_configs: ["is_active"],
   api_functions: ["is_active"],
   api_task_suites: ["fail_fast"],
