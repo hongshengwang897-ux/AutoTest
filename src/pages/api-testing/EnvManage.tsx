@@ -56,7 +56,8 @@ export default function EnvManage({ projectId }: { projectId: string }) {
   const [selectedEnvId, setSelectedEnvId] = useState<string>("");
 
   const loadEnvs = useCallback(async () => {
-    const res = await environmentsService.list();
+    // 与接口管理页的调试环境下拉保持同一数据源：仅 API 作用域环境
+    const res = await environmentsService.list({ scope: "api" });
     if (res.ok) {
       const items = res.data.items || [];
       setEnvList(items.map((e) => ({ id: e.id, name: e.name })));
