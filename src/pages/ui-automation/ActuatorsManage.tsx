@@ -52,13 +52,13 @@ export default function ActuatorsManage({ projectId }: { projectId: string }) {
         maxSlots: Number(form.maxSlots) || 0, isOpen: !!form.isOpen,
         labels: JSON.parse(form.labels || "[]"), os: form.os, version: form.version,
       };
-      const res = editing ? await autotestService.uiActuators.update(editing.id, payload) : await autotestService.uiActuators.create(payload);
+      const res = editing ? await autotestService.uiActuators.update(editing.id, payload, projectId) : await autotestService.uiActuators.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void load();
     } catch { toast.error("JSON 字段格式错误，请检查"); } finally { setSaving(false); }
   };
   const del = async (row: Actuator) => {
-    const res = await autotestService.uiActuators.remove(row.id);
+    const res = await autotestService.uiActuators.remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void load();
   };

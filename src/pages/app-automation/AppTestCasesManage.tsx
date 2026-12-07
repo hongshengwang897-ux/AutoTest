@@ -156,7 +156,7 @@ export default function AppTestCasesManage({
         steps: steps.map((s, i) => ({ ...s, order: i + 1 })),
       };
       const res = editing
-        ? await autotestService.appAutomation.testcases.update(editing.id, payload)
+        ? await autotestService.appAutomation.testcases.update(editing.id, payload, projectId)
         : await autotestService.appAutomation.testcases.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "用例已更新" : "用例已创建");
@@ -167,7 +167,7 @@ export default function AppTestCasesManage({
 
   const remove = async (row: AppTestcase) => {
     if (!await confirmAction({ title: "删除用例？", message: `将永久删除「${row.name}」及其步骤。`, confirmLabel: "确认删除" })) return;
-    const res = await autotestService.appAutomation.testcases.remove(row.id);
+    const res = await autotestService.appAutomation.testcases.remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("用例已删除");
     void load();

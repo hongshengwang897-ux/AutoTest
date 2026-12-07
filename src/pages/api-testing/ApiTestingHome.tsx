@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { useProjectStore } from "@/store/projectStore";
 import FullscreenButton from "@/components/ui/FullscreenButton";
 import InterfaceManage from "./InterfaceManage";
 import InterfaceCases from "./InterfaceCases";
@@ -25,9 +24,9 @@ const TABS = [
 type TabId = (typeof TABS)[number]["id"];
 
 /** 接口自动化 8 页签容器（AutoTest ApiTestingView：CardTabs + 全屏按钮） */
-export default function ApiTestingHome() {
+export default function ApiTestingHome({ projectId }: { projectId: string }) {
   const [tab, setTab] = useState<TabId>("interfaces");
-  const { currentProjectId } = useProjectStore();
+  const currentProjectId = projectId;
   const rootRef = useRef<HTMLDivElement>(null);
 
   const renderTab = () => {
@@ -45,7 +44,7 @@ export default function ApiTestingHome() {
   };
 
   return (
-    <div className="h-[calc(100vh-4rem)] lg:h-screen p-2.5 lg:p-3 bg-bg animate-fade-in">
+    <div className="h-full min-h-0 p-2.5 lg:p-3 bg-bg animate-fade-in">
       <div ref={rootRef} className="relative h-full flex flex-col rounded-lg bg-bg-card shadow-[0_0_10px_rgba(0,0,0,0.15)] overflow-hidden">
         <FullscreenButton targetRef={rootRef} />
         {/* AutoTest card-tabs-nav：页签列表 + 全屏按钮 */}

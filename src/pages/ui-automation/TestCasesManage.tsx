@@ -55,7 +55,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     setSaving(true);
     try {
       const payload = { projectId, ...form };
-      const res = editing ? await autotestService.uiTestcases.update(editing.id, payload) : await autotestService.uiTestcases.create(payload);
+      const res = editing ? await autotestService.uiTestcases.update(editing.id, payload, projectId) : await autotestService.uiTestcases.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void loadCases();
     } finally {
@@ -63,7 +63,9 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     }
   };
   const delCase = async (row: UiTestcase) => {
-    await autotestService.uiTestcases.remove(row.id);
+    const res = await autotestService.uiTestcases.remove(row.id, projectId);
+    if (!res.ok) { toast.error(res.error || "删除失败"); return; }
+    toast.success("已删除");
     if (selectedId === row.id) setSelectedId("");
     void loadCases();
   };
@@ -87,7 +89,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     setSaving(true);
     try {
       const payload = { projectId, testCaseId: selectedId, ...form, errorRetry: Number(form.errorRetry) || 0, caseSort: Number(form.caseSort) || 0 };
-      const res = editing ? await autotestService.uiCaseStepDetails.update(editing.id, payload) : await autotestService.uiCaseStepDetails.create(payload);
+      const res = editing ? await autotestService.uiCaseStepDetails.update(editing.id, payload, projectId) : await autotestService.uiCaseStepDetails.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void loadSteps();
     } finally {
@@ -95,7 +97,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     }
   };
   const delStep = async (row: any) => {
-    const res = await autotestService.uiCaseStepDetails.remove(row.id);
+    const res = await autotestService.uiCaseStepDetails.remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void loadSteps();
   };
@@ -104,7 +106,8 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     if (!selectedId) return;
     setRunning(true);
     try {
-      const res = await autotestService.runUiTestcase(selectedId, projectId);
+      const selectedCase = cases.find((c) => c.id === selectedId);
+      const res = await autotestService.runUiTestcase(selectedId, projectId, selectedCase?.envConfigId || undefined);
       if (res.ok) toast.success(`已提交执行，executionId=${res.data?.executionId}`);
       else toast.error(res.error || "运行失败");
     } finally {

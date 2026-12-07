@@ -1,7 +1,7 @@
 /**
  * 知识库页 — 知识库管理 + 文档入库（粘贴/URL 抓取）+ BM25 检索问答
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Trash2, RefreshCw, Search, Database } from "lucide-react";
 import { knowledgeService } from "@/api/services";
 import { confirmAction } from "@/components/ConfirmDialog";
@@ -16,8 +16,12 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
   const [selectedKb, setSelectedKb] = useState<KnowledgeBase | null>(null);
   const [docs, setDocs] = useState<KnowledgeDocument[]>([]);
   const [loading, setLoading] = useState(true);
+  const [basesError, setBasesError] = useState("");
   const [docsLoading, setDocsLoading] = useState(false);
+  const [docsError, setDocsError] = useState("");
   const [busyId, setBusyId] = useState<string>("");
+  const basesRequestRef = useRef(0);
+  const docsRequestRef = useRef(0);
 
   const [kbOpen, setKbOpen] = useState(false);
   const [kbName, setKbName] = useState(""); const [kbDesc, setKbDesc] = useState(""); const [kbChunk, setKbChunk] = useState(1000); const [kbOverlap, setKbOverlap] = useState(200);
@@ -27,23 +31,64 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
   const [query, setQuery] = useState(""); const [hits, setHits] = useState<SearchHit[]>([]); const [searching, setSearching] = useState(false);
 
   const loadBases = useCallback(async () => {
+    const requestId = ++basesRequestRef.current;
     setLoading(true);
-    const res = await knowledgeService.listBases(projectId);
-    if (res.ok) setBases(res.data.items || []); else toast.error(res.error || "加载失败");
-    setLoading(false);
-  }, [projectId]);
-
-  const loadDocs = useCallback(async (kb: KnowledgeBase) => {
-    setDocsLoading(true);
+    setBasesError("");
     try {
-      const res = await knowledgeService.listDocuments(projectId, kb.id);
-      if (res.ok) setDocs(res.data.items || []); else toast.error(res.error || "加载文档失败");
+      const res = await knowledgeService.listBases(projectId);
+      if (requestId !== basesRequestRef.current) return;
+      if (res.ok) {
+        setBases(res.data.items || []);
+      } else {
+        setBases([]);
+        setBasesError(res.error || "加载知识库失败");
+        toast.error(res.error || "加载知识库失败");
+      }
+    } catch (err: unknown) {
+      if (requestId !== basesRequestRef.current) return;
+      const message = err instanceof Error ? err.message : "加载知识库失败";
+      setBases([]);
+      setBasesError(message);
+      toast.error(message);
     } finally {
-      setDocsLoading(false);
+      if (requestId === basesRequestRef.current) setLoading(false);
     }
   }, [projectId]);
 
-  useEffect(() => { void loadBases(); }, [loadBases]);
+  const loadDocs = useCallback(async (kb: KnowledgeBase) => {
+    const requestId = ++docsRequestRef.current;
+    setDocsLoading(true);
+    setDocsError("");
+    try {
+      const res = await knowledgeService.listDocuments(projectId, kb.id);
+      if (requestId !== docsRequestRef.current) return;
+      if (res.ok) {
+        setDocs(res.data.items || []);
+      } else {
+        setDocs([]);
+        setDocsError(res.error || "加载文档失败");
+        toast.error(res.error || "加载文档失败");
+      }
+    } catch (err: unknown) {
+      if (requestId !== docsRequestRef.current) return;
+      const message = err instanceof Error ? err.message : "加载文档失败";
+      setDocs([]);
+      setDocsError(message);
+      toast.error(message);
+    } finally {
+      if (requestId === docsRequestRef.current) setDocsLoading(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    setSelectedKb(null);
+    setDocs([]);
+    setDocsError("");
+    setHits([]);
+    setQuery("");
+    setBusyId("");
+    void loadBases();
+  }, [loadBases]);
 
   const createKb = async () => {
     if (!kbName.trim()) { toast.error("知识库名称必填"); return; }
@@ -114,33 +159,40 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
         } />
 
       {!selectedKb ? (
-        <DataTable
-          columns={[
-            { key: "name", title: "知识库名称", render: (r) => <span className="font-medium text-text">{r.name}</span> },
-            { key: "description", title: "描述", render: (r) => <span className="text-xs text-text-tertiary">{r.description || "—"}</span> },
-            { key: "documentCount", title: "文档", align: "center" },
-            { key: "chunkCount", title: "分块", align: "center" },
-            { key: "chunkSize", title: "分块大小", align: "center", render: (r) => `${r.chunkSize}/${r.chunkOverlap}` },
-            { key: "isActive", title: "启用", align: "center", render: (r) => <Tag color={r.isActive ? "green" : "gray"}>{r.isActive ? "启用" : "停用"}</Tag> },
-          ]}
-          rows={bases} loading={loading} emptyText="暂无知识库" emptyHint="点击「新建知识库」开始"
-          onRowClick={(kb) => { setSelectedKb(kb); void loadDocs(kb); }}
-          rowActions={(kb) => (
-            <>
-              <TextAction icon={<Database className="w-3.5 h-3.5" />} label="进入" onClick={() => { setSelectedKb(kb); void loadDocs(kb); }} />
-              <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => void (async () => {
-                if (!(await confirmAction({ title: "删除知识库？", message: `将永久删除「${kb.name}」及全部文档。`, confirmLabel: "确认删除" }))) return;
-                const res = await knowledgeService.deleteBase(projectId, kb.id);
-                if (!res.ok) { toast.error(res.error || "删除失败"); return; }
-                toast.success("已删除"); void loadBases();
-              })()} />
-            </>
-          )}
-        />
+        basesError ? (
+          <div className="rounded-lg border border-danger/30 bg-danger/5 p-8 text-center text-xs text-danger">
+            <div>{basesError}</div>
+            <Button variant="secondary" onClick={() => void loadBases()} className="mt-3 !py-1.5 !px-2.5">重试</Button>
+          </div>
+        ) : (
+          <DataTable
+            columns={[
+              { key: "name", title: "知识库名称", render: (r) => <span className="font-medium text-text">{r.name}</span> },
+              { key: "description", title: "描述", render: (r) => <span className="text-xs text-text-tertiary">{r.description || "—"}</span> },
+              { key: "documentCount", title: "文档", align: "center" },
+              { key: "chunkCount", title: "分块", align: "center" },
+              { key: "chunkSize", title: "分块大小", align: "center", render: (r) => `${r.chunkSize}/${r.chunkOverlap}` },
+              { key: "isActive", title: "启用", align: "center", render: (r) => <Tag color={r.isActive ? "green" : "gray"}>{r.isActive ? "启用" : "停用"}</Tag> },
+            ]}
+            rows={bases} loading={loading} emptyText="暂无知识库" emptyHint="点击「新建知识库」开始"
+            onRowClick={(kb) => { setSelectedKb(kb); void loadDocs(kb); }}
+            rowActions={(kb) => (
+              <>
+                <TextAction icon={<Database className="w-3.5 h-3.5" />} label="进入" onClick={() => { setSelectedKb(kb); void loadDocs(kb); }} />
+                <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => void (async () => {
+                  if (!(await confirmAction({ title: "删除知识库？", message: `将永久删除「${kb.name}」及全部文档。`, confirmLabel: "确认删除" }))) return;
+                  const res = await knowledgeService.deleteBase(projectId, kb.id);
+                  if (!res.ok) { toast.error(res.error || "删除失败"); return; }
+                  toast.success("已删除"); void loadBases();
+                })()} />
+              </>
+            )}
+          />
+        )
       ) : (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
-            <Button variant="secondary" onClick={() => { setSelectedKb(null); setDocs([]); }}>← 返回</Button>
+            <Button variant="secondary" onClick={() => { setSelectedKb(null); setDocs([]); setDocsError(""); }}>← 返回</Button>
             <span className="text-sm font-semibold text-text">{selectedKb.name}</span>
             <span className="text-xs text-text-tertiary">文档 {docs.length}</span>
             <div className="ml-auto flex gap-2">
@@ -148,13 +200,20 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
               <Button onClick={() => setDocOpen(true)}><Plus className="w-3.5 h-3.5" /> 添加文档</Button>
             </div>
           </div>
-          <DataTable columns={docColumns} rows={docs} loading={docsLoading} emptyText="暂无文档" emptyHint="点击「添加文档」粘贴文本或抓取 URL"
-            rowActions={(doc) => (
-              <>
-                <TextAction label="重新分块" onClick={() => void doRechunk(doc)} />
-                <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => void doDeleteDoc(doc)} />
-              </>
-            )} />
+          {docsError ? (
+            <div className="rounded-lg border border-danger/30 bg-danger/5 p-8 text-center text-xs text-danger">
+              <div>{docsError}</div>
+              <Button variant="secondary" onClick={() => void loadDocs(selectedKb)} className="mt-3 !py-1.5 !px-2.5">重试</Button>
+            </div>
+          ) : (
+            <DataTable columns={docColumns} rows={docs} loading={docsLoading} emptyText="暂无文档" emptyHint="点击「添加文档」粘贴文本或抓取 URL"
+              rowActions={(doc) => (
+                <>
+                  <TextAction label="重新分块" onClick={() => void doRechunk(doc)} />
+                  <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => void doDeleteDoc(doc)} />
+                </>
+              )} />
+          )}
         </div>
       )}
 

@@ -51,4 +51,22 @@ describe("api case store", () => {
     expect(updated.interfaceData.method).toBe("PUT");
     expect(updated.interfaceData.url).toBe("/old");
   });
+
+  it("accepts the selected interface when syncing and keeps it project-scoped", () => {
+    const store = createCaseStore(db);
+    const timestamp = new Date().toISOString();
+    db.prepare("INSERT INTO api_interfaces (id, project_id, name, method, url, created_at, updated_at) VALUES (?,?,?,?,?, ?, ?)")
+      .run("i1", "p1", "old", "GET", "/old", timestamp, timestamp);
+    db.prepare("INSERT INTO api_interfaces (id, project_id, name, method, url, created_at, updated_at) VALUES (?,?,?,?,?, ?, ?)")
+      .run("i2", "p1", "new", "PATCH", "/new", timestamp, timestamp);
+    db.prepare("INSERT INTO api_interfaces (id, project_id, name, method, url, created_at, updated_at) VALUES (?,?,?,?,?, ?, ?)")
+      .run("i3", "p2", "other", "DELETE", "/other", timestamp, timestamp);
+    const tc = store.createScenario("p1", { name: "场景" });
+    const step = store.addScenarioStep("p1", tc.id, "step", snapshot("/snapshot"), "i1");
+
+    const updated = (store.syncStep as any)("p1", step.id, "i2", ["method", "url"]);
+    expect(updated.originInterfaceId).toBe("i2");
+    expect(updated.interfaceData).toMatchObject({ method: "PATCH", url: "/new" });
+    expect(() => (store.syncStep as any)("p1", step.id, "i3", ["method"])).toThrow("关联的接口定义不存在");
+  });
 });

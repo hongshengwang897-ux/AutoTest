@@ -14,6 +14,7 @@ import type { Skill, SkillExecution } from "@/types/p3";
 export default function SkillsPage({ projectId }: { projectId: string }) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [execFor, setExecFor] = useState<Skill | null>(null);
   const [command, setCommand] = useState(""); const [running, setRunning] = useState(false);
   const [result, setResult] = useState<SkillExecution | null>(null);
@@ -26,11 +27,32 @@ export default function SkillsPage({ projectId }: { projectId: string }) {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await skillService.list();
-    if (res.ok) setSkills(res.data.items || []); else toast.error(res.error || "加载失败");
-    setLoading(false);
+    setLoadError("");
+    try {
+      const res = await skillService.list();
+      if (res.ok) setSkills(res.data.items || []);
+      else {
+        setSkills([]);
+        setLoadError(res.error || "加载 Skill 失败");
+        toast.error(res.error || "加载 Skill 失败");
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "加载 Skill 失败";
+      setSkills([]);
+      setLoadError(message);
+      toast.error(message);
+    } finally {
+      setLoading(false);
+    }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // 切换项目时清理本地执行状态，避免旧项目残留
+  useEffect(() => {
+    setExecFor(null);
+    setResult(null);
+    setRunning(false);
+    setCreateOpen(false);
+  }, [projectId]);
   // 卸载兜底：停止执行轮询，避免卸载后仍 setRunning/setResult
   useEffect(() => () => { cancelRef.current = true; }, []);
 
@@ -109,6 +131,12 @@ export default function SkillsPage({ projectId }: { projectId: string }) {
       <div className="rounded-lg border border-border/60 bg-bg-elevated/30 px-3 py-2 text-xs text-text-tertiary">
         执行护栏：仅允许 python/node/npx 启动器（白名单）；拒绝内联代码（-c/-e）与运行期装包；不经 shell 解释命令；剥离平台机密的环境变量白名单；超时整组回收。命令示例：<code className="text-accent">python main.py</code>
       </div>
+      {loadError && !skills.length ? (
+        <div className="space-y-2 rounded-lg border border-border/60 bg-bg-card p-8 text-center">
+          <div className="text-xs text-danger">{loadError}</div>
+          <Button variant="secondary" onClick={() => void load()}>重试</Button>
+        </div>
+      ) : (
       <DataTable columns={columns} rows={skills} loading={loading} emptyText="暂无 Skill" emptyHint="新建或导入 ZIP 添加 Skill"
         rowActions={(skill) => (
           <>
@@ -116,6 +144,7 @@ export default function SkillsPage({ projectId }: { projectId: string }) {
             <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => void doDelete(skill)} />
           </>
         )} />
+      )}
 
       <input ref={zipInputRef} type="file" accept=".zip" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void importZip(f); e.target.value = ""; }} />
 

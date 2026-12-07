@@ -51,7 +51,7 @@ export default function SuiteManageModal({ open, projectId, cases, onClose }: Pr
     setSaving(true);
     try {
       const payload = { projectId, ...form, name: form.name.trim() };
-      const res = editing ? await autotestService.testcaseCenter.suites.update(editing.id, payload) : await autotestService.testcaseCenter.suites.create(payload);
+      const res = editing ? await autotestService.testcaseCenter.suites.update(editing.id, payload, projectId) : await autotestService.testcaseCenter.suites.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "套件已更新" : "套件已创建");
       setShowForm(false);

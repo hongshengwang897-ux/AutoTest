@@ -105,8 +105,11 @@ export function extractVariable(
 ): unknown {
   const payload = source === "request" ? requestBody : responseJson;
   if (typeof payload === "string") {
-    // 请求体若是 JSON 字符串，尝试解析后取值；否则按字符串处理
-    try { return valueAtPath(JSON.parse(payload), path); } catch { return undefined; }
+    // JSON 请求体按对象路径读取；纯文本请求体支持空路径/$ 直接提取原文。
+    try { return valueAtPath(JSON.parse(payload), path); } catch {
+      const normalized = String(path || "").trim();
+      return normalized === "" || normalized === "$" ? payload : undefined;
+    }
   }
   return valueAtPath(payload, path);
 }

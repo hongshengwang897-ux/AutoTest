@@ -21,12 +21,17 @@ import KnowledgePage from "@/pages/p3/KnowledgePage";
 import McpPage from "@/pages/p3/McpPage";
 import SkillsPage from "@/pages/p3/SkillsPage";
 import { useProjectStore } from "@/store/projectStore";
+import ProjectContextGate from "@/components/ProjectContextGate";
 import type { ReactNode } from "react";
 
-/** 把当前 projectId 注入 AutoTest 新页面的路由包装器 */
-function ProjectAware({ children }: { children: (projectId: string) => ReactNode }) {
+/** 把当前 projectId 注入 AutoTest 新页面，并在业务请求前完成项目上下文加载。 */
+function ProjectAware({ children, showSelector = false }: { children: (projectId: string) => ReactNode; showSelector?: boolean }) {
   const projectId = useProjectStore((s) => s.currentProjectId);
-  return <>{children(projectId)}</>;
+  return (
+    <ProjectContextGate showSelector={showSelector}>
+      {projectId ? children(projectId) : null}
+    </ProjectContextGate>
+  );
 }
 
 // 页面组件全部懒加载，配合 vite manualChunks 做代码分割，避免单 bundle 过大
@@ -147,11 +152,11 @@ function Layout() {
               <Route path="/alerts" element={<Alerts />} />
               <Route path="/settings" element={<Settings />} />
               {/* AutoTest 改造新路由 */}
-              <Route path="/api-testing" element={<ApiTestingHome />} />
-              <Route path="/api-testing/*" element={<ApiTestingHome />} />
-              <Route path="/ui-automation" element={<ProjectAware>{(pid) => <UiAutomationHome projectId={pid} />}</ProjectAware>} />
-              <Route path="/ui-automation/*" element={<ProjectAware>{(pid) => <UiAutomationHome projectId={pid} />}</ProjectAware>} />
-              <Route path="/ui-automation/trace/:id" element={<TraceDetail />} />
+              <Route path="/api-testing" element={<ProjectAware showSelector>{(pid) => <ApiTestingHome projectId={pid} />}</ProjectAware>} />
+              <Route path="/api-testing/*" element={<ProjectAware showSelector>{(pid) => <ApiTestingHome projectId={pid} />}</ProjectAware>} />
+              <Route path="/ui-automation" element={<ProjectAware showSelector>{(pid) => <UiAutomationHome projectId={pid} />}</ProjectAware>} />
+              <Route path="/ui-automation/*" element={<ProjectAware showSelector>{(pid) => <UiAutomationHome projectId={pid} />}</ProjectAware>} />
+              <Route path="/ui-automation/trace/:id" element={<ProjectAware showSelector>{(pid) => <TraceDetail projectId={pid} />}</ProjectAware>} />
               <Route path="/app-automation" element={<ProjectAware>{(pid) => <AppAutomationHome projectId={pid} />}</ProjectAware>} />
               <Route path="/app-automation/*" element={<ProjectAware>{(pid) => <AppAutomationHome projectId={pid} />}</ProjectAware>} />
               <Route path="/ai/chat" element={<ProjectAware>{(pid) => <AiChatPage projectId={pid} />}</ProjectAware>} />

@@ -77,7 +77,7 @@ export default function AiChatPage({ projectId }: { projectId: string }) {
 
   const removeSession = async (session: ChatSession) => {
     if (!await confirmAction({ title: "删除会话？", message: `即将删除“${session.title || session.id}”及其全部消息。`, confirmLabel: "确认删除" })) return;
-    const res = await autotestService.aiSessions.remove(session.id);
+    const res = await autotestService.aiSessions.remove(session.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("会话已删除");
     if (activeId === session.id) setActiveId("");
@@ -91,7 +91,7 @@ export default function AiChatPage({ projectId }: { projectId: string }) {
   const batchDelete = async () => {
     if (!selectedIds.size) return;
     if (!await confirmAction({ title: "批量删除会话？", message: `即将删除选中的 ${selectedIds.size} 个会话及其全部消息。`, confirmLabel: "确认删除" })) return;
-    const res = await autotestService.aiSessionsBatchDelete([...selectedIds]);
+    const res = await autotestService.aiSessionsBatchDelete([...selectedIds], projectId);
     if (!res.ok) { toast.error(res.error || "批量删除失败"); return; }
     toast.success(`已删除 ${res.data.deleted} 个会话`);
     if (activeId && selectedIds.has(activeId)) setActiveId("");

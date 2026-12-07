@@ -58,10 +58,12 @@ describe("runApiTest - WHartTest 对齐执行语义", () => {
   it("路径参数 {param} 替换 + 变量模板 + 提取 response + 18 种断言", async () => {
     const r = await runApiTest({
       name: "path-param",
+      // 无 definition.id 时仍应返回提取结果，不写入不存在的 api_cases。
       method: "GET",
       url: "${base}/api/users/{id}",
       pathParams: [{ key: "id", value: "$userId" }],
-      variables: { base: baseUrl, userId: "42" },
+      queryParams: [{ key: "q", value: "{{query}}" }],
+      variables: { base: baseUrl, userId: "42", query: "hello world" },
       assertions: [
         { source: "status", operator: "equals", expected: "200" },
         { source: "json", operator: "gte", target: "data.count", expected: "1" },
@@ -74,6 +76,9 @@ describe("runApiTest - WHartTest 对齐执行语义", () => {
     });
     expect(r.status).toBe("success");
     expect(r.url).toContain("/api/users/42");
+    expect(r.url).toContain("q=hello+world");
+    expect(r.request_url).toBe(r.url);
+    expect(r.extracted_variables).toEqual({ token: "tk-42" });
     const results = r.assertion_results as any[];
     expect(results.every((a) => a.passed)).toBe(true);
   });

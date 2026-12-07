@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCw, Trash2, CheckCircle2, XCircle, MinusCircle, AlertCircle } from "lucide-react";
+import { RefreshCw, CheckCircle2, XCircle, MinusCircle, AlertCircle } from "lucide-react";
 import { autotestService } from "@/api/services";
-import { confirmAction } from "@/components/ConfirmDialog";
 import { toast } from "@/components/ui/Toast";
 import Modal from "@/components/ui/Modal";
 import DataTable, { Tag, TextAction, type Column } from "@/components/ui/DataTable";
@@ -81,12 +80,6 @@ export default function AppExecutionsManage({ projectId }: { projectId: string }
     },
   ];
 
-  const remove = async (row: AppExecution) => {
-    if (!await confirmAction({ title: "删除执行记录？", message: "将永久删除该条执行记录。", confirmLabel: "确认删除" })) return;
-    toast.success("执行记录已删除");
-    void load();
-  };
-
   return (
     <div className="h-full flex flex-col">
       <PageHeader
@@ -109,7 +102,6 @@ export default function AppExecutionsManage({ projectId }: { projectId: string }
         rowActions={(row) => (
           <>
             <TextAction label="详情" onClick={() => setDetail(row)} />
-            <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => void remove(row)} />
           </>
         )}
       />

@@ -1,7 +1,27 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { API } from "../api/endpoints";
+import { autotestService } from "../api/services/autotest";
 
 describe("AutoTest endpoints", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("passes projectId to entity get/update/remove requests", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    await autotestService.apiReports.get("report-1", { projectId: "project-1" });
+    await autotestService.apiReports.update("report-1", { name: "updated" }, "project-1");
+    await autotestService.apiReports.remove("report-1", "project-1");
+
+    expect(fetchMock.mock.calls.map(([input, init]) => ({
+      url: String(input),
+      method: init?.method,
+      body: init?.body,
+    }))).toEqual([
+      { url: "/api/autotest/api/reports/report-1?projectId=project-1", method: "GET", body: undefined },
+      { url: "/api/autotest/api/reports/report-1", method: "PUT", body: JSON.stringify({ name: "updated", projectId: "project-1" }) },
+      { url: "/api/autotest/api/reports/report-1?projectId=project-1", method: "DELETE", body: undefined },
+    ]);
+  });
+
   it("exposes projects endpoints", () => {
     expect(API.projects).toBe("/api/projects");
     expect(API.project("p1")).toBe("/api/projects/p1");
@@ -14,6 +34,15 @@ describe("AutoTest endpoints", () => {
     expect(API.autotest.api.testcases).toBe("/api/autotest/api/testcases");
     expect(API.autotest.api.taskSuites).toBe("/api/autotest/api/task-suites");
     expect(API.autotest.api.reports).toBe("/api/autotest/api/reports");
+  });
+
+  it("sends the selected interface when syncing a step", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    await autotestService.syncApiStep({ projectId: "project-1", stepId: "step-1", interfaceId: "interface-2", fields: ["method"] });
+    expect(fetchMock).toHaveBeenCalledWith("/api/autotest/api/sync", expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ projectId: "project-1", stepId: "step-1", interfaceId: "interface-2", fields: ["method"] }),
+    }));
   });
 
   it("exposes ui automation endpoints per design", () => {

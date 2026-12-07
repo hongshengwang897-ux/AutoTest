@@ -86,10 +86,17 @@ function executionApi(row: Row) {
 }
 
 function getTask(db: DatabaseSync, projectId: string, id: string): Row | undefined {
-  // id 全局唯一；projectId 为空时按 id 查（兼容前端未传 projectId 的调用）
-  return projectId
-    ? db.prepare("SELECT * FROM scheduled_tasks WHERE id=? AND project_id=?").get(id, projectId) as Row | undefined
-    : db.prepare("SELECT * FROM scheduled_tasks WHERE id=?").get(id) as Row | undefined;
+  return db.prepare("SELECT * FROM scheduled_tasks WHERE id=? AND project_id=?").get(id, projectId) as Row | undefined;
+}
+
+/** 详情及变更类路由必须显式带项目上下文，避免跨项目或全局访问。 */
+function requireProjectId(req: any, res: any): string | null {
+  const projectId = String(req.query.projectId || req.body?.projectId || "");
+  if (!projectId) {
+    res.status(400).json({ error: "projectId 必填" });
+    return null;
+  }
+  return projectId;
 }
 
 /** 校验调度字段，返回错误信息或 null */
@@ -175,7 +182,9 @@ function taskCrudRoutes(db: () => DatabaseSync, pid: (req: any) => string): Rout
     res.json({ items: rows.map(taskApi), total: rows.length });
   });
   router.get("/scheduled-tasks/:id", (req, res) => {
-    const row = getTask(db(), pid(req), req.params.id);
+    const projectId = requireProjectId(req, res);
+    if (!projectId) return;
+    const row = getTask(db(), projectId, req.params.id);
     if (!row) { res.status(404).json({ error: "not found" }); return; }
     res.json(taskApi(row));
   });
@@ -189,7 +198,8 @@ function taskCrudRoutes(db: () => DatabaseSync, pid: (req: any) => string): Rout
     res.status(201).json(taskApi(getTask(db(), projectId, row.id)!));
   });
   router.put("/scheduled-tasks/:id", (req, res) => {
-    const projectId = pid(req);
+    const projectId = requireProjectId(req, res);
+    if (!projectId) return;
     const body = req.body || {};
     const existing = getTask(db(), projectId, req.params.id);
     if (!existing) { res.status(404).json({ error: "not found" }); return; }
@@ -201,12 +211,12 @@ function taskCrudRoutes(db: () => DatabaseSync, pid: (req: any) => string): Rout
     res.json(taskApi(getTask(db(), projectId, req.params.id)!));
   });
   router.delete("/scheduled-tasks/:id", (req, res) => {
-    const projectId = pid(req);
+    const projectId = requireProjectId(req, res);
+    if (!projectId) return;
     const existing = getTask(db(), projectId, req.params.id);
     if (!existing) { res.status(404).json({ error: "not found" }); return; }
     unregisterScheduledTask(String(existing.id));
-    if (projectId) db().prepare("DELETE FROM scheduled_tasks WHERE id=? AND project_id=?").run(req.params.id, projectId);
-    else db().prepare("DELETE FROM scheduled_tasks WHERE id=?").run(req.params.id);
+    db().prepare("DELETE FROM scheduled_tasks WHERE id=? AND project_id=?").run(req.params.id, projectId);
     res.json({ ok: true });
   });
   return router;
@@ -216,32 +226,31 @@ function taskCrudRoutes(db: () => DatabaseSync, pid: (req: any) => string): Rout
 function taskActionRoutes(db: () => DatabaseSync, pid: (req: any) => string): Router {
   const router = Router();
   router.post("/scheduled-tasks/:id/enable", (req, res) => {
-    const projectId = pid(req);
+    const projectId = requireProjectId(req, res);
+    if (!projectId) return;
     const existing = getTask(db(), projectId, req.params.id);
     if (!existing) { res.status(404).json({ error: "not found" }); return; }
     if (existing.status === "running") { res.status(400).json({ error: "只有未启用的任务可以开启" }); return; }
-    const update = projectId
-      ? db().prepare("UPDATE scheduled_tasks SET status='running', updated_at=? WHERE id=? AND project_id=?")
-      : db().prepare("UPDATE scheduled_tasks SET status='running', updated_at=? WHERE id=?");
-    projectId ? update.run(now(), req.params.id, projectId) : update.run(now(), req.params.id);
+    const update = db().prepare("UPDATE scheduled_tasks SET status='running', updated_at=? WHERE id=? AND project_id=?");
+    update.run(now(), req.params.id, projectId);
     const row = getTask(db(), projectId, req.params.id)!;
     registerScheduledTask(row);
     res.json(taskApi(getTask(db(), projectId, req.params.id)!));
   });
   router.post("/scheduled-tasks/:id/disable", (req, res) => {
-    const projectId = pid(req);
+    const projectId = requireProjectId(req, res);
+    if (!projectId) return;
     const existing = getTask(db(), projectId, req.params.id);
     if (!existing) { res.status(404).json({ error: "not found" }); return; }
     if (existing.status !== "running") { res.status(400).json({ error: "只有运行中的任务可以关闭" }); return; }
     unregisterScheduledTask(String(existing.id));
-    const update = projectId
-      ? db().prepare("UPDATE scheduled_tasks SET status='disabled', next_run_at='', updated_at=? WHERE id=? AND project_id=?")
-      : db().prepare("UPDATE scheduled_tasks SET status='disabled', next_run_at='', updated_at=? WHERE id=?");
-    projectId ? update.run(now(), req.params.id, projectId) : update.run(now(), req.params.id);
+    const update = db().prepare("UPDATE scheduled_tasks SET status='disabled', next_run_at='', updated_at=? WHERE id=? AND project_id=?");
+    update.run(now(), req.params.id, projectId);
     res.json(taskApi(getTask(db(), projectId, req.params.id)!));
   });
   router.post("/scheduled-tasks/:id/run-now", (req, res) => {
-    const projectId = pid(req);
+    const projectId = requireProjectId(req, res);
+    if (!projectId) return;
     const existing = getTask(db(), projectId, req.params.id);
     if (!existing) { res.status(404).json({ error: "not found" }); return; }
     void import("../task-center-scheduler.js").then(({ executeScheduledTask }) => {
@@ -256,27 +265,31 @@ function taskActionRoutes(db: () => DatabaseSync, pid: (req: any) => string): Ro
 function executionRoutes(db: () => DatabaseSync, pid: (req: any) => string): Router {
   const router = Router();
   router.get("/scheduled-tasks/:id/executions", (req, res) => {
-    const projectId = pid(req);
+    const projectId = requireProjectId(req, res);
+    if (!projectId) return;
     const task = getTask(db(), projectId, req.params.id);
     if (!task) { res.status(404).json({ error: "not found" }); return; }
     const rows = db().prepare("SELECT * FROM task_executions WHERE task_id=? AND project_id=? ORDER BY started_at DESC").all(req.params.id, projectId) as Row[];
     res.json({ items: rows.map(executionApi), total: rows.length });
   });
   router.get("/task-executions/:id/log", (req, res) => {
-    const row = db().prepare("SELECT * FROM task_executions WHERE id=? AND project_id=?").get(req.params.id, pid(req)) as Row | undefined;
+    const projectId = requireProjectId(req, res);
+    if (!projectId) return;
+    const row = db().prepare("SELECT * FROM task_executions WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
     if (!row) { res.status(404).json({ error: "not found" }); return; }
     res.json({ executionId: row.execution_id, log: String(row.log || ""), errorMessage: String(row.error_message || ""), status: String(row.status || ""), duration: String(row.duration || "—") });
   });
   router.delete("/task-executions/:id", (req, res) => {
-    const projectId = pid(req);
-    const result = projectId
-      ? db().prepare("DELETE FROM task_executions WHERE id=? AND project_id=?").run(req.params.id, projectId)
-      : db().prepare("DELETE FROM task_executions WHERE id=?").run(req.params.id);
+    const projectId = requireProjectId(req, res);
+    if (!projectId) return;
+    const result = db().prepare("DELETE FROM task_executions WHERE id=? AND project_id=?").run(req.params.id, projectId);
     if (!result.changes) { res.status(404).json({ error: "not found" }); return; }
     res.json({ ok: true });
   });
   router.get("/scheduled-tasks/:id/next-run", (req, res) => {
-    const row = getTask(db(), pid(req), req.params.id);
+    const projectId = requireProjectId(req, res);
+    if (!projectId) return;
+    const row = getTask(db(), projectId, req.params.id);
     if (!row) { res.status(404).json({ error: "not found" }); return; }
     res.json({ nextRunAt: computeNextRunAt(String(row.id)) });
   });

@@ -5,7 +5,7 @@ import { useProjectStore, CURRENT_PROJECT_KEY } from "../store/projectStore";
 describe("projectStore", () => {
   beforeEach(() => {
     localStorage.clear();
-    useProjectStore.setState({ currentProjectId: "", projects: [], loading: false, error: null });
+    useProjectStore.setState({ currentProjectId: "", projects: [], loading: false, loaded: false, error: null });
   });
 
   it("defaults to empty and persists selection", () => {

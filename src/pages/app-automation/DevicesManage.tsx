@@ -73,7 +73,7 @@ export default function DevicesManage({ projectId }: { projectId: string }) {
         appiumServer: form.appiumServer.trim(), remark: form.remark.trim(),
       };
       const res = editing
-        ? await autotestService.appAutomation.devices.update(editing.id, payload)
+        ? await autotestService.appAutomation.devices.update(editing.id, payload, projectId)
         : await autotestService.appAutomation.devices.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "设备已更新" : "设备已添加");

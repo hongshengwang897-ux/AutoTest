@@ -28,6 +28,7 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
   const [selectedCaseIds, setSelectedCaseIds] = useState<Set<string>>(new Set());
   const [batchName, setBatchName] = useState("");
   const [running, setRunning] = useState(false);
+  const [activeBatchId, setActiveBatchId] = useState("");
 
   const load = useCallback(async () => {
     const [e, c, b] = await Promise.all([
@@ -45,10 +46,21 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
   // 执行为后台异步：存在「运行中」记录时每 3s 轮询刷新，全部终态后停止
   useEffect(() => {
     const hasRunning = items.some((e) => Number(e.status) === 1);
-    if (!hasRunning) return;
+    const activeBatch = activeBatchId ? batches.find((b) => b.id === activeBatchId) : undefined;
+    const batchRunning = !!activeBatch && Number(activeBatch.status) === 1;
+    if (!hasRunning && !batchRunning) return;
     const timer = setInterval(() => { void load(); }, 3000);
     return () => clearInterval(timer);
-  }, [items, load]);
+  }, [items, batches, activeBatchId, load]);
+
+  useEffect(() => {
+    if (!activeBatchId) return;
+    const batch = batches.find((b) => b.id === activeBatchId);
+    if (!batch || Number(batch.status) === 1) return;
+    const label = Number(batch.status) === 2 ? "成功" : Number(batch.status) === 3 ? "部分失败" : "失败";
+    toast[Number(batch.status) === 2 ? "success" : "warning"](`批次 ${activeBatchId} 已结束：${label}（${batch.passedCases ?? 0}/${batch.totalCases ?? 0} 通过）`);
+    setActiveBatchId("");
+  }, [batches, activeBatchId]);
 
   const toggleExpand = (id: string) => {
     setExpanded((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -63,7 +75,10 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
     try {
       const res = await autotestService.runUiBatch({ projectId, name: batchName || "批量执行", caseIds: [...selectedCaseIds] });
       // 批量为后台执行：提交后立即返回 batchId，结果在本页轮询刷新
-      if (res.ok) toast.success(`已提交批量执行（批次 ${res.data?.batchId}），完成后可在下方批次列表查看结果`);
+      if (res.ok) {
+        setActiveBatchId(res.data.batchId);
+        toast.success(`已提交批量执行（批次 ${res.data.batchId}），当前状态：运行中`);
+      }
       else toast.error(res.error || "批量执行失败");
       void load();
     } finally {
@@ -72,7 +87,7 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
   };
 
   const remove = async (row: UiExecution) => {
-    const res = await autotestService.uiExecutions.remove(row.id);
+    const res = await autotestService.uiExecutions.remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void load();
   };
@@ -110,7 +125,7 @@ export default function ExecutionsManage({ projectId }: { projectId: string }) {
             <div className="flex flex-wrap gap-2">
               {batches.slice(0, 6).map((b) => (
                 <span key={b.id} className="px-2 py-0.5 rounded bg-bg-elevated text-[11px] text-text-secondary">
-                  {b.name || b.id.slice(0, 6)} · {b.passedCases ?? 0}/{b.totalCases ?? 0} 通过
+                  {b.name || b.id.slice(0, 6)} · {Number(b.status) === 1 ? "运行中" : Number(b.status) === 2 ? "成功" : Number(b.status) === 3 ? "部分失败" : Number(b.status) === 4 ? "失败" : "等待"} · {b.passedCases ?? 0}/{b.totalCases ?? 0} 通过
                 </span>
               ))}
             </div>

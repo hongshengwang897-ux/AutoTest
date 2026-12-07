@@ -52,7 +52,7 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
   };
   const deleteModule = async (id: string) => {
     if (!await confirmAction({ title: "删除模块？", message: "将删除该模块（含子模块需逐个处理）。", confirmLabel: "确认删除" })) return;
-    await autotestService.uiModules.remove(id);
+    await autotestService.uiModules.remove(id, projectId);
     if (selectedModuleId === id) setSelectedModuleId("");
     void loadModules();
   };

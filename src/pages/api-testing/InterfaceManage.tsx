@@ -51,7 +51,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
   const loadEnvironments = async () => {
     // 接口调试的环境来自 environments 表（runApiTest 按 environmentId 查这张表），
     // 不能用 uiEnvConfigs（UI 自动化环境），否则选了也解析不到
-    const res = await environmentsService.list();
+    const res = await environmentsService.list({ scope: "api" });
     if (res.ok) {
       const items = (res.data.items || []).map((e) => ({ id: e.id, name: e.name }));
       setEnvironments(items);
@@ -89,9 +89,17 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
     }
   };
 
-  useEffect(() => { void loadModules(); }, [projectId]);
-  useEffect(() => { void loadItems(); }, [projectId, selectedModuleId]);
-  useEffect(() => { void loadEnvironments(); }, [projectId]);
+  useEffect(() => {
+    setActiveId("");
+    setDraft(null);
+    setViewMode("list");
+    setEnvironmentId("");
+    setSelectedModuleId("");
+    void loadModules();
+    void loadItems();
+    void loadEnvironments();
+  }, [projectId]);
+  useEffect(() => { void loadItems(); }, [selectedModuleId]);
 
   const filteredItems = useMemo(() => {
     const kw = search.trim().toLowerCase();
@@ -131,7 +139,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
         pathParams: JSON.parse(form.pathParams || "[]"), body: JSON.parse(form.body || "{}"),
         sqlParams: JSON.parse(form.sqlParams || "[]"), constraints: JSON.parse(form.constraints || "{}"),
       };
-      const res = editing ? await autotestService.apiInterfaces.update(editing.id, payload) : await autotestService.apiInterfaces.create(payload);
+      const res = editing ? await autotestService.apiInterfaces.update(editing.id, payload, projectId) : await autotestService.apiInterfaces.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建");
       setShowForm(false);
@@ -140,7 +148,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
     } catch { toast.error("JSON 字段格式错误，请检查"); }
   };
   const del = async (row: ApiInterface) => {
-    const res = await autotestService.apiInterfaces.remove(row.id);
+    const res = await autotestService.apiInterfaces.remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除");
     if (activeId === row.id) { setActiveId(""); setViewMode("list"); }
@@ -154,7 +162,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
     void loadModules();
   };
   const deleteModule = async (id: string) => {
-    const res = await autotestService.apiModules.remove(id);
+    const res = await autotestService.apiModules.remove(id, projectId);
     if (!res.ok) { toast.error(res.error || "删除模块失败"); return; }
     if (selectedModuleId === id) setSelectedModuleId("");
     void loadModules();
@@ -179,7 +187,9 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
         params: JSON.stringify(draft.params),
         pathParams: JSON.stringify(draft.pathParams),
         body: JSON.stringify(draft.body),
-        constraints: JSON.stringify(activeInterface?.constraints || {}),
+        constraints: typeof activeInterface?.constraints === "string"
+          ? activeInterface.constraints
+          : JSON.stringify(activeInterface?.constraints || {}),
         setupHooks: draft.setupHooks || [],
         teardownHooks: draft.teardownHooks || [],
         variables: draft.variables || {},
@@ -188,7 +198,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
         extractMeta: draft.extractMeta || {},
       } as Partial<ApiInterface>;
       const res = activeId
-        ? await autotestService.apiInterfaces.update(activeId, payload)
+        ? await autotestService.apiInterfaces.update(activeId, payload, projectId)
         : await autotestService.apiInterfaces.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success("保存成功");

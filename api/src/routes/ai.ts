@@ -296,12 +296,17 @@ router.post("/chat/stream", async (req, res) => {
 
 // ── 会话批量删除 ──
 router.post("/sessions/batch-delete", (req, res) => {
+  const projectId = pid(req);
   const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
   if (!ids.length) { res.status(400).json({ error: "请提供要删除的会话 ID 列表" }); return; }
   const db = getDb();
   const placeholders = ids.map(() => "?").join(",");
-  db.prepare(`DELETE FROM ai_chat_messages WHERE session_id IN (${placeholders})`).run(...ids);
-  const changes = db.prepare(`DELETE FROM ai_chat_sessions WHERE id IN (${placeholders})`).run(...ids).changes;
+  const scopedIds = (db.prepare(`SELECT id FROM ai_chat_sessions WHERE project_id=? AND id IN (${placeholders})`).all(projectId, ...ids) as Array<{ id: string }>).map((row) => String(row.id));
+  if (!scopedIds.length) { res.json({ ok: true, deleted: 0 }); return; }
+  const scopedPlaceholders = scopedIds.map(() => "?").join(",");
+  db.prepare(`DELETE FROM ai_chat_messages WHERE session_id IN (${scopedPlaceholders})`).run(...scopedIds);
+  const changes = db.prepare(`DELETE FROM ai_chat_sessions WHERE project_id=? AND id IN (${scopedPlaceholders})`).run(projectId, ...scopedIds).changes;
   res.json({ ok: true, deleted: changes });
 });
 

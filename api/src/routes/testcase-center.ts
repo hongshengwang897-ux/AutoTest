@@ -20,6 +20,15 @@ import { createTestcaseExecuteRouter } from "./testcase-execute.js";
 type Row = Record<string, any>;
 type Pid = (req: any) => string;
 
+function requireProjectId(req: any, res: any): string | null {
+  const projectId = String(req.query?.projectId || req.body?.projectId || "").trim();
+  if (!projectId) {
+    res.status(400).json({ error: "projectId 必填" });
+    return null;
+  }
+  return projectId;
+}
+
 export const TEST_TYPES = [
   { value: "smoke", label: "冒烟测试" },
   { value: "functional", label: "功能测试" },
@@ -53,7 +62,8 @@ const typeLabel = (v: string) => TEST_TYPES.find((t) => t.value === v)?.label ||
 const statusLabel = (v: string) => REVIEW_STATUSES.find((s) => s.value === v)?.label || v;
 
 function testcaseApi(row: Row, db: DatabaseSync) {
-  const steps = (db.prepare("SELECT * FROM testcase_steps WHERE testcase_id=? ORDER BY step_number ASC").all(row.id) as Row[]).map((s) => ({
+  const projectId = String(row.projectId ?? row.project_id ?? "");
+  const steps = (db.prepare("SELECT * FROM testcase_steps WHERE testcase_id=? AND project_id=? ORDER BY step_number ASC").all(row.id, projectId) as Row[]).map((s) => ({
     id: String(s.id), stepNumber: Number(s.step_number) || 1,
     description: String(s.description || ""), expectedResult: String(s.expected_result || ""),
   }));
@@ -81,15 +91,16 @@ function moduleApi(row: Row) {
 }
 
 /** 递归校验模块层级 ≤ 5；moduleId 非空时同时检查环 */
-function assertModuleDepth(db: DatabaseSync, parentId: string, moduleId = ""): string | null {
+function assertModuleDepth(db: DatabaseSync, projectId: string, parentId: string, moduleId = ""): string | null {
   if (!parentId) return null;
   let currentId: string | undefined = parentId;
   let depth = 0;
   while (currentId) {
     depth += 1;
     if (depth >= 5) return "模块层级不能超过 5 级";
-    const row = db.prepare("SELECT parent_id FROM testcase_modules WHERE id=?").get(currentId) as Row | undefined;
-    currentId = row ? String(row.parent_id || "") : "";
+    const row = db.prepare("SELECT parent_id FROM testcase_modules WHERE id=? AND project_id=?").get(currentId, projectId) as Row | undefined;
+    if (!row) return "父模块不存在";
+    currentId = String(row.parent_id || "");
     if (moduleId && currentId === moduleId) return "模块父子关系存在环";
   }
   return null;
@@ -100,15 +111,15 @@ export function upsertTestcase(db: DatabaseSync, projectId: string, body: Row, e
   const ts = now();
   let caseId = existingId || "";
   if (caseId) {
-    const existing = db.prepare("SELECT execution_mode FROM testcases WHERE id=?").get(caseId) as Row | undefined;
+    const existing = db.prepare("SELECT execution_mode FROM testcases WHERE id=? AND project_id=?").get(caseId, projectId) as Row | undefined;
     const executionMode = String(body.executionMode ?? existing?.execution_mode ?? "");
     db.prepare(
-      `UPDATE testcases SET updated_at=?, name=?, precondition=?, level=?, test_type=?, review_status=?, notes=?, ui_testcase_id=?, execution_mode=?, module_id=? WHERE id=?`
+      `UPDATE testcases SET updated_at=?, name=?, precondition=?, level=?, test_type=?, review_status=?, notes=?, ui_testcase_id=?, execution_mode=?, module_id=? WHERE id=? AND project_id=?`
     ).run(
       ts, String(body.name || "未命名用例"), String(body.precondition || ""),
       String(body.level || "P2"), String(body.testType || "functional"),
       String(body.reviewStatus || "pending_review"), String(body.notes || ""),
-      String(body.uiTestcaseId || ""), executionMode, String(body.moduleId || ""), caseId,
+      String(body.uiTestcaseId || ""), executionMode, String(body.moduleId || ""), caseId, projectId,
     );
   } else {
     caseId = createId();
@@ -123,13 +134,13 @@ export function upsertTestcase(db: DatabaseSync, projectId: string, body: Row, e
       String(body.uiTestcaseId || ""), String(body.executionMode || ""),
     );
   }
-  db.prepare("DELETE FROM testcase_steps WHERE testcase_id=?").run(caseId);
+  db.prepare("DELETE FROM testcase_steps WHERE testcase_id=? AND project_id=?").run(caseId, projectId);
   const steps: Row[] = Array.isArray(body.steps) ? body.steps : [];
   const insert = db.prepare("INSERT INTO testcase_steps (id, project_id, created_at, updated_at, testcase_id, step_number, description, expected_result) VALUES (?,?,?,?,?,?,?,?)");
   steps.forEach((s, i) => {
     insert.run(createId(), projectId, ts, ts, caseId, i + 1, String(s.description || ""), String(s.expectedResult || ""));
   });
-  const row = db.prepare("SELECT * FROM testcases WHERE id=?").get(caseId) as Row;
+  const row = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(caseId, projectId) as Row;
   return testcaseApi(row, db);
 }
 
@@ -137,6 +148,7 @@ export function upsertTestcase(db: DatabaseSync, projectId: string, body: Row, e
 function moduleRoutes(db: DatabaseSync, pid: Pid): Router {
   const router = Router();
   const store = () => createEntityStore(db, "testcase_modules");
+  router.use((req, res, next) => { if (!requireProjectId(req, res)) return; next(); });
 
   router.get("/modules", (req, res) => res.json(store().list(pid(req))));
 
@@ -151,11 +163,11 @@ function moduleRoutes(db: DatabaseSync, pid: Pid): Router {
     if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
     const body = req.body || {};
     const parentId = String(body.parentId || "");
-    const depthErr = assertModuleDepth(db, parentId);
+    const depthErr = assertModuleDepth(db, projectId, parentId);
     if (depthErr) { res.status(400).json({ error: depthErr }); return; }
     let level = 1;
     if (parentId) {
-      const parent = db.prepare("SELECT level FROM testcase_modules WHERE id=?").get(parentId) as Row | undefined;
+      const parent = db.prepare("SELECT level FROM testcase_modules WHERE id=? AND project_id=?").get(parentId, projectId) as Row | undefined;
       level = parent ? Number(parent.level) + 1 : 1;
     }
     const row = store().create({ projectId, name: body.name || "未命名模块", parentId, level, sortOrder: Number(body.sortOrder) || 0 });
@@ -165,15 +177,15 @@ function moduleRoutes(db: DatabaseSync, pid: Pid): Router {
   router.put("/modules/:id", (req, res) => {
     const projectId = pid(req);
     const body = req.body || {};
-    const existing = db.prepare("SELECT * FROM testcase_modules WHERE id=?").get(req.params.id) as Row | undefined;
+    const existing = db.prepare("SELECT * FROM testcase_modules WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
     if (!existing) { res.status(404).json({ error: "not found" }); return; }
     const parentId = String(body.parentId ?? existing.parent_id);
     if (parentId === String(req.params.id)) { res.status(400).json({ error: "父模块不能是自己" }); return; }
-    const depthErr = assertModuleDepth(db, parentId, String(req.params.id));
+    const depthErr = assertModuleDepth(db, projectId, parentId, String(req.params.id));
     if (depthErr) { res.status(400).json({ error: depthErr }); return; }
     let level = 1;
     if (parentId) {
-      const parent = db.prepare("SELECT level FROM testcase_modules WHERE id=?").get(parentId) as Row | undefined;
+      const parent = db.prepare("SELECT level FROM testcase_modules WHERE id=? AND project_id=?").get(parentId, projectId) as Row | undefined;
       level = parent ? Number(parent.level) + 1 : 1;
     }
     const row = store().update(projectId, req.params.id, { name: body.name, parentId, level, sortOrder: body.sortOrder });
@@ -184,9 +196,9 @@ function moduleRoutes(db: DatabaseSync, pid: Pid): Router {
   router.delete("/modules/:id", (req, res) => {
     const projectId = pid(req);
     const id = req.params.id;
-    const childCount = (db.prepare("SELECT COUNT(*) AS n FROM testcase_modules WHERE parent_id=?").get(id) as { n: number }).n;
+    const childCount = (db.prepare("SELECT COUNT(*) AS n FROM testcase_modules WHERE parent_id=? AND project_id=?").get(id, projectId) as { n: number }).n;
     if (childCount > 0) { res.status(400).json({ error: "请先删除子模块" }); return; }
-    const caseCount = (db.prepare("SELECT COUNT(*) AS n FROM testcases WHERE module_id=?").get(id) as { n: number }).n;
+    const caseCount = (db.prepare("SELECT COUNT(*) AS n FROM testcases WHERE module_id=? AND project_id=?").get(id, projectId) as { n: number }).n;
     if (caseCount > 0) { res.status(400).json({ error: `该模块下有 ${caseCount} 条用例，请先移动或删除` }); return; }
     if (!store().remove(projectId, id)) { res.status(404).json({ error: "not found" }); return; }
     res.json({ ok: true });
@@ -198,6 +210,7 @@ function moduleRoutes(db: DatabaseSync, pid: Pid): Router {
 // ── 用例子路由（CRUD + 审核流转）──
 function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
   const router = Router();
+  router.use((req, res, next) => { if (!requireProjectId(req, res)) return; next(); });
 
   router.get("/testcases", (req, res) => {
     const projectId = pid(req);
@@ -214,7 +227,7 @@ function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
       let frontier = [moduleId];
       while (frontier.length) {
         const placeholders = frontier.map(() => "?").join(",");
-        const children = db.prepare(`SELECT id FROM testcase_modules WHERE parent_id IN (${placeholders})`).all(...frontier) as Row[];
+        const children = db.prepare(`SELECT id FROM testcase_modules WHERE project_id=? AND parent_id IN (${placeholders})`).all(projectId, ...frontier) as Row[];
         moduleIds.push(...children.map((c) => String(c.id)));
         frontier = children.map((c) => String(c.id));
       }
@@ -234,21 +247,26 @@ function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
   });
 
   router.get("/testcases/:id", (req, res) => {
-    const row = db.prepare("SELECT * FROM testcases WHERE id=?").get(req.params.id) as Row | undefined;
+    const projectId = pid(req);
+    const row = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
     if (!row) { res.status(404).json({ error: "not found" }); return; }
     res.json(testcaseApi(row, db));
   });
 
   router.put("/testcases/:id", (req, res) => {
-    const row = db.prepare("SELECT * FROM testcases WHERE id=?").get(req.params.id) as Row | undefined;
+    const projectId = pid(req);
+    const row = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
     if (!row) { res.status(404).json({ error: "not found" }); return; }
-    res.json(upsertTestcase(db, String(row.project_id), req.body || {}, String(row.id)));
+    res.json(upsertTestcase(db, projectId, req.body || {}, String(row.id)));
   });
 
   router.delete("/testcases/:id", (req, res) => {
-    db.prepare("DELETE FROM testcase_steps WHERE testcase_id=?").run(req.params.id);
-    db.prepare("DELETE FROM test_suite_cases WHERE testcase_id=?").run(req.params.id);
-    const changes = db.prepare("DELETE FROM testcases WHERE id=?").run(req.params.id).changes;
+    const projectId = pid(req);
+    const exists = db.prepare("SELECT id FROM testcases WHERE id=? AND project_id=?").get(req.params.id, projectId);
+    if (!exists) { res.status(404).json({ error: "not found" }); return; }
+    db.prepare("DELETE FROM testcase_steps WHERE testcase_id=? AND project_id=?").run(req.params.id, projectId);
+    db.prepare("DELETE FROM test_suite_cases WHERE testcase_id=? AND project_id=?").run(req.params.id, projectId);
+    const changes = db.prepare("DELETE FROM testcases WHERE id=? AND project_id=?").run(req.params.id, projectId).changes;
     if (!changes) { res.status(404).json({ error: "not found" }); return; }
     res.json({ ok: true });
   });
@@ -257,15 +275,16 @@ function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
   router.post("/testcases/:id/review", (req, res) => {
     const target = String(req.body?.status || "");
     if (!REVIEW_STATUSES.some((s) => s.value === target)) { res.status(400).json({ error: "非法的审核状态" }); return; }
-    const row = db.prepare("SELECT * FROM testcases WHERE id=?").get(req.params.id) as Row | undefined;
+    const projectId = pid(req);
+    const row = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
     if (!row) { res.status(404).json({ error: "not found" }); return; }
     const current = String(row.review_status || "pending_review");
     if (!REVIEW_TRANSITIONS[current]?.includes(target)) {
       res.status(400).json({ error: `不允许从「${statusLabel(current)}」流转到「${statusLabel(target)}」` });
       return;
     }
-    db.prepare("UPDATE testcases SET review_status=?, updated_at=? WHERE id=?").run(target, now(), req.params.id);
-    const updated = db.prepare("SELECT * FROM testcases WHERE id=?").get(req.params.id) as Row;
+    db.prepare("UPDATE testcases SET review_status=?, updated_at=? WHERE id=? AND project_id=?").run(target, now(), req.params.id, projectId);
+    const updated = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row;
     res.json(testcaseApi(updated, db));
   });
 
@@ -275,19 +294,22 @@ function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
 // ── 批量操作子路由 ──
 function batchRoutes(db: DatabaseSync, pid: Pid): Router {
   const router = Router();
+  router.use((req, res, next) => { if (!requireProjectId(req, res)) return; next(); });
 
   router.post("/testcases/batch-delete", (req, res) => {
+    const projectId = pid(req);
     const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
     if (!ids.length) { res.status(400).json({ error: "请提供要删除的用例 ID 列表" }); return; }
     const placeholders = ids.map(() => "?").join(",");
-    db.prepare(`DELETE FROM testcase_steps WHERE testcase_id IN (${placeholders})`).run(...ids);
-    db.prepare(`DELETE FROM test_suite_cases WHERE testcase_id IN (${placeholders})`).run(...ids);
-    const changes = db.prepare(`DELETE FROM testcases WHERE id IN (${placeholders})`).run(...ids).changes;
+    db.prepare(`DELETE FROM testcase_steps WHERE project_id=? AND testcase_id IN (${placeholders})`).run(projectId, ...ids);
+    db.prepare(`DELETE FROM test_suite_cases WHERE project_id=? AND testcase_id IN (${placeholders})`).run(projectId, ...ids);
+    const changes = db.prepare(`DELETE FROM testcases WHERE project_id=? AND id IN (${placeholders})`).run(projectId, ...ids).changes;
     res.json({ ok: true, deleted: changes });
   });
 
   // 批量编辑：等级 / 类型 / 审核状态（仅提供出现的字段）
   router.post("/testcases/batch-update", (req, res) => {
+    const projectId = pid(req);
     const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
     if (!ids.length) { res.status(400).json({ error: "请提供用例 ID 列表" }); return; }
     const body = req.body || {};
@@ -298,21 +320,22 @@ function batchRoutes(db: DatabaseSync, pid: Pid): Router {
     if (body.reviewStatus) { sets.push("review_status=?"); params.push(String(body.reviewStatus)); }
     if (sets.length === 1) { res.status(400).json({ error: "请提供要更新的字段（level/testType/reviewStatus）" }); return; }
     const placeholders = ids.map(() => "?").join(",");
-    params.push(...ids);
-    const changes = db.prepare(`UPDATE testcases SET ${sets.join(",")} WHERE id IN (${placeholders})`).run(...params).changes;
+    params.push(projectId, ...ids);
+    const changes = db.prepare(`UPDATE testcases SET ${sets.join(",")} WHERE project_id=? AND id IN (${placeholders})`).run(...params).changes;
     res.json({ ok: true, updated: changes });
   });
 
   // 批量移动到目标模块
   router.post("/testcases/batch-move", (req, res) => {
+    const projectId = pid(req);
     const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
     const moduleId = String(req.body?.moduleId || "");
     if (!ids.length) { res.status(400).json({ error: "请提供用例 ID 列表" }); return; }
-    if (moduleId && !db.prepare("SELECT id FROM testcase_modules WHERE id=?").get(moduleId)) {
+    if (moduleId && !db.prepare("SELECT id FROM testcase_modules WHERE id=? AND project_id=?").get(moduleId, projectId)) {
       res.status(400).json({ error: "目标模块不存在" }); return;
     }
     const placeholders = ids.map(() => "?").join(",");
-    const changes = db.prepare(`UPDATE testcases SET module_id=?, updated_at=? WHERE id IN (${placeholders})`).run(moduleId, now(), ...ids).changes;
+    const changes = db.prepare(`UPDATE testcases SET module_id=?, updated_at=? WHERE project_id=? AND id IN (${placeholders})`).run(moduleId, now(), projectId, ...ids).changes;
     res.json({ ok: true, moved: changes });
   });
 
@@ -336,9 +359,11 @@ function batchRoutes(db: DatabaseSync, pid: Pid): Router {
 function suiteRoutes(db: DatabaseSync, pid: Pid): Router {
   const router = Router();
   const store = () => createEntityStore(db, "test_suites");
+  router.use((req, res, next) => { if (!requireProjectId(req, res)) return; next(); });
 
   function suiteApi(row: Row) {
-    const caseIds = (db.prepare("SELECT testcase_id FROM test_suite_cases WHERE suite_id=?").all(row.id) as Row[]).map((r) => String(r.testcase_id));
+    const projectId = String(row.projectId ?? row.project_id ?? "");
+    const caseIds = (db.prepare("SELECT testcase_id FROM test_suite_cases WHERE suite_id=? AND project_id=?").all(row.id, projectId) as Row[]).map((r) => String(r.testcase_id));
     return {
       id: String(row.id), projectId: String(row.projectId ?? row.project_id ?? ""),
       name: String(row.name || ""), description: String(row.description || ""),
@@ -353,7 +378,8 @@ function suiteRoutes(db: DatabaseSync, pid: Pid): Router {
   });
 
   router.get("/suites/:id", (req, res) => {
-    const row = db.prepare("SELECT * FROM test_suites WHERE id=?").get(req.params.id) as Row | undefined;
+    const projectId = pid(req);
+    const row = db.prepare("SELECT * FROM test_suites WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
     if (!row) { res.status(404).json({ error: "not found" }); return; }
     res.json(suiteApi(row));
   });
@@ -376,7 +402,7 @@ function suiteRoutes(db: DatabaseSync, pid: Pid): Router {
   router.put("/suites/:id", (req, res) => {
     const projectId = pid(req);
     const body = req.body || {};
-    const existing = db.prepare("SELECT * FROM test_suites WHERE id=?").get(req.params.id) as Row | undefined;
+    const existing = db.prepare("SELECT * FROM test_suites WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
     if (!existing) { res.status(404).json({ error: "not found" }); return; }
     const row = store().update(projectId, req.params.id, {
       name: body.name, description: body.description,
@@ -384,7 +410,7 @@ function suiteRoutes(db: DatabaseSync, pid: Pid): Router {
     });
     if (!row) { res.status(404).json({ error: "not found" }); return; }
     if (Array.isArray(body.caseIds)) {
-      db.prepare("DELETE FROM test_suite_cases WHERE suite_id=?").run(req.params.id);
+      db.prepare("DELETE FROM test_suite_cases WHERE suite_id=? AND project_id=?").run(req.params.id, projectId);
       const insert = db.prepare("INSERT INTO test_suite_cases (id, project_id, created_at, updated_at, suite_id, testcase_id) VALUES (?,?,?,?,?,?)");
       const ts = now();
       for (const cid of body.caseIds.map(String)) insert.run(createId(), projectId, ts, ts, req.params.id, cid);
@@ -393,8 +419,9 @@ function suiteRoutes(db: DatabaseSync, pid: Pid): Router {
   });
 
   router.delete("/suites/:id", (req, res) => {
-    db.prepare("DELETE FROM test_suite_cases WHERE suite_id=?").run(req.params.id);
-    if (!store().remove(pid(req), req.params.id)) { res.status(404).json({ error: "not found" }); return; }
+    const projectId = pid(req);
+    db.prepare("DELETE FROM test_suite_cases WHERE suite_id=? AND project_id=?").run(req.params.id, projectId);
+    if (!store().remove(projectId, req.params.id)) { res.status(404).json({ error: "not found" }); return; }
     res.json({ ok: true });
   });
 
@@ -404,6 +431,7 @@ function suiteRoutes(db: DatabaseSync, pid: Pid): Router {
 // ── Excel 导出子路由 ──
 function excelExportRoutes(db: DatabaseSync, pid: Pid): Router {
   const router = Router();
+  router.use((req, res, next) => { if (!requireProjectId(req, res)) return; next(); });
 
   const EXPORT_COLUMNS = [
     { key: "name", title: "用例名称" },
@@ -461,6 +489,7 @@ function excelExportRoutes(db: DatabaseSync, pid: Pid): Router {
 // ── Excel 导入子路由 ──
 function excelImportRoutes(db: DatabaseSync, pid: Pid): Router {
   const router = Router();
+  router.use((req, res, next) => { if (!requireProjectId(req, res)) return; next(); });
 
   router.post("/testcases/import-excel", (req, res) => {
     const projectId = pid(req);

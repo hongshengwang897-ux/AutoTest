@@ -89,28 +89,38 @@ function unmaskIncoming(value: unknown, original: unknown): unknown {
 }
 
 router.get("/env-configs", (req, res) => {
-  const { items, total } = envConfigStore.list(pid(req));
+  const projectId = pid(req);
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  const { items, total } = envConfigStore.list(projectId);
   res.json({ items: items.map(sanitizeEnvConfig), total });
 });
 router.get("/env-configs/:id", (req, res) => {
-  const item = envConfigStore.get(pid(req), req.params.id);
+  const projectId = pid(req);
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  const item = envConfigStore.get(projectId, req.params.id);
   if (!item) { res.status(404).json({ error: "not found" }); return; }
   res.json(sanitizeEnvConfig(item));
 });
 router.post("/env-configs", (req, res) => {
-  res.status(201).json(sanitizeEnvConfig(envConfigStore.create(req.body || {})));
+  const projectId = pid(req);
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  res.status(201).json(sanitizeEnvConfig(envConfigStore.create({ ...(req.body || {}), projectId })));
 });
 router.put("/env-configs/:id", (req, res) => {
-  const existing = envConfigStore.get(pid(req), req.params.id);
+  const projectId = pid(req);
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  const existing = envConfigStore.get(projectId, req.params.id);
   if (!existing) { res.status(404).json({ error: "not found" }); return; }
   const body = { ...(req.body || {}) };
   // 掩码值表示「保持原值不变」
   if (body.mysqlConfig) body.mysqlConfig = unmaskIncoming(body.mysqlConfig, existing.mysqlConfig);
   if (body.extraConfig) body.extraConfig = unmaskIncoming(body.extraConfig, existing.extraConfig);
-  res.json(sanitizeEnvConfig(envConfigStore.update(pid(req), req.params.id, body)));
+  res.json(sanitizeEnvConfig(envConfigStore.update(projectId, req.params.id, body)));
 });
 router.delete("/env-configs/:id", (req, res) => {
-  if (!envConfigStore.remove(pid(req), req.params.id)) { res.status(404).json({ error: "not found" }); return; }
+  const projectId = pid(req);
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  if (!envConfigStore.remove(projectId, req.params.id)) { res.status(404).json({ error: "not found" }); return; }
   res.json({ ok: true });
 });
 

@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
 import { autotestService } from "@/api/services";
-import { post, del } from "@/api/client";
+import { post, put, del } from "@/api/client";
 import { API } from "@/api/endpoints";
 import InterfaceDataEditor from "@/components/InterfaceDataEditor";
 import { emptyInterfaceData, validateInterfaceData } from "@/components/InterfaceDataEditor";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
-import { PageHeader, Button } from "@/components/ui/Form";
+import { PageHeader, Button, Field, Select } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import { promptAction } from "@/components/PromptDialog";
 import type { ApiTestcase } from "@/types/autotest";
@@ -22,18 +22,43 @@ export default function ScenarioCases({ projectId }: { projectId: string }) {
   const [editorStep, setEditorStep] = useState<any | null>(null);
   const [editorValue, setEditorValue] = useState<any>(emptyInterfaceData());
   const [saving, setSaving] = useState(false);
+  const [interfaces, setInterfaces] = useState<any[]>([]);
+  const [originInterfaceId, setOriginInterfaceId] = useState("");
 
   const loadCases = async () => {
     const res = await autotestService.apiTestcases.list({ projectId });
     if (res.ok) { setCases(res.data.items); if (!activeId && res.data.items[0]) setActiveId(res.data.items[0].id); }
+    else toast.error(res.error || "加载场景用例失败");
+  };
+  const loadInterfaces = async () => {
+    const res = await autotestService.apiInterfaces.list({ projectId });
+    if (res.ok) setInterfaces(res.data.items);
+    else toast.error(res.error || "加载接口失败");
   };
   const loadSteps = async () => {
     if (!activeId) { setSteps([]); return; }
-    const res = await fetch(`${API.autotest.api.testcase(activeId)}/steps?projectId=${encodeURIComponent(projectId)}`);
-    const data = await res.json();
-    setSteps(data.items || []);
+    try {
+      const res = await fetch(`${API.autotest.api.testcase(activeId)}/steps?projectId=${encodeURIComponent(projectId)}`);
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try { detail = (await res.json())?.error || detail; } catch { /* 保留 HTTP 状态码提示 */ }
+        throw new Error(detail);
+      }
+      const data = await res.json();
+      setSteps(data.items || []);
+    } catch (err: any) {
+      setSteps([]);
+      toast.error(err?.message || "加载步骤失败");
+    }
   };
-  useEffect(() => { void loadCases(); }, [projectId]);
+  useEffect(() => {
+    setActiveId("");
+    setSteps([]);
+    setShowEditor(false);
+    setOriginInterfaceId("");
+    void loadCases();
+    void loadInterfaces();
+  }, [projectId]);
   useEffect(() => { void loadSteps(); }, [projectId, activeId]);
 
   const createCase = async () => {
@@ -49,18 +74,20 @@ export default function ScenarioCases({ projectId }: { projectId: string }) {
     if (activeId === id) setActiveId("");
     void loadCases();
   };
-  const openNewStep = () => { setEditorStep(null); setEditorValue(emptyInterfaceData()); setShowEditor(true); };
-  const openEditStep = (s: any) => { setEditorStep(s); setEditorValue(s.interfaceData); setShowEditor(true); };
+  const openNewStep = () => { setEditorStep(null); setOriginInterfaceId(interfaces[0]?.id || ""); setEditorValue(emptyInterfaceData()); setShowEditor(true); };
+  const openEditStep = (s: any) => { setEditorStep(s); setOriginInterfaceId(s.originInterfaceId || ""); setEditorValue(s.interfaceData); setShowEditor(true); };
   const saveStep = async () => {
     const check = validateInterfaceData(editorValue);
     if (!check.ok) { toast.error(check.error || "校验失败"); return; }
     setSaving(true);
     try {
       if (editorStep) {
-        const res = await post(`${API.autotest.api.steps}/${editorStep.id}`, { projectId, interfaceData: editorValue });
+        if (!originInterfaceId) { toast.warning("请选择源接口定义"); return; }
+        const res = await put(`${API.autotest.api.steps}/${editorStep.id}`, { projectId, interfaceData: editorValue, originInterfaceId });
         if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       } else {
-        const res = await post(`${API.autotest.api.testcase(activeId)}/steps`, { projectId, name: editorValue.url || "步骤", interfaceData: editorValue });
+        if (!originInterfaceId) { toast.warning("请选择源接口定义"); return; }
+        const res = await post(`${API.autotest.api.testcase(activeId)}/steps`, { projectId, name: editorValue.url || "步骤", originInterfaceId, interfaceData: editorValue });
         if (!res.ok) { toast.error(res.error || "添加失败"); return; }
       }
       setShowEditor(false); void loadSteps(); toast.success("已保存");
@@ -146,6 +173,14 @@ export default function ScenarioCases({ projectId }: { projectId: string }) {
           </>
         }
       >
+        <div className="mb-3">
+          <Field label="源接口定义" required hint="用于后续同步接口定义到步骤快照">
+            <Select value={originInterfaceId} onChange={(e) => setOriginInterfaceId(e.target.value)}>
+              <option value="">请选择接口</option>
+              {interfaces.map((item) => <option key={item.id} value={item.id}>{item.name}（{item.method} {item.url}）</option>)}
+            </Select>
+          </Field>
+        </div>
         <InterfaceDataEditor value={editorValue} onChange={setEditorValue} />
       </Modal>
     </div>

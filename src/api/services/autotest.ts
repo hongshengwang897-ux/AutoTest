@@ -62,17 +62,18 @@ export function entityService<T extends { id: string }, K extends EntityKind>(ki
     list(params?: Record<string, string | number | undefined>) {
       return get<{ items: T[]; total: number }>(base, { params });
     },
-    get(id: string, params?: Record<string, string | number | undefined>) {
+    get(id: string, projectIdOrParams: string | (Record<string, string | number | undefined> & { projectId?: string })) {
+      const params = typeof projectIdOrParams === "string" ? { projectId: projectIdOrParams } : projectIdOrParams;
       return get<T>(`${base}/${id}`, { params });
     },
     create(data: Partial<T>) {
       return post<T>(base, data);
     },
-    update(id: string, data: Partial<T>) {
-      return put<T>(`${base}/${id}`, data);
+    update(id: string, data: Partial<T>, projectId: string) {
+      return put<T>(`${base}/${id}`, { ...data, projectId });
     },
-    remove(id: string) {
-      return del(`${base}/${id}`);
+    remove(id: string, projectId: string) {
+      return del(`${base}/${id}`, { params: { projectId } });
     },
   };
 }
@@ -90,6 +91,9 @@ export const autotestService = {
     list(params?: Record<string, string | number | undefined>) {
       return get<{ items: ApiTestcaseStep[]; total: number }>(API.autotest.api.steps, { params });
     },
+  },
+  syncApiStep(payload: { projectId: string; stepId: string; interfaceId: string; fields: string[] }) {
+    return post<ApiTestcaseStep>(API.autotest.api.sync, payload);
   },
   apiTestcases: entityService<ApiTestcase, "apiTestcases">("apiTestcases"),
   apiInterfaceCases: entityService<ApiInterfaceCase, "apiInterfaceCases">("apiInterfaceCases"),
@@ -144,7 +148,7 @@ export const autotestService = {
       status_code: number | null;
       elapsed: number;
       response: { content: string; content_size: number; headers: Record<string, string> };
-      request: { method: string; url: string; headers: any[]; body: string };
+      request: { method: string; url: string; headers: Record<string, string>; body: string };
       validation_results: any[];
       extracted_variables: Record<string, string>;
       error_message: string;
@@ -268,8 +272,8 @@ export const autotestService = {
     }>(API.ai.tokenUsage, { params: { projectId, days } });
   },
   /** 会话批量删除 */
-  aiSessionsBatchDelete(ids: string[]) {
-    return post<{ ok: boolean; deleted: number }>(API.ai.sessionsBatchDelete, { ids });
+  aiSessionsBatchDelete(ids: string[], projectId: string) {
+    return post<{ ok: boolean; deleted: number }>(API.ai.sessionsBatchDelete, { ids, projectId });
   },
   /** AI 生成接口用例（含试跑修复，SP4） */
   generateApiCase(payload: { projectId: string; interfaceId: string; environmentId?: string; userHint?: string }) {
@@ -339,24 +343,25 @@ export const autotestService = {
       list(params: Record<string, string | number | undefined>) {
         return get<{ items: FunctionalTestcase[]; total: number }>(API.testcaseCenter.testcases, { params });
       },
-      get(id: string) {
-        return get<FunctionalTestcase>(API.testcaseCenter.testcase(id));
+      get(id: string, projectId: string) {
+        return get<FunctionalTestcase>(API.testcaseCenter.testcase(id), { params: { projectId } });
       },
       create(data: TestcasePayload & { projectId: string }) {
         return post<FunctionalTestcase>(API.testcaseCenter.testcases, data);
       },
-      update(id: string, data: TestcasePayload) {
-        return put<FunctionalTestcase>(API.testcaseCenter.testcase(id), data);
+      update(id: string, data: TestcasePayload, projectId: string) {
+        return put<FunctionalTestcase>(API.testcaseCenter.testcase(id), { ...data, projectId });
       },
-      remove(id: string) {
-        return del(API.testcaseCenter.testcase(id));
+      remove(id: string, projectId: string) {
+        return del(API.testcaseCenter.testcase(id), { params: { projectId } });
       },
     },
-    review(id: string, status: ReviewStatus) {
-      return post<FunctionalTestcase>(API.testcaseCenter.review(id), { status });
+    review(id: string, status: ReviewStatus, projectId: string) {
+      return post<FunctionalTestcase>(API.testcaseCenter.review(id), { status, projectId });
     },
     /** 功能用例执行（三种模式：hybrid/script_only/ai_only） */
     execute(id: string, payload: {
+      projectId: string;
       executionMode: "hybrid" | "script_only" | "ai_only";
       uiTestCaseId?: string;
       generatePlaywrightScript?: boolean;
@@ -369,14 +374,14 @@ export const autotestService = {
         API.testcaseCenter.execute(id), payload,
       );
     },
-    batchDelete(ids: string[]) {
-      return post<{ ok: boolean; deleted: number }>(API.testcaseCenter.batchDelete, { ids });
+    batchDelete(ids: string[], projectId: string) {
+      return post<{ ok: boolean; deleted: number }>(API.testcaseCenter.batchDelete, { ids, projectId });
     },
-    batchUpdate(ids: string[], data: { level?: string; testType?: string; reviewStatus?: string }) {
-      return post<{ ok: boolean; updated: number }>(API.testcaseCenter.batchUpdate, { ids, ...data });
+    batchUpdate(ids: string[], data: { level?: string; testType?: string; reviewStatus?: string }, projectId: string) {
+      return post<{ ok: boolean; updated: number }>(API.testcaseCenter.batchUpdate, { ids, ...data, projectId });
     },
-    batchMove(ids: string[], moduleId: string) {
-      return post<{ ok: boolean; moved: number }>(API.testcaseCenter.batchMove, { ids, moduleId });
+    batchMove(ids: string[], moduleId: string, projectId: string) {
+      return post<{ ok: boolean; moved: number }>(API.testcaseCenter.batchMove, { ids, moduleId, projectId });
     },
     batchCreate(rows: Array<Record<string, any>> & { projectId?: string }) {
       return post<{ ok: boolean; created: number; ids: string[] }>(API.testcaseCenter.batchCreate, { rows } as any);
@@ -388,8 +393,8 @@ export const autotestService = {
       create(data: Partial<TestSuite> & { projectId: string }) {
         return post<TestSuite>(API.testcaseCenter.suites, data);
       },
-      update(id: string, data: Partial<TestSuite> & { projectId?: string }) {
-        return put<TestSuite>(API.testcaseCenter.suite(id), data);
+      update(id: string, data: Partial<TestSuite>, projectId: string) {
+        return put<TestSuite>(API.testcaseCenter.suite(id), { ...data, projectId });
       },
       remove(id: string, projectId: string) {
         return del(API.testcaseCenter.suite(id), { params: { projectId } });
@@ -420,9 +425,9 @@ export const autotestService = {
   runUiTestcase(id: string, projectId: string, environmentConfigId?: string) {
     return post<{ executionId: string; status: string }>(API.autotest.ui.testcaseRun(id), { projectId, environmentConfigId });
   },
-  /** UI 批量运行（SP3） */
-  runUiBatch(payload: { projectId: string; name: string; caseIds: string[] }) {
-    return post<{ batchId: string; passed: number; failed: number; total: number }>(API.autotest.ui.batchRun, payload);
+  /** UI 批量运行（SP3）：后端异步提交后返回批次标识与状态 */
+  runUiBatch(payload: { projectId: string; name: string; caseIds: string[]; environmentConfigId?: string }) {
+    return post<{ batchId: string; total: number; status: number }>(API.autotest.ui.batchRun, payload);
   },
   actuatorHeartbeat(id: string, payload: { busySlots: number }) {
     return post<Actuator>(API.autotest.ui.actuatorHeartbeat(id), payload);
@@ -446,8 +451,8 @@ export const autotestService = {
       create(data: Partial<AppDevice> & { projectId: string }) {
         return post<AppDevice>(API.autotest.app.devices, data);
       },
-      update(id: string, data: Partial<AppDevice> & { projectId?: string }) {
-        return put<AppDevice>(API.autotest.app.device(id), data);
+      update(id: string, data: Partial<AppDevice>, projectId: string) {
+        return put<AppDevice>(API.autotest.app.device(id), { ...data, projectId });
       },
       remove(id: string, projectId: string) {
         return del(API.autotest.app.device(id), { params: { projectId } });
@@ -460,8 +465,8 @@ export const autotestService = {
       create(data: Partial<AppInfo> & { projectId: string }) {
         return post<AppInfo>(API.autotest.app.apps, data);
       },
-      update(id: string, data: Partial<AppInfo> & { projectId?: string }) {
-        return put<AppInfo>(API.autotest.app.app(id), data);
+      update(id: string, data: Partial<AppInfo>, projectId: string) {
+        return put<AppInfo>(API.autotest.app.app(id), { ...data, projectId });
       },
       remove(id: string, projectId: string) {
         return del(API.autotest.app.app(id), { params: { projectId } });
@@ -474,8 +479,8 @@ export const autotestService = {
       create(data: Partial<AppModule> & { projectId: string }) {
         return post<AppModule>(API.autotest.app.modules, data);
       },
-      update(id: string, data: Partial<AppModule> & { projectId?: string }) {
-        return put<AppModule>(API.autotest.app.module(id), data);
+      update(id: string, data: Partial<AppModule>, projectId: string) {
+        return put<AppModule>(API.autotest.app.module(id), { ...data, projectId });
       },
       remove(id: string, projectId: string) {
         return del(API.autotest.app.module(id), { params: { projectId } });
@@ -485,17 +490,17 @@ export const autotestService = {
       list(params: Record<string, string | number | undefined>) {
         return get<{ items: AppTestcase[]; total: number }>(API.autotest.app.testcases, { params });
       },
-      get(id: string) {
-        return get<AppTestcase>(API.autotest.app.testcase(id));
+      get(id: string, projectId: string) {
+        return get<AppTestcase>(API.autotest.app.testcase(id), { params: { projectId } });
       },
       create(data: Partial<AppTestcase> & { projectId: string }) {
         return post<AppTestcase>(API.autotest.app.testcases, data);
       },
-      update(id: string, data: Partial<AppTestcase> & { projectId?: string }) {
-        return put<AppTestcase>(API.autotest.app.testcase(id), data);
+      update(id: string, data: Partial<AppTestcase>, projectId: string) {
+        return put<AppTestcase>(API.autotest.app.testcase(id), { ...data, projectId });
       },
-      remove(id: string) {
-        return del(API.autotest.app.testcase(id));
+      remove(id: string, projectId: string) {
+        return del(API.autotest.app.testcase(id), { params: { projectId } });
       },
     },
     /** 执行单条 APP 用例（dryRun=true 只做结构装配，不连设备） */
@@ -525,21 +530,21 @@ export const autotestService = {
     list(params?: Record<string, string | number | undefined>) {
       return get<{ items: ScheduledTask[]; total: number }>(API.taskCenter.scheduledTasks, { params });
     },
-    get(id: string, params?: Record<string, string | number | undefined>) {
-      return get<ScheduledTask>(API.taskCenter.scheduledTask(id), { params });
+    get(id: string, projectId: string) {
+      return get<ScheduledTask>(API.taskCenter.scheduledTask(id), { params: { projectId } });
     },
     create(data: Partial<TaskFormData>) {
       return post<ScheduledTask>(API.taskCenter.scheduledTasks, data);
     },
-    update(id: string, data: Partial<TaskFormData>) {
-      return put<ScheduledTask>(API.taskCenter.scheduledTask(id), data);
+    update(id: string, data: Partial<TaskFormData>, projectId: string) {
+      return put<ScheduledTask>(API.taskCenter.scheduledTask(id), { ...data, projectId });
     },
-    remove(id: string) {
-      return del(`${API.taskCenter.scheduledTask(id)}`);
+    remove(id: string, projectId: string) {
+      return del(API.taskCenter.scheduledTask(id), { params: { projectId } });
     },
-    enable(id: string) { return post<ScheduledTask>(API.taskCenter.enable(id), {}); },
-    disable(id: string) { return post<ScheduledTask>(API.taskCenter.disable(id), {}); },
-    runNow(id: string) { return post<{ message: string }>(API.taskCenter.runNow(id), {}); },
+    enable(id: string, projectId: string) { return post<ScheduledTask>(API.taskCenter.enable(id), { projectId }); },
+    disable(id: string, projectId: string) { return post<ScheduledTask>(API.taskCenter.disable(id), { projectId }); },
+    runNow(id: string, projectId: string) { return post<{ message: string }>(API.taskCenter.runNow(id), { projectId }); },
     executions(id: string, projectId?: string) {
       return get<{ items: TaskExecution[]; total: number }>(API.taskCenter.executions(id), { params: projectId ? { projectId } : undefined });
     },

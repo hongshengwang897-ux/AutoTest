@@ -65,7 +65,7 @@ export default function AppsManage({ projectId }: { projectId: string }) {
         activityName: form.activityName.trim(), remark: form.remark.trim(),
       };
       const res = editing
-        ? await autotestService.appAutomation.apps.update(editing.id, payload)
+        ? await autotestService.appAutomation.apps.update(editing.id, payload, projectId)
         : await autotestService.appAutomation.apps.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "应用已更新" : "应用已添加");

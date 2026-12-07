@@ -18,7 +18,9 @@ export function crudRouter(table: string): Router {
     res.json(store.list(pid(req), Object.keys(extra).length ? extra : undefined));
   });
   router.get("/:id", (req, res) => {
-    const item = store.get(pid(req), req.params.id);
+    const projectId = pid(req);
+    if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+    const item = store.get(projectId, req.params.id);
     if (!item) { res.status(404).json({ error: "not found" }); return; }
     res.json(item);
   });
@@ -28,12 +30,16 @@ export function crudRouter(table: string): Router {
     res.status(201).json(store.create({ ...(req.body || {}), projectId }));
   });
   router.put("/:id", (req, res) => {
-    const item = store.update(pid(req), req.params.id, req.body || {});
+    const projectId = pid(req);
+    if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+    const item = store.update(projectId, req.params.id, req.body || {});
     if (!item) { res.status(404).json({ error: "not found" }); return; }
     res.json(item);
   });
   router.delete("/:id", (req, res) => {
-    if (!store.remove(pid(req), req.params.id)) { res.status(404).json({ error: "not found" }); return; }
+    const projectId = pid(req);
+    if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+    if (!store.remove(projectId, req.params.id)) { res.status(404).json({ error: "not found" }); return; }
     res.json({ ok: true });
   });
   return router;

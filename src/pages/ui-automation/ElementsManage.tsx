@@ -73,7 +73,7 @@ export default function ElementsManage({ projectId }: { projectId: string }) {
         waitTime: Number(form.waitTime) || 0, isIframe: form.isIframe ? 1 : 0,
         iframeLocator: form.iframeLocator, description: form.description,
       } as any;
-      const res = editing ? await autotestService.uiElements.update(editing.id, payload) : await autotestService.uiElements.create(payload);
+      const res = editing ? await autotestService.uiElements.update(editing.id, payload, projectId) : await autotestService.uiElements.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建");
       setShowForm(false);
@@ -83,7 +83,7 @@ export default function ElementsManage({ projectId }: { projectId: string }) {
     }
   };
   const del = async (row: UiElement) => {
-    const res = await autotestService.uiElements.remove(row.id);
+    const res = await autotestService.uiElements.remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除");
     void load();

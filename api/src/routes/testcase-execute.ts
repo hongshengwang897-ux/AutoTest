@@ -231,6 +231,10 @@ export function createTestcaseExecuteRouter(db: DatabaseSync, pid: Pid): Router 
    */
   router.post("/testcases/:id/execute", async (req, res) => {
     const projectId = pid(req);
+    if (!projectId) {
+      res.status(400).json({ error: "projectId 必填，无法执行功能用例" });
+      return;
+    }
     const caseId = req.params.id;
     const row = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(caseId, projectId) as Row | undefined;
     if (!row) { res.status(404).json({ error: "用例不存在" }); return; }

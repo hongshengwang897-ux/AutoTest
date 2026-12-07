@@ -105,6 +105,24 @@ describe("buildRunDefinition", () => {
     expect(def.bodyType).toBe("none");
     expect(def.body).toBe("");
   });
+  it("请求体 body 优先覆盖行定义，并支持结构化、裸 JSON 与字符串", () => {
+    const structured = buildRunDefinition(baseRow, { body: { type: "json", content: '{"u":2}' } });
+    expect(structured.bodyType).toBe("json");
+    expect(structured.body).toBe('{"u":2}');
+
+    const rawJson = buildRunDefinition(baseRow, { body: { user: "alice" } });
+    expect(rawJson.bodyType).toBe("json");
+    expect(rawJson.body).toContain('"user": "alice"');
+
+    const text = buildRunDefinition(baseRow, { body: "plain override" });
+    expect(text.bodyType).toBe("text");
+    expect(text.body).toBe("plain override");
+  });
+  it("body.type=none 请求体覆盖行定义并清空 body", () => {
+    const def = buildRunDefinition(baseRow, { body: { type: "none", content: null } });
+    expect(def.bodyType).toBe("none");
+    expect(def.body).toBe("");
+  });
   it("空 body 解析为 text", () => {
     const row = { ...baseRow, body: "plain" };
     const def = buildRunDefinition(row, {});

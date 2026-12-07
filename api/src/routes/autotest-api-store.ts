@@ -113,10 +113,9 @@ export function createEntityStore<T extends { id: string } = any>(db: DatabaseSy
       return { items, total: items.length };
     },
     get(projectId: string, id: string): T | null {
-      // id 全局唯一；projectId 为空时按 id 查（兼容前端未传 projectId 的调用）
-      const row = projectId
-        ? db.prepare(`SELECT * FROM ${table} WHERE id=? AND project_id=?`).get(id, projectId)
-        : db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(id);
+      // 详情读取也必须限定项目；list 的空 projectId 兼容不影响通用 CRUD。
+      if (!projectId) return null;
+      const row = db.prepare(`SELECT * FROM ${table} WHERE id=? AND project_id=?`).get(id, projectId);
       return row ? expand(row as Record<string, any>) : null;
     },
     create(data: Record<string, any>): T {
@@ -134,16 +133,14 @@ export function createEntityStore<T extends { id: string } = any>(db: DatabaseSy
       const patch: Record<string, any> = { ...compact(data), updated_at: now() };
       const keys = Object.keys(patch).filter((k) => allowed.has(k) && k !== "id" && k !== "project_id");
       if (!keys.length) return this.get(projectId, id);
-      const where = projectId ? `WHERE id=? AND project_id=?` : `WHERE id=?`;
-      const params = projectId ? [...keys.map((k) => patch[k]), id, projectId] : [...keys.map((k) => patch[k]), id];
-      db.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k}=?`).join(",")} ${where}`).run(...params);
+      if (!projectId) return null;
+      const params = [...keys.map((k) => patch[k]), id, projectId];
+      db.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k}=?`).join(",")} WHERE id=? AND project_id=?`).run(...params);
       return this.get(projectId, id);
     },
     remove(projectId: string, id: string): boolean {
-      // id 全局唯一；projectId 为空时按 id 删（兼容前端未传 projectId 的 DELETE 调用）
-      const result = projectId
-        ? db.prepare(`DELETE FROM ${table} WHERE id=? AND project_id=?`).run(id, projectId)
-        : db.prepare(`DELETE FROM ${table} WHERE id=?`).run(id);
+      if (!projectId) return false;
+      const result = db.prepare(`DELETE FROM ${table} WHERE id=? AND project_id=?`).run(id, projectId);
       return result.changes > 0;
     },
   };

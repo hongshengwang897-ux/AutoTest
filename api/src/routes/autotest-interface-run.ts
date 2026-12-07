@@ -8,8 +8,6 @@ import { Router } from "express";
 import { getDb } from "../data/db.js";
 import { runApiTest, type ApiTestDefinition, type ApiAssertion, type KeyValueItem } from "../api-test-runner.js";
 import { parseInterfaceBody } from "../autotest/interface-detail.js";
-import { renderTemplate } from "../assertion-utils.js";
-
 const router = Router();
 
 function parseJson<T>(raw: any, fallback: T): T {
@@ -44,9 +42,42 @@ function pickPairList(
   return parseJson<KeyValueItem[]>(storedRaw, []);
 }
 
+/** 解析调试请求体：支持 {type,content}、裸 JSON 与纯字符串。 */
+function parseRunBody(raw: unknown) {
+  if (raw === undefined || raw === null) return parseInterfaceBody(null);
+  if (typeof raw === "object" && !Array.isArray(raw)) {
+    const candidate = raw as Record<string, unknown>;
+    const type = String(candidate.type || "");
+    if (!["none", "json", "text", "form"].includes(type)) {
+      if (Object.keys(candidate).length === 0) return parseInterfaceBody("{}");
+      return { type: "json" as const, content: JSON.stringify(raw, null, 2) };
+    }
+    return parseInterfaceBody(JSON.stringify(raw));
+  }
+  if (typeof raw === "object") return { type: "json" as const, content: JSON.stringify(raw) };
+  if (typeof raw !== "string") return parseInterfaceBody(String(raw));
+
+  const trimmed = raw.trim();
+  if (!trimmed) return parseInterfaceBody(raw);
+  try {
+    const parsed = JSON.parse(raw);
+    // JSON 字符串本身仍按文本请求体处理；对象/数组交给详情解析器判断结构或 JSON。
+    if (typeof parsed === "string") return { type: "text" as const, content: parsed };
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const type = String((parsed as Record<string, unknown>).type || "");
+      if (!["none", "json", "text", "form"].includes(type)) return { type: "json" as const, content: JSON.stringify(parsed, null, 2) };
+    }
+    return parseInterfaceBody(raw);
+  } catch {
+    return parseInterfaceBody(raw);
+  }
+}
+
 /** 由接口行 + 请求体构造 runApiTest 的执行定义 */
 export function buildRunDefinition(row: Record<string, any>, body: RunBody): ApiTestDefinition {
-  const storedBody = parseInterfaceBody(row.body);
+  // body 只在未传入时回退行定义；显式 none/null 可以清空行定义请求体。
+  const rawBody = body.body === undefined ? row.body : body.body;
+  const storedBody = parseRunBody(rawBody);
   const bodyType: ApiTestDefinition["bodyType"] = storedBody.type === "none"
     ? "none"
     : storedBody.type === "form"
@@ -163,12 +194,12 @@ router.post("/:id/run", async (req, res) => {
       },
       request: {
         method: definition.method,
-        url: renderTemplate(definition.url ?? "", definition.variables ?? {}),
-        headers: definition.headers,
-        body: definition.body,
+        url: result.request_url || result.url || definition.url || "",
+        headers: result.request_headers || definition.headers,
+        body: result.request_body ?? definition.body,
       },
       validation_results: parseJson<any[]>(result.assertion_results, []),
-      extracted_variables: {},
+      extracted_variables: result.extracted_variables || {},
       error_message: result.error_message || "",
       status: result.status,
     });

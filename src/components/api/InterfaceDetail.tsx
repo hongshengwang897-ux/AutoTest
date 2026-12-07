@@ -47,7 +47,7 @@ export interface RunResult {
   status_code: number | null;
   elapsed: number;
   response: { content: string; content_size: number; headers: Record<string, string> };
-  request: { method: string; url: string; headers: any[]; body: string };
+  request: { method: string; url: string; headers: Record<string, string>; body: string };
   validation_results: Array<{ id?: string; source: string; operator: string; target?: string; expected: string; actual?: string; passed?: boolean; message?: string }>;
   extracted_variables: Record<string, string>;
   error_message: string;

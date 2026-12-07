@@ -46,7 +46,9 @@ function deviceRoutes(db: DatabaseSync, pid: Pid): Router {
     res.json({ items, total });
   });
   router.get("/devices/:id", (req, res) => {
-    const item = devices.get(pid(req), req.params.id);
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
+    const item = devices.get(projectId, req.params.id);
     if (!item) return void notFound(res);
     res.json(item);
   });
@@ -71,8 +73,10 @@ function deviceRoutes(db: DatabaseSync, pid: Pid): Router {
     }));
   });
   router.put("/devices/:id", (req, res) => {
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
     const b = req.body || {};
-    const item = devices.update(pid(req), req.params.id, {
+    const item = devices.update(projectId, req.params.id, {
       name: b.name, udid: b.udid, platform: b.platform,
       deviceName: b.deviceName ?? b.device_name, osVersion: b.osVersion ?? b.os_version,
       deviceType: b.deviceType ?? b.device_type,
@@ -84,7 +88,9 @@ function deviceRoutes(db: DatabaseSync, pid: Pid): Router {
     res.json(item);
   });
   router.delete("/devices/:id", (req, res) => {
-    if (!devices.remove(pid(req), req.params.id)) return void notFound(res);
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
+    if (!devices.remove(projectId, req.params.id)) return void notFound(res);
     res.json({ ok: true });
   });
   return router;
@@ -100,7 +106,9 @@ function appRoutes(db: DatabaseSync, pid: Pid): Router {
     res.json({ items, total });
   });
   router.get("/apps/:id", (req, res) => {
-    const item = apps.get(pid(req), req.params.id);
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
+    const item = apps.get(projectId, req.params.id);
     if (!item) return void notFound(res);
     res.json(item);
   });
@@ -126,8 +134,10 @@ function appRoutes(db: DatabaseSync, pid: Pid): Router {
     }));
   });
   router.put("/apps/:id", (req, res) => {
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
     const b = req.body || {};
-    const item = apps.update(pid(req), req.params.id, {
+    const item = apps.update(projectId, req.params.id, {
       name: b.name, packageName: b.packageName ?? b.package_name, platform: b.platform,
       version: b.version, appPath: b.appPath ?? b.app_path,
       activityName: b.activityName ?? b.activity_name, isActive: b.isActive, remark: b.remark,
@@ -136,7 +146,9 @@ function appRoutes(db: DatabaseSync, pid: Pid): Router {
     res.json(item);
   });
   router.delete("/apps/:id", (req, res) => {
-    if (!apps.remove(pid(req), req.params.id)) return void notFound(res);
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
+    if (!apps.remove(projectId, req.params.id)) return void notFound(res);
     res.json({ ok: true });
   });
   return router;
@@ -146,9 +158,9 @@ function appRoutes(db: DatabaseSync, pid: Pid): Router {
 function moduleRoutes(db: DatabaseSync, pid: Pid): Router {
   const router = Router();
   const modules = createEntityStore(db, "app_modules");
-  const parentLevel = (parentId: string): number => {
+  const parentLevel = (parentId: string, projectId: string): number => {
     if (!parentId) return 1;
-    const parent = db.prepare("SELECT level FROM app_modules WHERE id=?").get(parentId) as Row | undefined;
+    const parent = db.prepare("SELECT level FROM app_modules WHERE id=? AND project_id=?").get(parentId, projectId) as Row | undefined;
     return parent ? Number(parent.level) + 1 : 1;
   };
 
@@ -166,13 +178,22 @@ function moduleRoutes(db: DatabaseSync, pid: Pid): Router {
       appId: b.appId || b.app_id || "",
       name: b.name || "未命名模块",
       parentId,
-      level: parentLevel(parentId),
+      level: parentLevel(parentId, projectId),
       sortOrder: Number(b.sortOrder || b.sort_order) || 0,
     }));
   });
+  router.get("/modules/:id", (req, res) => {
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
+    const item = modules.get(projectId, req.params.id);
+    if (!item) return void notFound(res);
+    res.json(item);
+  });
   router.put("/modules/:id", (req, res) => {
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
     const b = req.body || {};
-    const existing = db.prepare("SELECT * FROM app_modules WHERE id=?").get(req.params.id) as Row | undefined;
+    const existing = db.prepare("SELECT * FROM app_modules WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
     if (!existing) return void notFound(res);
     const parentId = String(b.parentId ?? b.parent_id ?? existing.parent_id);
     if (parentId === String(req.params.id)) {
@@ -181,20 +202,22 @@ function moduleRoutes(db: DatabaseSync, pid: Pid): Router {
     }
     const item = modules.update(pid(req), req.params.id, {
       name: b.name, appId: b.appId ?? b.app_id, parentId,
-      level: parentLevel(parentId),
+      level: parentLevel(parentId, projectId),
       sortOrder: b.sortOrder ?? b.sort_order,
     });
     if (!item) return void notFound(res);
     res.json(item);
   });
   router.delete("/modules/:id", (req, res) => {
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
     const id = req.params.id;
-    const childCount = (db.prepare("SELECT COUNT(*) AS n FROM app_modules WHERE parent_id=?").get(id) as { n: number }).n;
+    const childCount = (db.prepare("SELECT COUNT(*) AS n FROM app_modules WHERE parent_id=? AND project_id=?").get(id, projectId) as { n: number }).n;
     if (childCount > 0) {
       res.status(400).json({ error: "请先删除子模块" });
       return;
     }
-    const caseCount = (db.prepare("SELECT COUNT(*) AS n FROM app_testcases WHERE module_id=?").get(id) as { n: number }).n;
+    const caseCount = (db.prepare("SELECT COUNT(*) AS n FROM app_testcases WHERE module_id=? AND project_id=?").get(id, projectId) as { n: number }).n;
     if (caseCount > 0) {
       res.status(400).json({ error: `该模块下有 ${caseCount} 条用例，请先移动或删除` });
       return;
@@ -217,7 +240,10 @@ function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
   });
 
   router.get("/testcases/:id", (req, res) => {
-    const row = db.prepare("SELECT * FROM app_testcases WHERE id=?").get(req.params.id) as Row | undefined;
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
+    if (needProjectId(res, projectId)) return;
+    const row = db.prepare("SELECT * FROM app_testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
     if (!row) return void notFound(res);
     res.json(testcaseApi(db, row));
   });
@@ -232,7 +258,9 @@ function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
   });
 
   router.put("/testcases/:id", (req, res) => {
-    const row = db.prepare("SELECT * FROM app_testcases WHERE id=?").get(req.params.id) as Row | undefined;
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
+    const row = db.prepare("SELECT * FROM app_testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
     if (!row) return void notFound(res);
     const body = req.body || {};
     if (Array.isArray(body.steps)) {
@@ -242,8 +270,10 @@ function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
   });
 
   router.delete("/testcases/:id", (req, res) => {
-    db.prepare("DELETE FROM app_case_steps WHERE testcase_id=?").run(req.params.id);
-    const changes = db.prepare("DELETE FROM app_testcases WHERE id=?").run(req.params.id).changes;
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
+    db.prepare("DELETE FROM app_case_steps WHERE testcase_id=? AND project_id=?").run(req.params.id, projectId);
+    const changes = db.prepare("DELETE FROM app_testcases WHERE id=? AND project_id=?").run(req.params.id, projectId).changes;
     if (!changes) return void notFound(res);
     res.json({ ok: true });
   });
@@ -257,13 +287,14 @@ function executionRoutes(db: DatabaseSync, pid: Pid): Router {
   router.post("/testcases/:id/run", async (req, res) => {
     try {
       const projectId = pid(req);
+      if (needProjectId(res, projectId)) return;
       const b = req.body || {};
       const deviceId = String(b.deviceId || b.device_id || "");
       if (!deviceId) {
         res.status(400).json({ error: "请选择执行设备" });
         return;
       }
-      const row = db.prepare("SELECT * FROM app_testcases WHERE id=?").get(req.params.id) as Row | undefined;
+      const row = db.prepare("SELECT * FROM app_testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
       if (!row) return void notFound(res);
       const result = await runAppCase(db, projectId, String(row.id), {
         deviceId,
@@ -281,6 +312,7 @@ function executionRoutes(db: DatabaseSync, pid: Pid): Router {
   router.post("/batch-run", async (req, res) => {
     try {
       const projectId = pid(req);
+      if (needProjectId(res, projectId)) return;
       const b = req.body || {};
       const ids: string[] = Array.isArray(b.testcaseIds) ? b.testcaseIds.map(String) : [];
       const deviceId = String(b.deviceId || b.device_id || "");
@@ -314,6 +346,7 @@ function executionRoutes(db: DatabaseSync, pid: Pid): Router {
 
   router.get("/executions", (req, res) => {
     const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
     const testcaseId = String(req.query.testcaseId || "");
     let rows = db.prepare("SELECT * FROM app_executions WHERE project_id=? ORDER BY created_at DESC").all(projectId) as Row[];
     if (testcaseId) rows = rows.filter((r) => String(r.test_case_id) === testcaseId);
@@ -321,7 +354,9 @@ function executionRoutes(db: DatabaseSync, pid: Pid): Router {
   });
 
   router.get("/executions/:id", (req, res) => {
-    const row = db.prepare("SELECT * FROM app_executions WHERE id=?").get(req.params.id) as Row | undefined;
+    const projectId = pid(req);
+    if (needProjectId(res, projectId)) return;
+    const row = db.prepare("SELECT * FROM app_executions WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
     if (!row) return void notFound(res);
     res.json(executionApi(row));
   });

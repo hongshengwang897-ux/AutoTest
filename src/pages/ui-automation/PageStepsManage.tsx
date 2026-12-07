@@ -72,7 +72,7 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
     setSaving(true);
     try {
       const payload = { ...form, projectId, stepType: Number(form.stepType) };
-      const res = editing ? await autotestService.uiPageStepDetails.update(editing.id, payload) : await autotestService.uiPageStepDetails.create(payload);
+      const res = editing ? await autotestService.uiPageStepDetails.update(editing.id, payload, projectId) : await autotestService.uiPageStepDetails.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void loadDetails();
     } finally {
@@ -80,12 +80,12 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
     }
   };
   const delDetail = async (row: any) => {
-    const res = await autotestService.uiPageStepDetails.remove(row.id);
+    const res = await autotestService.uiPageStepDetails.remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void loadDetails();
   };
   const delStep = async (row: UiPageSteps) => {
-    await autotestService.uiPageSteps.remove(row.id);
+    await autotestService.uiPageSteps.remove(row.id, projectId);
     if (selectedStepId === row.id) setSelectedStepId("");
     void loadSteps();
   };

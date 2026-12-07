@@ -182,13 +182,15 @@ async function runSuite(db: DatabaseSync, projectId: string, suiteId: string, en
     if (suite.fail_fast && (failed > 0 || errored > 0)) break;
   }
 
-  const duration = 0;
+  const endedAt = now();
+  const startedAt = db.prepare("SELECT start_time FROM api_task_executions WHERE id=?").get(executionId) as { start_time?: string } | undefined;
+  const duration = startedAt?.start_time ? Math.max(0, Date.parse(endedAt) - Date.parse(String(startedAt.start_time))) : 0;
   db.prepare("UPDATE api_task_executions SET status=?, success_count=?, fail_count=?, error_count=?, end_time=? WHERE id=?")
-    .run(failed + errored > 0 ? "failed" : "success", passed, failed, errored, now(), executionId);
+    .run(failed + errored > 0 ? "failed" : "success", passed, failed, errored, endedAt, executionId);
   const reportId = insert(db, "api_reports", {
     project_id: projectId, name: suite.name, status: failed + errored > 0 ? "failed" : "success",
     total_count: passed + failed + errored, passed_count: passed, failed_count: failed + errored,
-    duration, start_time: now(), summary: JSON.stringify({ executionId, suiteId }),
+    duration, start_time: String(startedAt?.start_time || endedAt), summary: JSON.stringify({ executionId, suiteId }),
   });
   for (const d of details) {
     insert(db, "api_report_details", {
@@ -205,12 +207,10 @@ function listReports(db: DatabaseSync, projectId: string) {
   return (db.prepare("SELECT * FROM api_reports WHERE project_id=? ORDER BY created_at DESC").all(projectId) as Record<string, any>[]).map(reportApi);
 }
 
-/** 删除套件（连带套件用例关联）；projectId 为空时按 id 删（兼容前端未传 projectId） */
+/** 删除套件（连带套件用例关联）；一律限定项目，projectId 由路由层强制校验。 */
 function removeSuite(db: DatabaseSync, projectId: string, id: string): boolean {
-  db.prepare("DELETE FROM api_task_suite_cases WHERE suite_id=?").run(id);
-  const result = projectId
-    ? db.prepare("DELETE FROM api_task_suites WHERE id=? AND project_id=?").run(id, projectId)
-    : db.prepare("DELETE FROM api_task_suites WHERE id=?").run(id);
+  db.prepare("DELETE FROM api_task_suite_cases WHERE suite_id=? AND project_id=?").run(id, projectId);
+  const result = db.prepare("DELETE FROM api_task_suites WHERE id=? AND project_id=?").run(id, projectId);
   return result.changes > 0;
 }
 

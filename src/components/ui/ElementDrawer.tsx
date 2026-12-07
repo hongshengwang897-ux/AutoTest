@@ -123,7 +123,7 @@ export default function ElementDrawer({ open, page, projectId, onClose }: Elemen
         iframeLocator: form.iframeLocator, description: form.description,
       } as any;
       const res = editing
-        ? await autotestService.uiElements.update(editing.id, payload)
+        ? await autotestService.uiElements.update(editing.id, payload, projectId)
         : await autotestService.uiElements.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "更新成功" : "创建成功");
@@ -134,7 +134,7 @@ export default function ElementDrawer({ open, page, projectId, onClose }: Elemen
     }
   };
   const del = async (row: UiElement) => {
-    const res = await autotestService.uiElements.remove(row.id);
+    const res = await autotestService.uiElements.remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("删除成功");
     void load();

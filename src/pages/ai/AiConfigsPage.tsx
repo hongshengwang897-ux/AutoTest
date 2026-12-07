@@ -104,7 +104,7 @@ export default function AiConfigsPage({ projectId, initialTab = "llm" }: { proje
     const service = tab === "llm" ? autotestService.aiConfigs : autotestService.aiPrompts;
     setSaving(true);
     try {
-      const res = editing ? await service.update(editing.id, payload) : await service.create(payload);
+      const res = editing ? await service.update(editing.id, payload, projectId) : await service.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建");
       setShowForm(false);
@@ -152,7 +152,7 @@ export default function AiConfigsPage({ projectId, initialTab = "llm" }: { proje
     const label = tab === "llm" ? "LLM 配置" : "提示词";
     if (!await confirmAction({ title: `删除${label}？`, message: `即将删除“${row.name || row.id}”。`, confirmLabel: "确认删除" })) return;
     const service = tab === "llm" ? autotestService.aiConfigs : autotestService.aiPrompts;
-    const res = await service.remove(row.id);
+    const res = await service.remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除");
     void load();

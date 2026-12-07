@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
+import { toast } from "@/components/ui/Toast";
+import { Button } from "@/components/ui/Form";
 import {
   Area,
   AreaChart,
@@ -589,8 +591,10 @@ export default function Dashboard() {
   const [performanceScenarios, setPerformanceScenarios] = useState<PerformanceScenario[]>([]);
   const [performanceRuns, setPerformanceRuns] = useState<PerformanceRun[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
     async function load() {
       const results = await Promise.all([
         statsService.get(),
@@ -602,6 +606,7 @@ export default function Dashboard() {
         performanceTestsService.listScenarios(),
         performanceTestsService.listRuns({ limit: 100 }),
       ]);
+      if (cancelled) return;
       const [statsResult, casesResult, environmentsResult, apiCasesResult, apiExecutionsResult, collectionRunsResult, scenariosResult, performanceRunsResult] = results;
       if (statsResult.ok) setStats(statsResult.data);
       if (casesResult.ok) {
@@ -618,10 +623,28 @@ export default function Dashboard() {
       if (collectionRunsResult.ok) setCollectionRuns(collectionRunsResult.data.items);
       if (scenariosResult.ok) setPerformanceScenarios(scenariosResult.data.items);
       if (performanceRunsResult.ok) setPerformanceRuns(performanceRunsResult.data.items);
+      // stats 是页面主数据；失败时进入错误态而不是永远骨架屏
+      if (!statsResult.ok) {
+        setLoadError(statsResult.error || "加载统计数据失败");
+        toast.error(statsResult.error || "加载统计数据失败");
+      }
       setLoading(false);
     }
     void load();
+    return () => { cancelled = true; };
   }, []);
+
+  if (loadError && !stats) {
+    return (
+      <div className="space-y-6 animate-fade-in">
+        <div><h1 className="mb-1 text-xl font-bold text-text">Dashboard</h1><p className="text-sm text-text-tertiary">自动化测试运行总览</p></div>
+        <div className="space-y-3 rounded-lg border border-border/60 bg-bg-card p-8 text-center">
+          <div className="text-sm text-danger">{loadError}</div>
+          <Button variant="secondary" onClick={() => { setLoadError(""); setLoading(true); window.location.reload(); }}>重试</Button>
+        </div>
+      </div>
+    );
+  }
 
   if (loading || !stats) {
     return <div className="space-y-6 animate-fade-in"><div><h1 className="mb-1 text-xl font-bold text-text">Dashboard</h1><p className="text-sm text-text-tertiary">自动化测试运行总览</p></div><div className="grid grid-cols-2 gap-4 xl:grid-cols-4">{Array.from({ length: 4 }).map((_, index) => <div key={index} className="card h-24 animate-pulse rounded-lg bg-bg-elevated/30 p-5" />)}</div></div>;

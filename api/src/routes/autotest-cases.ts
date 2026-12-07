@@ -15,12 +15,12 @@ function parseJson<T>(raw: any, fallback: T): T {
   try { return JSON.parse(raw) as T; } catch { return fallback; }
 }
 
-/** id 全局唯一；projectId 为空时不按项目过滤（兼容前端未传 projectId 的调用） */
+/** 查询/写入一律限定项目；projectId 由路由层强制校验，store 层不再提供全局回退。 */
 function scopedWhere(projectId: string, idCol = "id"): string {
-  return projectId ? `${idCol}=? AND project_id=?` : `${idCol}=?`;
+  return `${idCol}=? AND project_id=?`;
 }
 function scopedParams(projectId: string, id: string): any[] {
-  return projectId ? [id, projectId] : [id];
+  return [id, projectId];
 }
 
 function toApi(row: Record<string, any>): any {
@@ -135,6 +135,7 @@ function updateScenarioStep(db: DatabaseSync, projectId: string, stepId: string,
   const patch: Record<string, any> = { updated_at: now() };
   if (data.name !== undefined) patch.name = data.name;
   if (data.interfaceData !== undefined) patch.interface_data = JSON.stringify(data.interfaceData);
+  if (data.originInterfaceId !== undefined) patch.origin_interface_id = String(data.originInterfaceId || "");
   if (data.syncFields !== undefined) patch.sync_fields = JSON.stringify(data.syncFields);
   const keys = Object.keys(patch);
   db.prepare(`UPDATE api_testcase_steps SET ${keys.map((k) => `${k}=?`).join(",")} WHERE ${scopedWhere(projectId)}`)
@@ -148,8 +149,13 @@ function removeScenarioStep(db: DatabaseSync, projectId: string, stepId: string)
 
 // ── 单接口用例 ──
 function createInterfaceCase(db: DatabaseSync, projectId: string, data: Record<string, any>) {
+  const interfaceId = String(data.interfaceId || "");
+  if (!projectId) throw new Error("projectId 必填");
+  if (!interfaceId) throw new Error("请选择目标接口");
+  const interfaceRow = db.prepare("SELECT id FROM api_interfaces WHERE id=? AND project_id=?").get(interfaceId, projectId);
+  if (!interfaceRow) throw new Error("目标接口定义不存在");
   const row = insertStep(db, "api_interface_cases", {
-    project_id: projectId, name: data.name || "未命名单接口", interface_id: data.interfaceId || "",
+    project_id: projectId, name: data.name || "未命名单接口", interface_id: interfaceId,
     priority: data.priority || "P2", config: JSON.stringify(data.config || {}),
   });
   return toApi(row);
@@ -210,13 +216,17 @@ function removeInterfaceStep(db: DatabaseSync, projectId: string, stepId: string
 }
 
 // ── 同步：接口定义 → 步骤快照（显式触发，字段白名单） ──
-function syncStep(db: DatabaseSync, projectId: string, stepId: string, fields: string[]) {
+function syncStep(db: DatabaseSync, projectId: string, stepId: string, interfaceIdOrFields: string | string[], fieldsMaybe?: string[]) {
   const scenarioStep = getScenarioStep(db, projectId, stepId);
   const step = scenarioStep || getInterfaceStep(db, projectId, stepId);
   if (!step) return null;
-  const originId = step.originInterfaceId;
-  if (!originId) throw new Error("步骤未关联接口定义，无法同步");
-  const ifaceRow = db.prepare(`SELECT * FROM api_interfaces WHERE ${scopedWhere(projectId)}`).get(...scopedParams(projectId, originId)) as Record<string, any> | undefined;
+
+  // Keep the old store call shape working for existing integrations while allowing
+  // the UI to explicitly select a source interface for every sync operation.
+  const selectedInterfaceId = Array.isArray(interfaceIdOrFields) ? step.originInterfaceId : interfaceIdOrFields;
+  const fields = Array.isArray(interfaceIdOrFields) ? interfaceIdOrFields : (fieldsMaybe || []);
+  if (!selectedInterfaceId) throw new Error("请选择源接口定义");
+  const ifaceRow = db.prepare(`SELECT * FROM api_interfaces WHERE ${scopedWhere(projectId)}`).get(...scopedParams(projectId, selectedInterfaceId)) as Record<string, any> | undefined;
   if (!ifaceRow) throw new Error("关联的接口定义不存在");
 
   const allowed = new Set(["method", "url", "headers", "params", "body"]);
@@ -234,10 +244,19 @@ function syncStep(db: DatabaseSync, projectId: string, stepId: string, fields: s
   }
 
   const table = scenarioStep ? "api_testcase_steps" : "api_interface_case_steps";
-  const ts = now();
-  db.prepare(`UPDATE ${table} SET interface_data=?, sync_fields=?, last_sync_time=?, updated_at=? WHERE ${scopedWhere(projectId)}`)
-    .run(JSON.stringify(nextData), JSON.stringify(fields), ts, ts, ...scopedParams(projectId, stepId));
+  const columns = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
+  const patch: Record<string, any> = {
+    interface_data: JSON.stringify(nextData),
+    sync_fields: JSON.stringify(fields),
+    updated_at: now(),
+  };
+  if (columns.has("origin_interface_id")) patch.origin_interface_id = selectedInterfaceId;
+  if (columns.has("last_sync_time")) patch.last_sync_time = now();
+  const keys = Object.keys(patch);
+  db.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k}=?`).join(",")} WHERE ${scopedWhere(projectId)}`)
+    .run(...keys.map((k) => patch[k]), ...scopedParams(projectId, stepId));
   // 写同步审计历史
+  const ts = now();
   db.prepare(`INSERT INTO api_sync_history (id, project_id, config_id, old_data, new_data, created_at, updated_at) VALUES (?,?,?,?,?,?,?)`)
     .run(createId(), projectId, stepId, JSON.stringify(oldData), JSON.stringify(nextData), ts, ts);
 
@@ -268,7 +287,7 @@ export function createCaseStore(db: DatabaseSync) {
     updateInterfaceStep: (projectId: string, stepId: string, data: Record<string, any>) => updateInterfaceStep(db, projectId, stepId, data),
     removeInterfaceStep: (projectId: string, stepId: string) => removeInterfaceStep(db, projectId, stepId),
     // ── 同步 ──
-    syncStep: (projectId: string, stepId: string, fields: string[]) => syncStep(db, projectId, stepId, fields),
+    syncStep: (projectId: string, stepId: string, interfaceIdOrFields: string | string[], fields?: string[]) => syncStep(db, projectId, stepId, interfaceIdOrFields, fields),
     genericStore: (table: string) => createEntityStore(db, table),
   };
 }

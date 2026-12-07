@@ -18,6 +18,7 @@ export default function McpPage({ projectId }: { projectId: string }) {
   const [configs, setConfigs] = useState<McpConfig[]>([]);
   const [requests, setRequests] = useState<McpHitlRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [toolsFor, setToolsFor] = useState<McpConfig | null>(null);
   const [tools, setTools] = useState<McpTool[]>([]);
   const [busyId, setBusyId] = useState<string>("");
@@ -28,15 +29,41 @@ export default function McpPage({ projectId }: { projectId: string }) {
 
   const loadConfigs = useCallback(async () => {
     setLoading(true);
-    const res = await mcpService.listConfigs();
-    if (res.ok) setConfigs(res.data.items || []); else toast.error(res.error || "加载失败");
-    setLoading(false);
+    setLoadError("");
+    try {
+      const res = await mcpService.listConfigs();
+      if (res.ok) setConfigs(res.data.items || []);
+      else {
+        setConfigs([]);
+        setLoadError(res.error || "加载 MCP 服务器失败");
+        toast.error(res.error || "加载 MCP 服务器失败");
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "加载 MCP 服务器失败";
+      setConfigs([]);
+      setLoadError(message);
+      toast.error(message);
+    } finally {
+      setLoading(false);
+    }
   }, []);
   const loadRequests = useCallback(async () => {
-    const res = await mcpService.requests("all");
-    if (res.ok) setRequests(res.data.items || []);
+    try {
+      const res = await mcpService.requests("all");
+      if (res.ok) setRequests(res.data.items || []);
+      else toast.error(res.error || "加载审批队列失败");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "加载审批队列失败");
+    }
   }, []);
   useEffect(() => { void loadConfigs(); void loadRequests(); }, [loadConfigs, loadRequests]);
+  // 切换项目时清理本地选择，避免旧项目数据残留
+  useEffect(() => {
+    setToolsFor(null);
+    setTools([]);
+    setBusyId("");
+    setOpen(false);
+  }, [projectId]);
 
   const create = async () => {
     if (!name.trim() || !url.trim()) { toast.error("名称与 URL 必填"); return; }
@@ -108,6 +135,12 @@ export default function McpPage({ projectId }: { projectId: string }) {
         } />
 
       {tab === "服务器" ? (
+        loadError && !configs.length ? (
+          <div className="space-y-2 rounded-lg border border-border/60 bg-bg-card p-8 text-center">
+            <div className="text-xs text-danger">{loadError}</div>
+            <Button variant="secondary" onClick={() => void loadConfigs()}>重试</Button>
+          </div>
+        ) : (
         <DataTable columns={configColumns} rows={configs} loading={loading} emptyText="暂无 MCP 服务器" emptyHint="添加远程 MCP 服务器后可发现并调用其工具"
           rowActions={(cfg) => (
             <>
@@ -116,6 +149,7 @@ export default function McpPage({ projectId }: { projectId: string }) {
               <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => void doDelete(cfg)} />
             </>
           )} />
+        )
       ) : (
         <div className="space-y-2">
           {requests.map((r) => (

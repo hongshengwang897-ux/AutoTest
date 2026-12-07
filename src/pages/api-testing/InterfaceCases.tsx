@@ -6,9 +6,9 @@ import { API } from "@/api/endpoints";
 import InterfaceDataEditor, { emptyInterfaceData } from "@/components/InterfaceDataEditor";
 import Popconfirm from "@/components/ui/Popconfirm";
 import { TextAction, Tag } from "@/components/ui/DataTable";
-import { PageHeader, Button } from "@/components/ui/Form";
+import Modal from "@/components/ui/Modal";
+import { PageHeader, Button, Field, Select, TextInput } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
-import { promptAction } from "@/components/PromptDialog";
 import AiGenerateCasesModal from "./AiGenerateCasesModal";
 import type { ApiInterface, ApiInterfaceCase } from "@/types/autotest";
 
@@ -19,6 +19,9 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
   const [activeId, setActiveId] = useState("");
   const [steps, setSteps] = useState<any[]>([]);
   const [showAiGenerate, setShowAiGenerate] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [createName, setCreateName] = useState("");
+  const [createInterfaceId, setCreateInterfaceId] = useState("");
 
   const load = async () => {
     const [iRes, cRes] = await Promise.all([
@@ -30,27 +33,50 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
   };
   const loadSteps = async () => {
     if (!activeId) { setSteps([]); return; }
-    const res = await fetch(`${API.autotest.api.interfaceCases}/${activeId}/steps?projectId=${encodeURIComponent(projectId)}`);
-    const data = await res.json();
-    setSteps(data.items || []);
+    try {
+      const res = await fetch(`${API.autotest.api.interfaceCases}/${activeId}/steps?projectId=${encodeURIComponent(projectId)}`);
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try { detail = (await res.json())?.error || detail; } catch { /* 保留 HTTP 状态码提示 */ }
+        throw new Error(detail);
+      }
+      const data = await res.json();
+      setSteps(data.items || []);
+    } catch (err: any) {
+      setSteps([]);
+      toast.error(err?.message || "加载步骤失败");
+    }
   };
-  useEffect(() => { void load(); }, [projectId]);
+  useEffect(() => {
+    setActiveId("");
+    setSteps([]);
+    void load();
+  }, [projectId]);
   useEffect(() => { void loadSteps(); }, [projectId, activeId]);
 
+  const openCreateCase = () => {
+    if (!interfaces.length) { toast.warning("请先创建至少一个接口定义"); return; }
+    setCreateName("");
+    setCreateInterfaceId(interfaces[0]?.id || "");
+    setShowCreate(true);
+  };
   const createCase = async () => {
-    const name = await promptAction({ title: "新建单接口用例", label: "用例名称", placeholder: "输入单接口用例名称" });
-    if (!name?.trim()) return;
-    const ifaceId = interfaces[0]?.id || "";
-    const res = await autotestService.apiInterfaceCases.create({ projectId, name: name.trim(), interfaceId: ifaceId });
+    const name = createName.trim();
+    const ifaceId = createInterfaceId;
+    if (!name) { toast.warning("请输入用例名称"); return; }
+    if (!ifaceId) { toast.warning("请选择目标接口"); return; }
+    const res = await autotestService.apiInterfaceCases.create({ projectId, name, interfaceId: ifaceId });
     if (!res.ok) { toast.error(res.error || "创建失败"); return; }
     setActiveId(res.data.id);
+    setShowCreate(false);
     // 自动创建唯一 main 步骤（快照来自接口定义）
     const iface = interfaces.find((i) => i.id === ifaceId);
     if (iface) {
-      await post(`${API.autotest.api.interfaceCases}/${res.data.id}/steps`, {
+      const stepRes = await post(`${API.autotest.api.interfaceCases}/${res.data.id}/steps`, {
         projectId, role: "main", originInterfaceId: iface.id,
         interfaceData: { method: iface.method, url: iface.url, headers: iface.headers, params: iface.params, body: iface.body, extract: [], variables: {}, validators: [], setupHooks: [], teardownHooks: [], fileIds: [] },
       });
+      if (!stepRes.ok) { toast.error(stepRes.error || "创建主步骤失败"); return; }
     }
     void load(); void loadSteps();
   };
@@ -81,7 +107,7 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
           <span className="text-xs font-semibold">单接口用例 ({cases.length})</span>
           <div className="flex items-center gap-0.5">
             <button onClick={() => setShowAiGenerate(true)} className="p-1 text-text-tertiary hover:text-accent" title="AI 批量生成接口测试用例"><Sparkles className="w-3.5 h-3.5" /></button>
-            <button onClick={() => void createCase()} className="p-1 text-text-tertiary hover:text-accent" title="新建"><Plus className="w-3.5 h-3.5" /></button>
+            <button onClick={openCreateCase} className="p-1 text-text-tertiary hover:text-accent" title="新建"><Plus className="w-3.5 h-3.5" /></button>
           </div>
         </div>
         <div className="flex-1 overflow-auto space-y-0.5">
@@ -124,6 +150,18 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
           {!activeId && <div className="py-10 text-center text-xs text-text-tertiary">请先选择或创建单接口用例</div>}
         </div>
       </section>
+      <Modal open={showCreate} title="新建单接口用例" onClose={() => setShowCreate(false)}
+        footer={<><Button variant="secondary" onClick={() => setShowCreate(false)}>取消</Button><Button onClick={() => void createCase()}>创建</Button></>}>
+        <div className="space-y-3">
+          <Field label="用例名称" required><TextInput value={createName} onChange={(e) => setCreateName(e.target.value)} placeholder="输入单接口用例名称" /></Field>
+          <Field label="目标接口" required>
+            <Select value={createInterfaceId} onChange={(e) => setCreateInterfaceId(e.target.value)}>
+              <option value="">请选择接口</option>
+              {interfaces.map((item) => <option key={item.id} value={item.id}>{item.name}（{item.method} {item.url}）</option>)}
+            </Select>
+          </Field>
+        </div>
+      </Modal>
       <AiGenerateCasesModal
         open={showAiGenerate}
         projectId={projectId}

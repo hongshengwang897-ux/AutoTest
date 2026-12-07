@@ -120,7 +120,7 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
     setSaving(true);
     const payload = { projectId, ...form, name: form.name.trim() };
     const res = editing
-      ? await autotestService.scheduledTasks.update(editing.id, payload)
+      ? await autotestService.scheduledTasks.update(editing.id, payload, projectId)
       : await autotestService.scheduledTasks.create(payload);
     setSaving(false);
     if (!res.ok) { toast.error(res.error || "保存失败"); return; }
@@ -131,7 +131,7 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
 
   // ── 状态开关 ──
   const handleToggle = async (task: ScheduledTask, enabled: boolean) => {
-    const res = enabled ? await autotestService.scheduledTasks.enable(task.id) : await autotestService.scheduledTasks.disable(task.id);
+    const res = enabled ? await autotestService.scheduledTasks.enable(task.id, projectId) : await autotestService.scheduledTasks.disable(task.id, projectId);
     if (!res.ok) { toast.error(res.error || "操作失败"); return; }
     toast.success(enabled ? "任务已启用" : "任务已关闭");
     void loadTasks();
@@ -139,7 +139,7 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
 
   // ── 立即执行 ──
   const handleRunNow = async (task: ScheduledTask) => {
-    const res = await autotestService.scheduledTasks.runNow(task.id);
+    const res = await autotestService.scheduledTasks.runNow(task.id, projectId);
     if (!res.ok) { toast.error(res.error || "执行失败"); return; }
     toast.success("任务已提交执行");
     void loadTasks();
@@ -148,7 +148,7 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
   // ── 删除 ──
   const handleDelete = async (task: ScheduledTask) => {
     if (!await confirmAction({ title: "删除此任务？", message: `将永久删除定时任务「${task.name}」。`, confirmLabel: "确认删除" })) return;
-    const res = await autotestService.scheduledTasks.remove(task.id);
+    const res = await autotestService.scheduledTasks.remove(task.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("任务已删除");
     void loadTasks();

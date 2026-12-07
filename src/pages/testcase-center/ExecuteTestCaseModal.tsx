@@ -84,6 +84,7 @@ export default function ExecuteTestCaseModal({ open, testcase, projectId, onClos
     setExecuting(true);
     try {
       const res = await autotestService.testcaseCenter.execute(testcase.id, {
+        projectId,
         executionMode: mode,
         uiTestCaseId: selectedUiId || testcase.uiTestcaseId || undefined,
         generatePlaywrightScript: generateAsset,

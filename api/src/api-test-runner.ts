@@ -215,6 +215,25 @@ function applySetupHooks(
   }
 }
 
+/** 按请求体类型规范化请求体（表单行 → x-www-form-urlencoded） */
+function normalizeRequestBody(bodyType: string, requestBody: string): string {
+  if (bodyType !== "form" && bodyType !== "form-data") return requestBody;
+  try {
+    const parsed = JSON.parse(requestBody);
+    if (Array.isArray(parsed)) {
+      const params = new URLSearchParams();
+      for (const item of parsed) {
+        if (!item || typeof item !== "object") continue;
+        const key = String((item as Record<string, unknown>).key ?? "");
+        if (!key) continue;
+        params.append(key, String((item as Record<string, unknown>).value ?? ""));
+      }
+      return params.toString();
+    }
+  } catch { /* 已经是编码后的表单字符串 */ }
+  return requestBody;
+}
+
 /** 按请求体类型补充 Content-Type，返回是否需要发送请求体 */
 function applyBodyContentType(
   bodyType: string,
@@ -275,14 +294,17 @@ function evaluateAssertions(
   });
 }
 
-/** 成功后把提取值写回用例/环境变量（失败/异常不写入，避免错误值覆盖） */
+/** 成功后把提取值写回用例/环境变量，并返回本次解析出的值。
+ * 即使没有 definition.id，也必须返回提取结果；仅在存在对应持久化目标时写回。
+ */
 function runExtractions(
   definition: ApiTestDefinition,
   caseId: string,
   jsonBody: unknown,
   requestBody: string,
-): void {
-  if (!definition.extractions?.length) return;
+): Record<string, string> {
+  const extractedVariables: Record<string, string> = {};
+  if (!definition.extractions?.length) return extractedVariables;
   let requestJson: unknown;
   try { requestJson = JSON.parse(requestBody); } catch { requestJson = undefined; }
   for (const item of definition.extractions) {
@@ -290,7 +312,9 @@ function runExtractions(
     const source: "response" | "request" = meta.source === "request" ? "request" : "response";
     const value = extractVariable(item.path || "", jsonBody, requestJson, source);
     if (value === undefined || value === null) continue;
-    const resolved = { ...item, value: typeof value === "object" ? JSON.stringify(value) : String(value) };
+    const resolvedValue = typeof value === "object" ? JSON.stringify(value) : String(value);
+    extractedVariables[item.variable] = resolvedValue;
+    const resolved = { ...item, value: resolvedValue };
     try {
       if (resolved.scope === "environment") {
         if (!definition.environmentId) continue;
@@ -307,6 +331,7 @@ function runExtractions(
       console.error(`[API 提取] ${resolved.variable} 写回失败:`, error instanceof Error ? error.message : error);
     }
   }
+  return extractedVariables;
 }
 
 /** 执行 teardown hooks（失败仅记录，不改变用例结论） */
@@ -337,23 +362,23 @@ async function executeRequest(
 ): Promise<{ response: Response; responseHeaders: Record<string, string>; responseData: { text: string; size: number; truncated: boolean }; jsonBody: unknown }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response: Response;
   try {
-    response = await fetch(requestUrl, {
+    const response = await fetch(requestUrl, {
       method,
       headers: requestHeaders,
       body: canSendBody ? requestBody : undefined,
       signal: controller.signal,
       redirect: "follow",
     });
+    const responseHeaders = responseHeaderObject(response.headers);
+    // Keep the abort timer active while consuming a streaming response body.
+    const responseData = await readLimitedBody(response);
+    let jsonBody: unknown;
+    try { jsonBody = JSON.parse(responseData.text); } catch { jsonBody = undefined; }
+    return { response, responseHeaders, responseData, jsonBody };
   } finally {
     clearTimeout(timer);
   }
-  const responseHeaders = responseHeaderObject(response.headers);
-  const responseData = await readLimitedBody(response);
-  let jsonBody: unknown;
-  try { jsonBody = JSON.parse(responseData.text); } catch { jsonBody = undefined; }
-  return { response, responseHeaders, responseData, jsonBody };
 }
 
 /** 构造成功/失败结果行（断言结论已定） */
@@ -435,6 +460,7 @@ export async function runApiTest(definition: ApiTestDefinition) {
     const canSendBody = method !== "GET" && method !== "HEAD" && bodyType !== "none";
     if (canSendBody) {
       requestBody = renderTemplate(definition.body || "", variables);
+      requestBody = normalizeRequestBody(bodyType, requestBody);
       applyBodyContentType(bodyType, requestBody, requestHeaders);
     }
 
@@ -458,15 +484,22 @@ export async function runApiTest(definition: ApiTestDefinition) {
       responseHeaders, errorMessage,
     );
     insert("api_executions", row);
-    if (status === "success") {
-      runExtractions(definition, caseId, jsonBody, requestBody);
-    }
+    const extractedVariables = status === "success"
+      ? runExtractions(definition, caseId, jsonBody, requestBody)
+      : {};
     applyTeardownHooks(
       definition.teardownHooks, hookContext,
       { status: response.status, headers: responseHeaders, body: jsonBody ?? responseData.text },
       variables, definition.customFunctions,
     );
-    return { ...row, request_headers: requestHeaders, response_headers: responseHeaders, assertion_results: assertionResults };
+    return {
+      ...row,
+      request_headers: requestHeaders,
+      response_headers: responseHeaders,
+      assertion_results: assertionResults,
+      request_url: requestUrl,
+      extracted_variables: extractedVariables,
+    };
   } catch (error) {
     const duration = Date.now() - startedAt;
     const message = error instanceof Error
@@ -482,6 +515,13 @@ export async function runApiTest(definition: ApiTestDefinition) {
       // 落库失败不能逃逸出 catch 分支，否则会变成 unhandledRejection 崩溃进程
       console.error("[API Test] 执行失败记录落库失败:", persistError instanceof Error ? persistError.message : persistError);
     }
-    return { ...row, request_headers: requestHeaders, response_headers: {}, assertion_results: [] };
+    return {
+      ...row,
+      request_headers: requestHeaders,
+      response_headers: {},
+      assertion_results: [],
+      request_url: requestUrl,
+      extracted_variables: {},
+    };
   }
 }

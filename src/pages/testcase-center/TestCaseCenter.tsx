@@ -116,7 +116,7 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
     setSaving(true);
     try {
       const payload = { projectId, ...form };
-      const res = editing ? await autotestService.testcaseCenter.testcases.update(editing.id, payload) : await autotestService.testcaseCenter.testcases.create(payload);
+      const res = editing ? await autotestService.testcaseCenter.testcases.update(editing.id, payload, projectId) : await autotestService.testcaseCenter.testcases.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "用例已更新" : "用例已创建");
       setFormOpen(false);
@@ -126,14 +126,14 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
 
   const deleteCase = async (row: FunctionalTestcase) => {
     if (!await confirmAction({ title: "删除用例？", message: `将永久删除「${row.name}」及其步骤。`, confirmLabel: "确认删除" })) return;
-    const res = await autotestService.testcaseCenter.testcases.remove(row.id);
+    const res = await autotestService.testcaseCenter.testcases.remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("用例已删除");
     void loadCases();
   };
 
   const review = async (row: FunctionalTestcase, status: string) => {
-    const res = await autotestService.testcaseCenter.review(row.id, status as any);
+    const res = await autotestService.testcaseCenter.review(row.id, status as any, projectId);
     if (!res.ok) { toast.error(res.error || "状态流转失败"); return; }
     toast.success(`已流转为「${REVIEW_STATUS_LABELS[status]}」`);
     void loadCases();
@@ -150,7 +150,7 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
   const batchDelete = async () => {
     if (!selectedIds.size) return;
     if (!await confirmAction({ title: "批量删除用例？", message: `将永久删除选中的 ${selectedIds.size} 条用例及其步骤。`, confirmLabel: "确认删除" })) return;
-    const res = await autotestService.testcaseCenter.batchDelete([...selectedIds]);
+    const res = await autotestService.testcaseCenter.batchDelete([...selectedIds], projectId);
     if (!res.ok) { toast.error(res.error || "批量删除失败"); return; }
     toast.success(`已删除 ${res.data.deleted} 条用例`);
     void loadCases();
@@ -158,7 +158,7 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
 
   const batchUpdate = async (data: { level?: string; testType?: string; reviewStatus?: string }) => {
     if (!selectedIds.size) return;
-    const res = await autotestService.testcaseCenter.batchUpdate([...selectedIds], data);
+    const res = await autotestService.testcaseCenter.batchUpdate([...selectedIds], data, projectId);
     if (!res.ok) { toast.error(res.error || "批量编辑失败"); return; }
     toast.success(`已更新 ${res.data.updated} 条用例`);
     void loadCases();
@@ -166,7 +166,7 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
 
   const batchMove = async () => {
     if (!selectedIds.size || !moveOpen) return;
-    const res = await autotestService.testcaseCenter.batchMove([...selectedIds], moveTarget);
+    const res = await autotestService.testcaseCenter.batchMove([...selectedIds], moveTarget, projectId);
     if (!res.ok) { toast.error(res.error || "批量移动失败"); return; }
     toast.success(`已移动 ${res.data.moved} 条用例`);
     setMoveOpen(false);

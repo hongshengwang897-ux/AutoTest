@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 import { Play, RefreshCw } from "lucide-react";
-import { post } from "@/api/client";
-import { API } from "@/api/endpoints";
 import { autotestService } from "@/api/services";
 import { Field, Select, Checkbox, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
@@ -24,13 +22,18 @@ export default function SyncConfig({ projectId }: { projectId: string }) {
     if (iRes.ok) { setInterfaces(iRes.data.items); if (!interfaceId && iRes.data.items[0]) setInterfaceId(iRes.data.items[0].id); }
     if (sRes.ok) { setSteps(sRes.data.items); if (!stepId && sRes.data.items[0]) setStepId(sRes.data.items[0].id); }
   };
-  useEffect(() => { void load(); }, [projectId]);
+  useEffect(() => {
+    setInterfaceId("");
+    setStepId("");
+    void load();
+  }, [projectId]);
 
   const sync = async () => {
+    if (!interfaceId) { toast.error("请选择源接口定义"); return; }
     if (!stepId) { toast.error("请选择目标步骤"); return; }
     setSyncing(true);
     try {
-      const result = await post(API.autotest.api.sync, { projectId, stepId, fields });
+      const result = await autotestService.syncApiStep({ projectId, stepId, interfaceId, fields });
       if (!result.ok) { toast.error(result.error || "同步失败"); return; }
       toast.success("同步完成，已记录审计历史");
       void load();

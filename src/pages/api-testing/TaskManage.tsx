@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { Play, Plus, Trash2, RefreshCw } from "lucide-react";
+import { Play, Plus, RefreshCw } from "lucide-react";
 import { autotestService } from "@/api/services";
 import { post, del, get } from "@/api/client";
 import { API } from "@/api/endpoints";
-import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTable";
-import Popconfirm from "@/components/ui/Popconfirm";
+import DataTable, { Tag, type Column } from "@/components/ui/DataTable";
 import { Field, Select, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import { promptAction } from "@/components/PromptDialog";
@@ -19,6 +18,7 @@ export default function TaskManage({ projectId }: { projectId: string }) {
   const [suiteCases, setSuiteCases] = useState<SuiteCaseRow[]>([]);
   const [scenarios, setScenarios] = useState<any[]>([]);
   const [envId, setEnvId] = useState("");
+  const [environments, setEnvironments] = useState<Array<{ id: string; name: string }>>([]);
   const [running, setRunning] = useState(false);
 
   const load = async () => {
@@ -29,7 +29,13 @@ export default function TaskManage({ projectId }: { projectId: string }) {
     ]);
     if (sRes.ok) { setSuites(sRes.data.items); if (!activeId && sRes.data.items[0]) setActiveId(sRes.data.items[0].id); }
     if (scRes.ok) setScenarios(scRes.data.items);
-    if (eRes.ok && eRes.data.items[0]) setEnvId((prev) => prev || eRes.data.items[0].id);
+    if (eRes.ok) {
+      const envItems = (eRes.data.items || []).map((item: any) => ({ id: String(item.id), name: String(item.name || item.id) }));
+      setEnvironments(envItems);
+      if (envItems[0]) setEnvId((prev) => prev || envItems[0].id);
+    } else {
+      toast.error(eRes.error || "加载环境失败");
+    }
   };
   const loadSuiteCases = async () => {
     if (!activeId) { setSuiteCases([]); return; }
@@ -51,11 +57,6 @@ export default function TaskManage({ projectId }: { projectId: string }) {
     const res = await post(`${API.autotest.api.taskSuites}/${activeId}/cases`, { projectId, caseType: "scenario", caseId: scenarios[0].id });
     if (!res.ok) { toast.error(res.error || "添加失败"); return; }
     void loadSuiteCases();
-  };
-  const removeSuiteCase = async (id: string) => {
-    // 套件用例暂无独立删除端点；重新创建套件前可跳过。此处用通用方式提示。
-    void id;
-    toast.info("当前版本不支持移除单个套件用例，可在 SP5 迁移阶段补充");
   };
   const run = async () => {
     if (!activeId) return;
@@ -96,6 +97,7 @@ export default function TaskManage({ projectId }: { projectId: string }) {
           <Field label="绑定环境" className="min-w-44">
             <Select value={envId} onChange={(e) => setEnvId(e.target.value)}>
               <option value="">（无）</option>
+              {environments.map((env) => <option key={env.id} value={env.id}>{env.name}</option>)}
             </Select>
           </Field>
           <Button variant="secondary" onClick={() => void load()} className="!py-2"><RefreshCw className="w-3.5 h-3.5" /></Button>
@@ -111,12 +113,8 @@ export default function TaskManage({ projectId }: { projectId: string }) {
           columns={suiteColumns}
           rows={suiteCases}
           pagination
-          rowActions={(row) => (
-            <Popconfirm title="移除该用例？" okText="移除" onConfirm={() => void removeSuiteCase(row.id)}>
-              <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="移除" danger onClick={() => {}} />
-            </Popconfirm>
-          )}
-          emptyText={activeId ? "暂无用例，点击「添加场景用例」" : "请先选择或创建套件"}
+           rowActions={() => null}
+           emptyText={activeId ? "暂无用例，点击「添加场景用例」" : "请先选择或创建套件"}
         />
       </section>
     </div>

@@ -26,8 +26,8 @@ interface SimpleCrudPageProps<T extends { id: string }> {
   fields: CrudField[];
   list: (params: { projectId: string } & Record<string, string | undefined>) => Promise<{ ok: boolean; data?: { items: T[] }; error?: string }>;
   create: (data: any) => Promise<{ ok: boolean; error?: string }>;
-  update: (id: string, data: any) => Promise<{ ok: boolean; error?: string }>;
-  remove: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  update: (id: string, data: any, projectId: string) => Promise<{ ok: boolean; error?: string }>;
+  remove: (id: string, projectId: string) => Promise<{ ok: boolean; error?: string }>;
   projectId: string;
   emptyHint?: string;
   /** 附加列表过滤参数（如 environmentId）——变化时重新加载，实现按维度隔离显示 */
@@ -74,7 +74,7 @@ export default function SimpleCrudPage<T extends { id: string }>({
     setSaving(true);
     try {
       const payload = { ...form, projectId };
-      const res = editing ? await update(editing.id, payload) : await create(payload);
+      const res = editing ? await update(editing.id, payload, projectId) : await create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建");
       setShowForm(false);
@@ -84,7 +84,7 @@ export default function SimpleCrudPage<T extends { id: string }>({
     }
   };
   const del = async (row: T) => {
-    const res = await remove(row.id);
+    const res = await remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除");
     void load();

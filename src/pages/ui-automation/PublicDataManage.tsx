@@ -50,7 +50,7 @@ export default function PublicDataManage({ projectId }: { projectId: string }) {
     setSaving(true);
     try {
       const payload = { projectId, type: Number(form.type), key: form.key, value: form.value, isEnabled: !!form.isEnabled } as any;
-      const res = editing ? await autotestService.uiPublicData.update(editing.id, payload) : await autotestService.uiPublicData.create(payload);
+      const res = editing ? await autotestService.uiPublicData.update(editing.id, payload, projectId) : await autotestService.uiPublicData.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void load();
     } finally {
@@ -58,7 +58,7 @@ export default function PublicDataManage({ projectId }: { projectId: string }) {
     }
   };
   const del = async (row: UiPublicData) => {
-    const res = await autotestService.uiPublicData.remove(row.id);
+    const res = await autotestService.uiPublicData.remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void load();
   };

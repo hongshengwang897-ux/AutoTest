@@ -63,7 +63,7 @@ export default function PagesManage({ projectId, defaultModuleId }: { projectId:
     setSaving(true);
     try {
       const payload = { projectId, name: form.name, url: form.url, description: form.description, moduleId: form.moduleId || "" };
-      const res = editing ? await autotestService.uiPages.update(editing.id, payload) : await autotestService.uiPages.create(payload);
+      const res = editing ? await autotestService.uiPages.update(editing.id, payload, projectId) : await autotestService.uiPages.create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建"); setShowForm(false); void load();
     } finally {
@@ -71,7 +71,7 @@ export default function PagesManage({ projectId, defaultModuleId }: { projectId:
     }
   };
   const del = async (row: UiPage) => {
-    const res = await autotestService.uiPages.remove(row.id);
+    const res = await autotestService.uiPages.remove(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     toast.success("已删除"); void load();
   };

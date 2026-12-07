@@ -2,13 +2,16 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
 import { autotestService } from "@/api/services";
-import { useProjectStore } from "@/store/projectStore";
 import { toast } from "@/components/ui/Toast";
 import { Button } from "@/components/ui/Form";
 
 interface TraceStep {
   stepId: string; name: string; startedAt?: string; endedAt?: string;
   status?: string; message?: string; duration?: number;
+}
+
+interface TraceDetailProps {
+  projectId: string;
 }
 
 const STEP_STATUS_STYLE: Record<string, { dot: string; text: string; label: string }> = {
@@ -23,10 +26,10 @@ function stepStyle(status?: string) {
 }
 
 /** 执行 Trace 详情 — 步骤时间线（状态/消息/耗时）+ 日志。路由参数名是 :id，故用 useParams 取。 */
-export default function TraceDetail() {
+export default function TraceDetail({ projectId }: TraceDetailProps) {
   const { id } = useParams<{ id: string }>();
   const executionId = id || "";
-  const currentProjectId = useProjectStore((s) => s.currentProjectId);
+  const currentProjectId = projectId;
   const [steps, setSteps] = useState<TraceStep[]>([]);
   const [log, setLog] = useState("");
   const [loading, setLoading] = useState(false);
@@ -46,7 +49,11 @@ export default function TraceDetail() {
     setLoading(false);
   };
 
-  useEffect(() => { void load(); }, [executionId]);
+  useEffect(() => {
+    setSteps([]);
+    setLog("");
+    void load();
+  }, [executionId, currentProjectId]);
 
   return (
     <div className="h-full flex flex-col gap-3">
