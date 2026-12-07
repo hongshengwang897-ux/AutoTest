@@ -85,7 +85,9 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
     toast.success("已删除"); void loadDetails();
   };
   const delStep = async (row: UiPageSteps) => {
-    await autotestService.uiPageSteps.remove(row.id, projectId);
+    const res = await autotestService.uiPageSteps.remove(row.id, projectId);
+    if (!res.ok) { toast.error(res.error || "删除失败"); return; }
+    toast.success("已删除");
     if (selectedStepId === row.id) setSelectedStepId("");
     void loadSteps();
   };
