@@ -137,6 +137,7 @@ export const API = {
     bases: `${BASE}/knowledge/bases`,
     base: (id: string) => `${BASE}/knowledge/bases/${id}`,
     documents: (kbId: string) => `${BASE}/knowledge/bases/${kbId}/documents`,
+    documentsUpload: (kbId: string) => `${BASE}/knowledge/bases/${kbId}/documents/upload`,
     document: (id: string) => `${BASE}/knowledge/documents/${id}`,
     rechunk: (id: string) => `${BASE}/knowledge/documents/${id}/rechunk`,
     search: `${BASE}/knowledge/search`,

@@ -1,8 +1,8 @@
 /**
- * 知识库页 — 知识库管理 + 文档入库（粘贴/URL 抓取）+ BM25 检索问答
+ * 知识库页 — 知识库管理 + 文档入库（粘贴/URL 抓取/文件上传：Word/PDF/Markdown/TXT 等）+ BM25 检索问答
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Plus, Trash2, RefreshCw, Search, Database } from "lucide-react";
+import { Plus, Trash2, RefreshCw, Search, Database, Upload } from "lucide-react";
 import { knowledgeService } from "@/api/services";
 import { confirmAction } from "@/components/ConfirmDialog";
 import { toast } from "@/components/ui/Toast";
@@ -28,6 +28,45 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
   const [docOpen, setDocOpen] = useState(false);
   const [docTitle, setDocTitle] = useState(""); const [docType, setDocType] = useState("txt"); const [docContent, setDocContent] = useState(""); const [docUrl, setDocUrl] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  // 文件上传（Word/PDF/Markdown/TXT 等）
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const fileToBase64 = (file: File) => new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+    reader.onerror = () => reject(new Error("读取文件失败"));
+    reader.readAsDataURL(file);
+  });
+
+  const uploadFiles = async (files: FileList | null) => {
+    if (!files || !files.length) return;
+    if (!selectedKb) { toast.warning("请先选择知识库"); return; }
+    setUploading(true);
+    let okCount = 0;
+    let failCount = 0;
+    try {
+      for (const file of Array.from(files)) {
+        if (file.size > 10 * 1024 * 1024) { toast.error(`${file.name}：超过 10MB 限制`); failCount += 1; continue; }
+        try {
+          const contentBase64 = await fileToBase64(file);
+          const res = await knowledgeService.uploadDocument(projectId, selectedKb.id, { filename: file.name, contentBase64 });
+          if (!res.ok) { toast.error(`${file.name}：${res.error || "上传失败"}`); failCount += 1; continue; }
+          toast.success(`${file.name} 已入库（${res.data?.chunkCount ?? 0} 个分块，类型 ${res.data?.documentType}）`);
+          okCount += 1;
+        } catch (err: any) {
+          toast.error(`${file.name}：${err?.message || "读取失败"}`);
+          failCount += 1;
+        }
+      }
+      void loadDocs(selectedKb);
+      void loadBases();
+      if (okCount && failCount) toast.info(`完成：成功 ${okCount} 个，失败 ${failCount} 个`);
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
   const [query, setQuery] = useState(""); const [hits, setHits] = useState<SearchHit[]>([]); const [searching, setSearching] = useState(false);
 
   const loadBases = useCallback(async () => {
@@ -197,6 +236,11 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
             <span className="text-xs text-text-tertiary">文档 {docs.length}</span>
             <div className="ml-auto flex gap-2">
               <Button variant="secondary" onClick={() => setSearchOpen(true)}><Search className="w-3.5 h-3.5" /> 检索</Button>
+              <input ref={fileInputRef} type="file" accept=".md,.markdown,.txt,.csv,.json,.html,.htm,.docx,.pdf" multiple className="hidden"
+                onChange={(e) => { void uploadFiles(e.target.files); }} />
+              <Button variant="secondary" onClick={() => fileInputRef.current?.click()} loading={uploading} title="支持 Word(.docx)/PDF/Markdown/TXT/HTML/CSV/JSON，单个 ≤10MB，可多选">
+                <Upload className="w-3.5 h-3.5" /> 上传文档
+              </Button>
               <Button onClick={() => setDocOpen(true)}><Plus className="w-3.5 h-3.5" /> 添加文档</Button>
             </div>
           </div>

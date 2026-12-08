@@ -7,14 +7,66 @@
  */
 import { Router } from "express";
 import type { DatabaseSync } from "node:sqlite";
+import { createRequire } from "node:module";
 import { getDb } from "../data/db.js";
 import { createId, now } from "../data/db-util.js";
 import { bm25Search, chunkText, type ChunkDoc } from "../autotest/bm25.js";
+import AdmZip from "adm-zip";
 
 type Row = Record<string, any>;
 type Pid = (req: any) => string;
 
-const DOC_TYPES = ["txt", "md", "csv", "json", "html", "url"] as const;
+// pdf-parse 主入口在非 CLI 环境会误触发调试脚本，直接引用其解析器子路径
+const require = createRequire(import.meta.url);
+const parsePdfText = require("pdf-parse/lib/pdf-parse.js") as (buf: Buffer, opts?: any) => Promise<{ text: string }>;
+
+const DOC_TYPES = ["txt", "md", "csv", "json", "html", "docx", "pdf", "url"] as const;
+
+/** 上传文件大小上限（base64 前的原始字节数） */
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const UPLOAD_EXTS = ["md", "markdown", "txt", "csv", "json", "html", "htm", "docx", "pdf"] as const;
+
+function decodeEntities(s: string): string {
+  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+}
+
+/** docx 即 zip：抽取 word/document.xml 文本（段落换行、去标签、实体解码） */
+function extractDocxText(buf: Buffer): string {
+  const zip = new AdmZip(buf);
+  const entry = zip.getEntry("word/document.xml");
+  if (!entry) throw new Error("docx 中未找到 word/document.xml（可能不是有效的 Word 文档）");
+  const xml = entry.getData().toString("utf8");
+  return decodeEntities(
+    xml
+      .replace(/<w:tab[^>]*\/>/g, "\t")
+      .replace(/<w:br[^>]*\/>/g, "\n")
+      .replace(/<\/w:p>/g, "\n")
+      .replace(/<[^>]+>/g, "")
+  ).replace(/\n{3,}/g, "\n\n").trim();
+}
+
+async function extractPdfText(buf: Buffer): Promise<string> {
+  const out = await parsePdfText(buf);
+  return String(out?.text || "").replace(/\s{3,}/g, "\n").trim();
+}
+
+/** 按扩展名解析上传文件 → { documentType, content }；解析失败抛错（由路由标记 failed） */
+async function extractUploadText(filename: string, buf: Buffer): Promise<{ documentType: string; content: string }> {
+  const ext = (filename.split(".").pop() || "").toLowerCase() as (typeof UPLOAD_EXTS)[number];
+  if (!UPLOAD_EXTS.includes(ext)) throw new Error(`不支持的文件类型：.${ext}（支持 md/txt/csv/json/html/docx/pdf）`);
+  let content = "";
+  if (ext === "docx") content = extractDocxText(buf);
+  else if (ext === "pdf") content = await extractPdfText(buf);
+  else {
+    let text = buf.toString("utf8").replace(/^\uFEFF/, "");
+    if (ext === "html" || ext === "htm") {
+      text = text.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\s{3,}/g, "\n").trim();
+    }
+    content = text;
+  }
+  const docType = ext === "markdown" ? "md" : ext === "htm" ? "html" : ext;
+  return { documentType: docType, content: content.trim() };
+}
 
 /** URL 抓取的响应体上限（防超大响应撑爆内存） */
 const MAX_FETCH_BYTES = 2 * 1024 * 1024;
@@ -181,6 +233,47 @@ function documentRoutes(db: DatabaseSync, pid: Pid): Router {
       chunkCount = rechunkDocument(db, projectId, doc, kb);
       if (!chunkCount) db.prepare("UPDATE knowledge_documents SET status='failed', error_message=?, updated_at=? WHERE id=?")
         .run("文档内容为空或无法解析", now(), id);
+    } catch (err: any) {
+      db.prepare("UPDATE knowledge_documents SET status='failed', error_message=?, updated_at=? WHERE id=?")
+        .run(String(err?.message || err).slice(0, 300), now(), id);
+    }
+    res.status(201).json({ ...docApi(db.prepare("SELECT * FROM knowledge_documents WHERE id=?").get(id) as Row), chunkCount });
+  });
+
+  // 文档上传：前端读文件 → base64 JSON 上传（免 multipart）；按扩展名解析（docx=zip 抽取 / pdf 解析 / 文本直读），入库走同一分块管线
+  router.post("/bases/:id/documents/upload", async (req, res) => {
+    const projectId = pid(req);
+    const kb = db.prepare("SELECT * FROM knowledge_bases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
+    if (!kb) { res.status(404).json({ error: "知识库不存在" }); return; }
+    const filename = String(req.body?.filename || "").trim();
+    const base64 = String(req.body?.contentBase64 || "").trim();
+    if (!filename) { res.status(400).json({ error: "缺少文件名" }); return; }
+    if (!base64) { res.status(400).json({ error: "缺少文件内容" }); return; }
+    const buf = Buffer.from(base64, "base64");
+    if (!buf.length) { res.status(400).json({ error: "文件内容为空" }); return; }
+    if (buf.length > MAX_UPLOAD_BYTES) { res.status(400).json({ error: `文件超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB 限制` }); return; }
+
+    const title = filename.replace(/\.[^.]+$/, "").trim() || filename;
+    let documentType = "txt";
+    let content = "";
+    try {
+      const parsed = await extractUploadText(filename, buf);
+      documentType = parsed.documentType;
+      content = parsed.content;
+    } catch (err: any) {
+      res.status(400).json({ error: String(err?.message || err) });
+      return;
+    }
+
+    const id = createId();
+    db.prepare("INSERT INTO knowledge_documents (id, project_id, created_at, updated_at, kb_id, title, document_type, content, url, status, file_size, word_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+      .run(id, projectId, now(), now(), String(kb.id), title.slice(0, 120), documentType, content, "", "pending", buf.length, content.length);
+    const doc = db.prepare("SELECT * FROM knowledge_documents WHERE id=?").get(id) as Row;
+    let chunkCount = 0;
+    try {
+      chunkCount = rechunkDocument(db, projectId, doc, kb);
+      if (!chunkCount) db.prepare("UPDATE knowledge_documents SET status='failed', error_message=?, updated_at=? WHERE id=?")
+        .run("文档内容为空或无法解析（可能是扫描版 PDF 或纯图片文档）", now(), id);
     } catch (err: any) {
       db.prepare("UPDATE knowledge_documents SET status='failed', error_message=?, updated_at=? WHERE id=?")
         .run(String(err?.message || err).slice(0, 300), now(), id);

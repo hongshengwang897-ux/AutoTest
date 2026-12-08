@@ -39,6 +39,10 @@ export const knowledgeService = {
   addDocument(projectId: string, kbId: string, data: { title: string; content?: string; documentType?: string; url?: string }) {
     return post<KnowledgeDocument & { chunkCount: number }>(API.knowledge.documents(kbId), { ...data, projectId }, { timeout: 60000 });
   },
+  /** 上传文档文件（Word/PDF/Markdown/TXT 等）：前端读文件转 base64，后端按扩展名解析入库 */
+  uploadDocument(projectId: string, kbId: string, data: { filename: string; contentBase64: string }) {
+    return post<KnowledgeDocument & { chunkCount: number }>(API.knowledge.documentsUpload(kbId), { ...data, projectId }, { timeout: 120000 });
+  },
   rechunk(projectId: string, id: string) { return post<{ ok: boolean; chunkCount: number }>(API.knowledge.rechunk(id), { projectId }, { timeout: 60000 }); },
   deleteDocument(projectId: string, id: string) { return del<{ ok: boolean }>(API.knowledge.document(id), { params: { projectId } }); },
   search(projectId: string, query: string, kbIds?: string[], topK = 5) {
