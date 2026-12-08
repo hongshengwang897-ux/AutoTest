@@ -115,7 +115,7 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
             <div key={c.id} className={`group flex items-center rounded px-2 py-1.5 cursor-pointer text-xs transition-colors ${activeId === c.id ? "bg-accent/10 text-accent" : "hover:bg-bg-elevated"}`} onClick={() => setActiveId(c.id)}>
               <span className="flex-1 truncate">{c.name}</span>
               <Popconfirm title={`删除用例“${c.name}”？`} okText="删除" onConfirm={() => void removeCase(c.id, c.name)}>
-                <button onClick={(e) => e.stopPropagation()} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3 h-3" /></button>
+                <button className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3 h-3" /></button>
               </Popconfirm>
             </div>
           ))}

@@ -128,7 +128,7 @@ export default function ScenarioCases({ projectId }: { projectId: string }) {
               <span className="flex-1 truncate">{c.name}</span>
               <span className="text-[10px] text-text-tertiary">{c.priority}</span>
               <Popconfirm title={`删除用例“${c.name}”及其全部步骤？`} okText="删除" onConfirm={() => void removeCase(c.id, c.name)}>
-                <button onClick={(e) => e.stopPropagation()} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3 h-3" /></button>
+                <button className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3 h-3" /></button>
               </Popconfirm>
             </div>
           ))}

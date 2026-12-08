@@ -135,7 +135,7 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
               <span className="text-[10px] text-text-tertiary mr-1">{c.level}</span>
               <button onClick={(e) => { e.stopPropagation(); openEdit(c); }} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-accent" title="编辑"><Pencil className="w-3 h-3" /></button>
               <Popconfirm title={`确定删除该用例「${c.name}」？`} onConfirm={() => void delCase(c)}>
-                <button onClick={(e) => e.stopPropagation()} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3 h-3" /></button>
+                <button className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除"><Trash2 className="w-3 h-3" /></button>
               </Popconfirm>
             </div>
           ))}

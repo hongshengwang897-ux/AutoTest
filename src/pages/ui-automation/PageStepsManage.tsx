@@ -112,7 +112,7 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
               <span className="flex-1 truncate text-xs">{s.name}</span>
               <span className="text-[10px] text-text-tertiary mr-1">{pageName(s.pageId)}</span>
               <Popconfirm title={`确定删除该页面步骤「${s.name}」？`} onConfirm={() => void delStep(s)}>
-                <button onClick={(e) => { e.stopPropagation(); }} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除步骤"><Trash2 className="w-3 h-3" /></button>
+                <button className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除步骤"><Trash2 className="w-3 h-3" /></button>
               </Popconfirm>
             </div>
           ))}
