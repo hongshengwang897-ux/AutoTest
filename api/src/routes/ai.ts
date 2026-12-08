@@ -202,20 +202,30 @@ router.delete("/sessions/:id", (req, res) => {
 
 // ── 会话消息 ──
 router.get("/sessions/:id/messages", (req, res) => {
-  const session = sessions.get(pid(req), req.params.id);
+  const session = resolveChatSession(req, req.params.id);
   if (!session) { res.status(404).json({ error: "not found" }); return; }
   res.json({ items: messageItems(req.params.id) });
 });
+
+/** 消息类调用通用的会话解析：前端通常不带 projectId，先按 id 直查会话（id 全局唯一），再校验归属并反查 projectId */
+function resolveChatSession(req: any, sessionId: string): Record<string, any> | null {
+  const db = getDb();
+  const sessionRow = db.prepare("SELECT * FROM ai_chat_sessions WHERE id=?").get(String(sessionId)) as Record<string, any> | undefined;
+  if (!sessionRow) return null;
+  const reqPid = String(req.query.projectId || req.body?.projectId || "");
+  // 显式带了 projectId 时校验归属（防止跨项目读取）；未带则以会话自身归属为准
+  if (reqPid && String(sessionRow.project_id || "") !== reqPid) return null;
+  return sessionRow;
+}
 
 // ── AI 会话（非流式） ──
 router.post("/chat", async (req, res) => {
   try {
     const { sessionId, content } = req.body || {};
     if (!sessionId || !content) { res.status(400).json({ error: "sessionId 与 content 必填" }); return; }
-    const session = sessions.get(pid(req), String(sessionId));
+    const session = resolveChatSession(req, String(sessionId));
     if (!session) { res.status(404).json({ error: "会话不存在" }); return; }
-    // 前端消息类调用通常不带 projectId，从会话反查
-    const projectId = pid(req) || String((session as any).projectId || "");
+    const projectId = String(session.project_id || "");
 
     messages.create({
       projectId, sessionId: String(sessionId), role: "human",
@@ -238,7 +248,7 @@ router.post("/chat", async (req, res) => {
       projectId, sessionId: String(sessionId), role: "ai",
       content: result.content, metadata: JSON.stringify({ tokensUsed: result.tokensUsed }),
     });
-    recordTokenUsage(projectId, config, String(sessionId), String(session.moduleKey || "chat"), { totalTokens: result.tokensUsed });
+    recordTokenUsage(projectId, config, String(sessionId), String(session.module_key || "chat"), { totalTokens: result.tokensUsed });
     autoTitle(String(sessionId), String(content));
     res.json({ content: result.content, tokensUsed: result.tokensUsed });
   } catch (err: any) {
@@ -250,9 +260,9 @@ router.post("/chat", async (req, res) => {
 router.post("/chat/stream", async (req, res) => {
   const { sessionId, content } = req.body || {};
   if (!sessionId || !content) { res.status(400).json({ error: "sessionId 与 content 必填" }); return; }
-  const session = sessions.get(pid(req), String(sessionId));
+  const session = resolveChatSession(req, String(sessionId));
   if (!session) { res.status(404).json({ error: "会话不存在" }); return; }
-  const projectId = pid(req) || String((session as any).projectId || "");
+  const projectId = String(session.project_id || "");
   const config = activeConfig(projectId);
   if (!config) { res.status(400).json({ error: "未配置可用 LLM" }); return }
 
@@ -284,7 +294,7 @@ router.post("/chat/stream", async (req, res) => {
       projectId, sessionId: String(sessionId), role: "ai",
       content: result.content, metadata: JSON.stringify({ tokensUsed: result.totalTokens }),
     });
-    recordTokenUsage(projectId, config, String(sessionId), String(session.moduleKey || "chat"), {
+    recordTokenUsage(projectId, config, String(sessionId), String(session.module_key || "chat"), {
       inputTokens: result.inputTokens, outputTokens: result.outputTokens, totalTokens: result.totalTokens,
     });
     autoTitle(String(sessionId), String(content));
