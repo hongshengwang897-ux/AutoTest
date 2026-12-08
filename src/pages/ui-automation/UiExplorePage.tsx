@@ -3,11 +3,12 @@
  * 需求描述 → LLM 设计探索计划（页面 + 元素 + 场景用例 + 步骤）→ 预览 → 一键落地
  */
 import { useState } from "react";
-import { Sparkles, Loader2, CheckCircle2, XCircle, FolderTree, Wand2 } from "lucide-react";
+import { Sparkles, Loader2, CheckCircle2, XCircle, FolderTree, Wand2, X } from "lucide-react";
 import { autotestService } from "@/api/services";
 import { Field, TextInput, TextArea, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import KbDocPicker, { KB_INSERT_MAX_CHARS } from "@/components/KbDocPicker";
+import SkillPicker, { type PickedSkill } from "@/components/SkillPicker";
 
 const LEVEL_COLOR: Record<string, string> = { P0: "text-danger", P1: "text-warning", P2: "text-accent", P3: "text-text-tertiary" };
 
@@ -16,9 +17,19 @@ export default function UiExplorePage({ projectId, defaultModuleId = "" }: { pro
   const [baseUrl, setBaseUrl] = useState("");
   const [userHint, setUserHint] = useState("");
   const [moduleId, setModuleId] = useState(defaultModuleId);
+  const [selectedSkillId, setSelectedSkillId] = useState("");
+  const [selectedSkillName, setSelectedSkillName] = useState("");
   const [previewing, setPreviewing] = useState(false);
   const [applying, setApplying] = useState(false);
   const [plan, setPlan] = useState<any | null>(null);
+
+  // 选择 Skill：其指令将注入探索提示词
+  const pickSkill = (skill: PickedSkill) => {
+    setSelectedSkillId(skill.id);
+    setSelectedSkillName(skill.name);
+    toast.success(`已选择 Skill「${skill.name}」，探索提示词将注入其指令`);
+  };
+  const clearSkill = () => { setSelectedSkillId(""); setSelectedSkillName(""); };
 
   // 从知识库引入需求文档作为探索上下文——追加到需求描述
   const insertKbDoc = (title: string, content: string) => {
@@ -34,7 +45,7 @@ export default function UiExplorePage({ projectId, defaultModuleId = "" }: { pro
     try {
       const res = await autotestService.uiExplorePreview({
         projectId, requirement: requirement.trim(), baseUrl: baseUrl.trim() || undefined,
-        userHint: userHint.trim() || undefined,
+        userHint: userHint.trim() || undefined, skillId: selectedSkillId || undefined,
       });
       if (!res.ok) { toast.error(res.error || "探索失败"); return; }
       setPlan(res.data);
@@ -61,6 +72,17 @@ export default function UiExplorePage({ projectId, defaultModuleId = "" }: { pro
     <div className="h-full overflow-auto space-y-3">
       <div className="rounded-lg border border-border/60 bg-bg-card p-4 space-y-3 shrink-0">
         <div className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="w-4 h-4 text-accent" />UI 探索来源</div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs text-text-tertiary">技能增强：</span>
+          <SkillPicker projectId={projectId} onPick={pickSkill} />
+          {selectedSkillName && (
+            <span className="inline-flex items-center gap-1 rounded bg-accent/10 px-2 py-0.5 text-[11px] text-accent">
+              {selectedSkillName}
+              <button type="button" onClick={clearSkill} className="rounded-full p-0.5 hover:bg-accent/20" title="移除 Skill"><X className="h-3 w-3" /></button>
+            </span>
+          )}
+          <span className="text-[11px] text-text-tertiary">选中的 Skill 指令将注入探索提示词</span>
+        </div>
         <Field label="需求描述" required hint="描述被测页面与交互流程，例如：登录页有用户名/密码输入框和登录按钮，输入 admin/123456 点击登录应进入首页并显示欢迎语">
           <div className="space-y-1.5">
             <div className="flex justify-end"><KbDocPicker projectId={projectId} onInsert={insertKbDoc} /></div>

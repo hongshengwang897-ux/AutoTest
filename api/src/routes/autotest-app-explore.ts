@@ -10,7 +10,7 @@ import { Router } from "express";
 import { getDb } from "../data/db.js";
 import { all } from "../data/db.js";
 import { createEntityStore } from "./autotest-api-store.js";
-import { exploreLlmJson } from "./explore-llm.js";
+import { exploreLlmJson, resolveSkillDirective } from "./explore-llm.js";
 import { upsertAppTestcase } from "./autotest-app-store.js";
 import { validateSteps, APP_ACTIONS, LOCATOR_STRATEGIES } from "./autotest-app-runner.js";
 
@@ -77,13 +77,15 @@ router.post("/preview", async (req, res) => {
     const want = Math.max(1, Math.min(Number(req.body?.caseCount) || 5, 10));
     const db = getDb();
 
-    const prompt = [
+    const promptLines = [
       `需求描述：${requirement}`,
       `期望用例数量：约 ${want} 个（不超过 ${want}）`,
       userHint ? `用户补充要求：${userHint}` : "",
-    ].filter(Boolean).join("\n");
+    ];
+    const skill = resolveSkillDirective(db, String(req.body?.skillId || ""));
+    if (skill) promptLines.push(`【用户选择的技能指令：${skill.name}】\n请在设计探索计划时遵循以下技能要求：\n${skill.content}`);
 
-    const raw = await exploreLlmJson(db, projectId, SYSTEM, prompt, "app_explore");
+    const raw = await exploreLlmJson(db, projectId, SYSTEM, promptLines.filter(Boolean).join("\n"), "app_explore");
     const plan = normalizePlan(raw);
     if (!plan.cases.length) throw new Error("模型未产出任何有效用例");
 

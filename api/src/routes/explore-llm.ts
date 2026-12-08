@@ -19,6 +19,20 @@ function activeConfig(db: DatabaseSync, projectId: string): Row | null {
 }
 
 /**
+ * 读取 skill 指令文本（skills 表 skill_content，截断防超长）；skillId 为空或 skill 无内容返回 null。
+ * 注入脚本型 skill（仅 entry_script 无 skill_content）返回 null。
+ */
+export function resolveSkillDirective(db: DatabaseSync, skillId: string, maxChars = 6000): { name: string; content: string } | null {
+  if (!String(skillId || "").trim()) return null;
+  const row = db.prepare("SELECT name, skill_content FROM skills WHERE id=?").get(String(skillId)) as Row | undefined;
+  if (!row) return null;
+  const content = String(row.skill_content || "").trim();
+  if (!content) return null;
+  const clipped = content.slice(0, maxChars) + (content.length > maxChars ? "\n…（已截断）" : "");
+  return { name: String(row.name || "未命名 Skill"), content: clipped };
+}
+
+/**
  * 调用 LLM 并解析为 JSON 对象。
  * @param moduleKey token 用量归类（ui_explore / app_explore）
  * @throws 未配置 LLM / apiUrl 为空 / 模型未返回合法 JSON

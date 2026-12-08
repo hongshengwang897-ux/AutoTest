@@ -95,8 +95,8 @@ export const autotestService = {
   syncApiStep(payload: { projectId: string; stepId: string; interfaceId: string; fields: string[] }) {
     return post<ApiTestcaseStep>(API.autotest.api.sync, payload);
   },
-  /** AI 智能探索：预览探索计划（LLM 设计，不落库） */
-  explorePreview(payload: { projectId: string; docContent?: string; docUrl?: string; goal?: string; caseCount?: number; useExisting?: boolean }) {
+  /** AI 智能探索：预览探索计划（LLM 设计，不落库）；skillId 可选——选中的 Skill 指令将注入探索提示词 */
+  explorePreview(payload: { projectId: string; docContent?: string; docUrl?: string; goal?: string; caseCount?: number; useExisting?: boolean; skillId?: string }) {
     return post<any>(API.autotest.api.explorePreview, payload);
   },
   /** AI 智能探索：落地探索计划（可选导入接口定义/自动建模块，创建场景用例与步骤） */
@@ -453,8 +453,8 @@ export const autotestService = {
   getTrace(id: string, projectId: string) {
     return get<{ traceData: string; log: string }>(API.autotest.ui.trace(id), { params: { projectId } });
   },
-  /** UI 自动化 AI 探索：预览探索计划（LLM 设计页面/元素/用例，不落库） */
-  uiExplorePreview(payload: { projectId: string; requirement: string; baseUrl?: string; userHint?: string; caseCount?: number }) {
+  /** UI 自动化 AI 探索：预览探索计划（LLM 设计页面/元素/用例，不落库）；skillId 可选——注入选中 Skill 指令 */
+  uiExplorePreview(payload: { projectId: string; requirement: string; baseUrl?: string; userHint?: string; caseCount?: number; skillId?: string }) {
     return post<any>(API.autotest.ui.explorePreview, payload);
   },
   /** UI 自动化 AI 探索：落地探索计划（自动创建页面/元素/页面步骤/用例） */
@@ -543,8 +543,8 @@ export const autotestService = {
         return get<AppExecution>(API.autotest.app.execution(id));
       },
     },
-    /** APP 自动化 AI 探索：预览探索计划（LLM 设计用例+Appium 步骤，不落库） */
-    explorePreview(payload: { projectId: string; requirement: string; userHint?: string; caseCount?: number }) {
+    /** APP 自动化 AI 探索：预览探索计划（LLM 设计用例+Appium 步骤，不落库）；skillId 可选——注入选中 Skill 指令 */
+    explorePreview(payload: { projectId: string; requirement: string; userHint?: string; caseCount?: number; skillId?: string }) {
       return post<any>(API.autotest.app.explorePreview, payload);
     },
     /** APP 自动化 AI 探索：落地探索计划（可选自动创建模块 + 用例 + 步骤） */

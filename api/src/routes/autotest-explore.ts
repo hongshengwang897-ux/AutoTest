@@ -15,6 +15,7 @@ import { parseModelJson } from "./ai-orchestrator.js";
 import { detectImportType, parseApiDocument, stripBaseUrl, type ImportedInterface, type ImportSourceType } from "../api-doc-parsers.js";
 import { createCaseStore } from "./autotest-cases.js";
 import { createEntityStore } from "./autotest-api-store.js";
+import { resolveSkillDirective } from "./explore-llm.js";
 
 type Row = Record<string, any>;
 
@@ -227,8 +228,10 @@ router.post("/preview", async (req, res) => {
     const source = await resolveSource(projectId, docContent, docUrl, useExisting !== false);
     const want = Math.min(Math.max(Number(caseCount) || 6, 1), 12);
 
+    const skill = resolveSkillDirective(db, String(req.body?.skillId || ""));
+    const skillBlock = skill ? `\n\n【用户选择的技能指令：${skill.name}】\n请在设计探索计划时遵循以下技能要求：\n${skill.content}` : "";
     const plan = await llmJson(db, projectId, SYSTEM_PROMPT,
-      `接口清单（共 ${source.items.length} 个）：\n${JSON.stringify(compactInterfaces(source.items), null, 1)}\n\n探索目标（可空）：${String(goal || "无，按接口清单自由设计")}\n期望用例数量：约 ${want} 个（不超过 ${want}）`);
+      `接口清单（共 ${source.items.length} 个）：\n${JSON.stringify(compactInterfaces(source.items), null, 1)}\n\n探索目标（可空）：${String(goal || "无，按接口清单自由设计")}\n期望用例数量：约 ${want} 个（不超过 ${want}）${skillBlock}`);
 
     const cases: any[] = Array.isArray(plan.cases) ? plan.cases.slice(0, MAX_CASES) : [];
     if (!cases.length) throw new Error("模型未产出任何用例");

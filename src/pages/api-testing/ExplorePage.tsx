@@ -3,11 +3,12 @@
  * 文档（URL/粘贴）或项目既有接口 → LLM 设计探索计划（模块分组 + 场景用例 + 步骤）→ 预览确认 → 一键落地
  */
 import { useState } from "react";
-import { Sparkles, Loader2, CheckCircle2, XCircle, FolderTree, Wand2 } from "lucide-react";
+import { Sparkles, Loader2, CheckCircle2, XCircle, FolderTree, Wand2, X } from "lucide-react";
 import { autotestService } from "@/api/services";
 import { Field, TextInput, TextArea, Button, PageHeader } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import KbDocPicker, { KB_INSERT_MAX_CHARS } from "@/components/KbDocPicker";
+import SkillPicker, { type PickedSkill } from "@/components/SkillPicker";
 
 const PRIORITY_COLOR: Record<string, string> = { P0: "text-danger", P1: "text-warning", P2: "text-accent", P3: "text-text-tertiary" };
 
@@ -17,9 +18,19 @@ export default function ExplorePage({ projectId }: { projectId: string }) {
   const [useExisting, setUseExisting] = useState(true);
   const [goal, setGoal] = useState("");
   const [importInterfaces, setImportInterfaces] = useState(false);
+  const [selectedSkillId, setSelectedSkillId] = useState("");
+  const [selectedSkillName, setSelectedSkillName] = useState("");
   const [previewing, setPreviewing] = useState(false);
   const [applying, setApplying] = useState(false);
   const [plan, setPlan] = useState<any | null>(null);
+
+  // 选择 Skill：其指令将注入探索提示词
+  const pickSkill = (skill: PickedSkill) => {
+    setSelectedSkillId(skill.id);
+    setSelectedSkillName(skill.name);
+    toast.success(`已选择 Skill「${skill.name}」，探索提示词将注入其指令`);
+  };
+  const clearSkill = () => { setSelectedSkillId(""); setSelectedSkillName(""); };
 
   // 从知识库引入接口文档（Swagger/OpenAPI 等）作为解析源——覆盖粘贴框内容
   const insertKbDoc = (title: string, content: string) => {
@@ -34,7 +45,7 @@ export default function ExplorePage({ projectId }: { projectId: string }) {
     try {
       const res = await autotestService.explorePreview({
         projectId, docContent: docContent.trim() || undefined, docUrl: docUrl.trim() || undefined,
-        goal: goal.trim() || undefined, useExisting,
+        goal: goal.trim() || undefined, useExisting, skillId: selectedSkillId || undefined,
       });
       if (!res.ok) { toast.error(res.error || "探索失败"); return; }
       setPlan(res.data);
@@ -69,7 +80,18 @@ export default function ExplorePage({ projectId }: { projectId: string }) {
       <PageHeader title="AI 探索" count={plan?.caseCount ?? 0} />
 
       <div className="rounded-lg border border-border/60 bg-bg-card p-4 space-y-3 shrink-0">
-        <div className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="w-4 h-4 text-accent" />探索来源</div>
+        <div className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="h-4 w-4 text-accent" />探索来源</div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs text-text-tertiary">技能增强：</span>
+          <SkillPicker projectId={projectId} onPick={pickSkill} />
+          {selectedSkillName && (
+            <span className="inline-flex items-center gap-1 rounded bg-accent/10 px-2 py-0.5 text-[11px] text-accent">
+              {selectedSkillName}
+              <button type="button" onClick={clearSkill} className="rounded-full p-0.5 hover:bg-accent/20" title="移除 Skill"><X className="h-3 w-3" /></button>
+            </span>
+          )}
+          <span className="text-[11px] text-text-tertiary">选中的 Skill 指令将注入探索提示词</span>
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Swagger / OpenAPI 地址（可选）" hint="后端自动拉取，支持 Swagger/OpenAPI/Postman/HAR/Insomnia/apiDoc JSON">
             <TextInput value={docUrl} onChange={(e) => setDocUrl(e.target.value)} placeholder="https://…/v3/api-docs" className="font-mono" />
