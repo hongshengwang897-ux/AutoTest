@@ -10,14 +10,16 @@ import DevicesManage from "./DevicesManage";
 import AppsManage from "./AppsManage";
 import AppTestCasesManage from "./AppTestCasesManage";
 import AppExecutionsManage from "./AppExecutionsManage";
+import AppExplorePage from "./AppExplorePage";
 
-type TabKey = "testcases" | "devices" | "apps" | "executions";
+type TabKey = "testcases" | "devices" | "apps" | "executions" | "explore";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "testcases", label: "测试用例" },
   { key: "devices", label: "设备管理" },
   { key: "apps", label: "应用管理" },
   { key: "executions", label: "执行记录" },
+  { key: "explore", label: "AI 探索" },
 ];
 
 /** APP 自动化首页 — 左侧模块树 + 右侧功能页签 */
@@ -59,6 +61,7 @@ export default function AppAutomationHome({ projectId }: { projectId: string }) 
       case "devices": return <DevicesManage projectId={projectId} />;
       case "apps": return <AppsManage projectId={projectId} />;
       case "executions": return <AppExecutionsManage projectId={projectId} />;
+      case "explore": return <AppExplorePage projectId={projectId} defaultModuleId={selectedModuleId} />;
       default: return null;
     }
   };

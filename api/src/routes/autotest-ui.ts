@@ -4,9 +4,12 @@ import { createEntityStore } from "./autotest-api-store.js";
 import { getDb, all } from "../data/db.js";
 import { now } from "../data/db-util.js";
 import { startUiCaseExecution, startUiBatchExecution } from "./autotest-ui-executor.js";
+import uiExploreRouter from "./autotest-ui-explore.js";
 
 const router = Router();
 const elementStore = createEntityStore(getDb(), "ui_elements");
+// AI 探索（preview / apply）— 独立前缀，先于通用 CRUD 注册
+router.use("/explore", uiExploreRouter);
 router.use("/modules", crudRouter("ui_modules"));
 router.use("/pages", crudRouter("ui_pages"));
 // 批量删除需先于通用 CRUD 注册（避免被 /elements/:id 拦截）

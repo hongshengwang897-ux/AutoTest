@@ -13,8 +13,9 @@ import ExecutionsManage from "./ExecutionsManage";
 import PublicDataManage from "./PublicDataManage";
 import EnvConfigsManage from "./EnvConfigsManage";
 import ActuatorsManage from "./ActuatorsManage";
+import UiExplorePage from "./UiExplorePage";
 
-type TabKey = "pages" | "pageSteps" | "testcases" | "executions" | "batch" | "publicData" | "envConfigs" | "actuators";
+type TabKey = "pages" | "pageSteps" | "testcases" | "executions" | "batch" | "publicData" | "envConfigs" | "actuators" | "explore";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "pages", label: "页面管理" },
@@ -25,6 +26,7 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "publicData", label: "公共数据" },
   { key: "envConfigs", label: "环境配置" },
   { key: "actuators", label: "执行器" },
+  { key: "explore", label: "AI 探索" },
 ];
 
 /** UI 自动化首页 — 左侧模块树 + 右侧功能页签 */
@@ -67,6 +69,7 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
       case "publicData": return <PublicDataManage projectId={projectId} />;
       case "envConfigs": return <EnvConfigsManage projectId={projectId} />;
       case "actuators": return <ActuatorsManage projectId={projectId} />;
+      case "explore": return <UiExplorePage projectId={projectId} defaultModuleId={selectedModuleId} />;
       default: return null;
     }
   };

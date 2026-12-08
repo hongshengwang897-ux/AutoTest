@@ -453,6 +453,14 @@ export const autotestService = {
   getTrace(id: string, projectId: string) {
     return get<{ traceData: string; log: string }>(API.autotest.ui.trace(id), { params: { projectId } });
   },
+  /** UI 自动化 AI 探索：预览探索计划（LLM 设计页面/元素/用例，不落库） */
+  uiExplorePreview(payload: { projectId: string; requirement: string; baseUrl?: string; userHint?: string; caseCount?: number }) {
+    return post<any>(API.autotest.ui.explorePreview, payload);
+  },
+  /** UI 自动化 AI 探索：落地探索计划（自动创建页面/元素/页面步骤/用例） */
+  uiExploreApply(payload: { projectId: string; moduleId?: string; plan: any }) {
+    return post<any>(API.autotest.ui.exploreApply, payload);
+  },
 
   // ── APP 自动化（移动端）──
   appAutomation: {
@@ -534,6 +542,14 @@ export const autotestService = {
       get(id: string) {
         return get<AppExecution>(API.autotest.app.execution(id));
       },
+    },
+    /** APP 自动化 AI 探索：预览探索计划（LLM 设计用例+Appium 步骤，不落库） */
+    explorePreview(payload: { projectId: string; requirement: string; userHint?: string; caseCount?: number }) {
+      return post<any>(API.autotest.app.explorePreview, payload);
+    },
+    /** APP 自动化 AI 探索：落地探索计划（可选自动创建模块 + 用例 + 步骤） */
+    exploreApply(payload: { projectId: string; moduleId?: string; createModule?: boolean; moduleName?: string; plan: any }) {
+      return post<any>(API.autotest.app.exploreApply, payload);
     },
   },
 

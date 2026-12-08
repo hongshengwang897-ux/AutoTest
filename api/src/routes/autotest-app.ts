@@ -15,6 +15,7 @@ import {
   normalizeStepDraft, rejectIfInvalidSteps, testcaseApi, upsertAppTestcase,
   filterTestcaseRows, executionApi,
 } from "./autotest-app-store.js";
+import appExploreRouter from "./autotest-app-explore.js";
 
 type Row = Record<string, any>;
 type Pid = (req: any) => string;
@@ -368,6 +369,7 @@ export function createAppAutomationRouter(): Router {
   const db = getDb();
   const pid = makePid();
   const router = Router();
+  router.use("/explore", appExploreRouter);
   router.use(deviceRoutes(db, pid));
   router.use(appRoutes(db, pid));
   router.use(moduleRoutes(db, pid));

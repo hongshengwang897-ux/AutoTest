@@ -56,6 +56,8 @@ export const API = {
       envConfigs: `${BASE}/autotest/ui/env-configs`,
       authStates: `${BASE}/autotest/ui/auth-states`,
       batchExecutions: `${BASE}/autotest/ui/batch-executions`,
+      explorePreview: `${BASE}/autotest/ui/explore/preview`,
+      exploreApply: `${BASE}/autotest/ui/explore/apply`,
     },
     app: {
       devices: `${BASE}/autotest/app/devices`,
@@ -70,6 +72,8 @@ export const API = {
       batchRun: `${BASE}/autotest/app/batch-run`,
       executions: `${BASE}/autotest/app/executions`,
       execution: (id: string) => `${BASE}/autotest/app/executions/${id}`,
+      explorePreview: `${BASE}/autotest/app/explore/preview`,
+      exploreApply: `${BASE}/autotest/app/explore/apply`,
     },
   },
   ai: {
