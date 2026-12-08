@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Play, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Clock, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { autotestService } from "@/api/services";
 import { post, del, get } from "@/api/client";
 import { API } from "@/api/endpoints";
@@ -14,6 +15,7 @@ interface SuiteCaseRow { id: string; caseType: string; testcaseId: string; inter
 
 /** 页签 4：测试任务 — 套件构建（选用例/排序/fail_fast/绑环境）→ 执行 → 报告 */
 export default function TaskManage({ projectId }: { projectId: string }) {
+  const navigate = useNavigate();
   const [suites, setSuites] = useState<ApiTaskSuite[]>([]);
   const [activeId, setActiveId] = useState("");
   const [suiteCases, setSuiteCases] = useState<SuiteCaseRow[]>([]);
@@ -103,6 +105,7 @@ export default function TaskManage({ projectId }: { projectId: string }) {
             <div key={s.id} className={`group flex items-center rounded px-2 py-1.5 cursor-pointer text-xs transition-colors ${activeId === s.id ? "bg-accent/10 text-accent" : "hover:bg-bg-elevated"}`} onClick={() => setActiveId(s.id)}>
               <span className="flex-1 truncate">{s.name}</span>
               {s.failFast && <span className="text-[10px] text-warning mr-0.5">FF</span>}
+              <button onClick={(e) => { e.stopPropagation(); navigate(`/task-center?create=1&module=test_suite&suiteId=${s.id}&suiteName=${encodeURIComponent(s.name)}`); }} className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-accent" title="配置定时执行（任务中心）"><Clock className="w-3 h-3" /></button>
               <Popconfirm title={`删除套件「${s.name}」及其用例关联？`} okText="删除" onConfirm={() => void removeSuite(s.id, s.name)}>
                 <button className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除套件"><Trash2 className="w-3 h-3" /></button>
               </Popconfirm>

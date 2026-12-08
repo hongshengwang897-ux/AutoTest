@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { CalendarClock, Play, Pencil, Trash2, ListChecks, RefreshCw, FileText, Plus, Search } from "lucide-react";
 import { autotestService } from "@/api/services";
 import type { ScheduledTask, TaskExecution, ScheduleType, TaskModule } from "@/types/autotest";
@@ -36,6 +37,8 @@ function formatDateTime(iso: string) {
 
 /** 任务中心 — 定时任务配置 + 执行记录 */
 export default function TaskCenter({ projectId }: { projectId: string }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const prefillDoneRef = useRef(false);
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -87,6 +90,30 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
 
   useEffect(() => { void loadTasks(); }, [loadTasks]);
   useEffect(() => { void loadOptions(); }, [loadOptions]);
+
+  // 打通入口：从「接口自动化 → 测试任务」跳转过来时预填创建表单（等套件下拉数据就绪后再打开）
+  useEffect(() => {
+    if (prefillDoneRef.current) return;
+    if (searchParams.get("create") !== "1") return;
+    if (searchParams.get("module") !== "test_suite") return;
+    const suiteId = searchParams.get("suiteId") || "";
+    if (!suiteId) return;
+    if (!suites.some((s) => s.id === suiteId)) return; // 套件下拉数据未就绪，等下一轮
+    const suiteName = searchParams.get("suiteName") || "";
+    prefillDoneRef.current = true;
+    setEditing(null);
+    setForm({
+      ...emptyForm(),
+      name: suiteName ? `${suiteName}（定时）` : "",
+      module: "test_suite",
+      testSuiteId: suiteId,
+      scheduleType: "daily",
+      dailyTime: "08:00",
+    });
+    setFormOpen(true);
+    setSearchParams({}, { replace: true });
+    toast.info("已带入接口任务套件，请完善调度策略后保存");
+  }, [searchParams, suites, setSearchParams]);
 
   // ── 表单 ──
   const openCreate = () => { setEditing(null); setForm(emptyForm()); setFormOpen(true); };
