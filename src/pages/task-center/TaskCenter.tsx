@@ -235,9 +235,15 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
     { key: "schedule", title: "调度策略", render: (r) => <span className="text-text-secondary">{r.scheduleDisplay || r.scheduleType}</span> },
     {
       key: "status", title: "状态", align: "center",
-      render: (r) => (
-        <Switch checked={r.status === "running"} onChange={(v) => void handleToggle(r, v)} />
-      ),
+      render: (r) => {
+        const enabled = r.status === "running";
+        return (
+          <div className="inline-flex items-center gap-2" title={enabled ? "已启用：按调度策略自动执行" : "已停用：不参与调度，可手动执行"}>
+            <Switch checked={enabled} onChange={(v) => void handleToggle(r, v)} />
+            <span className={`text-xs font-medium ${enabled ? "text-success" : "text-text-tertiary"}`}>{enabled ? "已启用" : "已停用"}</span>
+          </div>
+        );
+      },
     },
     { key: "lastRunAt", title: "最近执行", align: "center", render: (r) => <span className="text-text-tertiary">{formatDateTime(r.lastRunAt)}</span> },
     { key: "nextRunAt", title: "下次执行", align: "center", render: (r) => <span className="text-text-tertiary">{formatDateTime(r.nextRunAt)}</span> },
