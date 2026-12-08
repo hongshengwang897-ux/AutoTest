@@ -98,6 +98,10 @@ export const autotestService = {
   apiTestcases: entityService<ApiTestcase, "apiTestcases">("apiTestcases"),
   apiInterfaceCases: entityService<ApiInterfaceCase, "apiInterfaceCases">("apiInterfaceCases"),
   apiTaskSuites: entityService<ApiTaskSuite, "apiTaskSuites">("apiTaskSuites"),
+  /** 从任务套件移除一条用例关联（按关联行 id，项目隔离） */
+  removeApiSuiteCase(suiteId: string, rowId: string, projectId: string) {
+    return del<{ ok: boolean }>(`${API.autotest.api.taskSuites}/${suiteId}/cases/${rowId}`, { params: { projectId } });
+  },
   apiReports: entityService<ApiReport, "apiReports">("apiReports"),
   uiModules: entityService<UiModule, "uiModules">("uiModules"),
   uiPages: entityService<UiPage, "uiPages">("uiPages"),

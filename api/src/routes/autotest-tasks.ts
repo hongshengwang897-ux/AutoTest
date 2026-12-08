@@ -214,6 +214,12 @@ function removeSuite(db: DatabaseSync, projectId: string, id: string): boolean {
   return result.changes > 0;
 }
 
+/** 从套件移除一条用例关联（按关联行 id）；限定项目与套件，防跨套件/跨项目误删。 */
+function removeSuiteCase(db: DatabaseSync, projectId: string, suiteId: string, rowId: string): boolean {
+  const result = db.prepare("DELETE FROM api_task_suite_cases WHERE id=? AND suite_id=? AND project_id=?").run(rowId, suiteId, projectId);
+  return result.changes > 0;
+}
+
 function getReport(db: DatabaseSync, projectId: string, id: string) {
   const row = db.prepare("SELECT * FROM api_reports WHERE id=? AND project_id=?").get(id, projectId) as Record<string, any> | undefined;
   if (!row) return null;
@@ -233,6 +239,7 @@ export function createTaskStore(db: DatabaseSync) {
     addSuiteCase: (projectId: string, suiteId: string, caseType: "scenario" | "interface", caseId: string) => addSuiteCase(db, projectId, suiteId, caseType, caseId),
     listSuiteCases: (projectId: string, suiteId: string) => listSuiteCases(db, projectId, suiteId),
     removeSuite: (projectId: string, id: string) => removeSuite(db, projectId, id),
+    removeSuiteCase: (projectId: string, suiteId: string, rowId: string) => removeSuiteCase(db, projectId, suiteId, rowId),
     // ── 执行 ──
     runSuite: async (projectId: string, suiteId: string, environmentId: string) => runSuite(db, projectId, suiteId, environmentId),
     // ── 报告 ──

@@ -207,6 +207,12 @@ router.post("/task-suites/:id/cases", (req, res) => {
   if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
   res.status(201).json({ id: taskStore.addSuiteCase(projectId, req.params.id, req.body.caseType || "scenario", String(req.body.caseId || "")) });
 });
+router.delete("/task-suites/:id/cases/:caseId", (req, res) => {
+  const projectId = pid(req);
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  if (!taskStore.removeSuiteCase(projectId, req.params.id, req.params.caseId)) { res.status(404).json({ error: "not found" }); return; }
+  res.json({ ok: true });
+});
 router.post("/task-suites/:id/run", async (req, res) => {
   const projectId = pid(req, "body");
   if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }

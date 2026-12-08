@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Play, Plus, RefreshCw } from "lucide-react";
+import { Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { autotestService } from "@/api/services";
 import { post, del, get } from "@/api/client";
 import { API } from "@/api/endpoints";
-import DataTable, { Tag, type Column } from "@/components/ui/DataTable";
+import DataTable, { Tag, TextAction, type Column } from "@/components/ui/DataTable";
+import Popconfirm from "@/components/ui/Popconfirm";
 import { Field, Select, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import { promptAction } from "@/components/PromptDialog";
@@ -69,6 +70,20 @@ export default function TaskManage({ projectId }: { projectId: string }) {
       setRunning(false);
     }
   };
+  const removeSuite = async (id: string, name: string) => {
+    const res = await autotestService.apiTaskSuites.remove(id, projectId);
+    if (!res.ok) { toast.error(res.error || "删除套件失败"); return; }
+    toast.success(`套件「${name}」已删除`);
+    if (activeId === id) setActiveId("");
+    void load();
+  };
+  const removeSuiteCase = async (rowId: string) => {
+    if (!activeId) return;
+    const res = await autotestService.removeApiSuiteCase(activeId, rowId, projectId);
+    if (!res.ok) { toast.error(res.error || "移除失败"); return; }
+    toast.success("已从套件移除");
+    void loadSuiteCases();
+  };
 
   const suiteColumns: Column<SuiteCaseRow>[] = [
     { key: "stepOrder", title: "排序", width: "w-16", render: (r) => <span className="text-text-tertiary">{r.stepOrder ?? "—"}</span> },
@@ -85,9 +100,12 @@ export default function TaskManage({ projectId }: { projectId: string }) {
         </div>
         <div className="flex-1 overflow-auto space-y-0.5">
           {suites.map((s) => (
-            <div key={s.id} className={`flex items-center rounded px-2 py-1.5 cursor-pointer text-xs transition-colors ${activeId === s.id ? "bg-accent/10 text-accent" : "hover:bg-bg-elevated"}`} onClick={() => setActiveId(s.id)}>
+            <div key={s.id} className={`group flex items-center rounded px-2 py-1.5 cursor-pointer text-xs transition-colors ${activeId === s.id ? "bg-accent/10 text-accent" : "hover:bg-bg-elevated"}`} onClick={() => setActiveId(s.id)}>
               <span className="flex-1 truncate">{s.name}</span>
-              {s.failFast && <span className="text-[10px] text-warning">FF</span>}
+              {s.failFast && <span className="text-[10px] text-warning mr-0.5">FF</span>}
+              <Popconfirm title={`删除套件「${s.name}」及其用例关联？`} okText="删除" onConfirm={() => void removeSuite(s.id, s.name)}>
+                <button className="hidden group-hover:block p-0.5 text-text-tertiary hover:text-danger" title="删除套件"><Trash2 className="w-3 h-3" /></button>
+              </Popconfirm>
             </div>
           ))}
         </div>
@@ -113,8 +131,12 @@ export default function TaskManage({ projectId }: { projectId: string }) {
           columns={suiteColumns}
           rows={suiteCases}
           pagination
-           rowActions={() => null}
-           emptyText={activeId ? "暂无用例，点击「添加场景用例」" : "请先选择或创建套件"}
+          rowActions={(row) => (
+            <Popconfirm title="从套件移除该用例？" okText="移除" onConfirm={() => void removeSuiteCase(row.id)}>
+              <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="移除" danger onClick={() => {}} />
+            </Popconfirm>
+          )}
+          emptyText={activeId ? "暂无用例，点击「添加场景用例」" : "请先选择或创建套件"}
         />
       </section>
     </div>
