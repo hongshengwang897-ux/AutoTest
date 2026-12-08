@@ -24,7 +24,11 @@ export default function Popconfirm({ title, okText = "确认", cancelText = "取
       const el = wrapRef.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      setPos({ top: r.bottom + 8, left: Math.min(r.left, window.innerWidth - 240) });
+      const bubbleH = 96; // 气泡估高（标题+按钮行）
+      // 优先向下弹出；底部空间不足时翻转到触发元素上方，避免气泡超出视口"看不见"
+      const openDown = r.bottom + 8 + bubbleH <= window.innerHeight;
+      const top = openDown ? r.bottom + 8 : Math.max(8, r.top - bubbleH - 8);
+      setPos({ top, left: Math.min(Math.max(8, r.left), window.innerWidth - 240) });
     };
     update();
     const onDocDown = (e: MouseEvent) => {
