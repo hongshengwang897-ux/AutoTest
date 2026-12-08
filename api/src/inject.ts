@@ -5,6 +5,21 @@
  */
 
 export function buildInjectionScript(reportEndpoint: string): string {
+  /* 注入脚本按职责拆分为多个片段函数，按序拼接后与原脚本逐字符一致 */
+  return [
+    injectionPrologueButton(reportEndpoint),
+    injectionToastStyles(),
+    injectionTypeHelpers(),
+    injectionSelectorHelpers(),
+    injectionDescribeHelpers(),
+    injectionScanSetup(),
+    injectionScanLoop(),
+    injectionClickHandler(),
+  ].join('');
+}
+
+/** 注入脚本片段：IIFE 开头、防重复注入守卫、上报地址与悬浮"识别"按钮（含悬停动效） */
+function injectionPrologueButton(reportEndpoint: string): string {
   return `
 (function() {
   if (window.__autoDetectInjected) return;
@@ -45,7 +60,12 @@ export function buildInjectionScript(reportEndpoint: string): string {
     btn.style.transform = 'translateY(0)';
     btn.style.boxShadow = '0 4px 16px rgba(59,130,246,0.45)';
   };
+`;
+}
 
+/** 注入脚本片段：Toast 提示组件与渐入动画 keyframes 样式 */
+function injectionToastStyles(): string {
+  return `
   /* ---- Toast ---- */
   function showToast(msg, isOk) {
     var t = document.createElement('div');
@@ -73,7 +93,12 @@ export function buildInjectionScript(reportEndpoint: string): string {
   var style = document.createElement('style');
   style.textContent = '@keyframes __detectFadeIn { from{opacity:0;transform:translateX(-50%) translateY(-10px)} to{opacity:1;transform:translateX(-50%) translateY(0)} }';
   document.head.appendChild(style);
+`;
+}
 
+/** 注入脚本片段：元素类型判定（getType）与属性收集（getAttrs） */
+function injectionTypeHelpers(): string {
+  return `
   /* ---- Element Type Detection ---- */
   function getType(el) {
     var tag = el.tagName.toLowerCase();
@@ -100,7 +125,12 @@ export function buildInjectionScript(reportEndpoint: string): string {
     }
     return attrs;
   }
+`;
+}
 
+/** 注入脚本片段：选择器生成（buildSelector）与元素命名建议（suggestName） */
+function injectionSelectorHelpers(): string {
+  return `
   function buildSelector(el) {
     var attrs = getAttrs(el);
     var tag = el.tagName.toLowerCase();
@@ -129,7 +159,12 @@ export function buildInjectionScript(reportEndpoint: string): string {
     var map = { button:'按钮', input:'输入框', text:'文本', link:'链接', image:'图片', select:'下拉选择', checkbox:'复选框', radio:'单选框', container:'容器' };
     return (map[type] || '元素') + ' (' + el.tagName.toLowerCase() + ')';
   }
+`;
+}
 
+/** 注入脚本片段：元素中文描述生成（describeElement）与可见性判定（isVisible） */
+function injectionDescribeHelpers(): string {
+  return `
   function describeElement(el, type) {
     var attrs = getAttrs(el);
     var text = (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 50);
@@ -148,7 +183,12 @@ export function buildInjectionScript(reportEndpoint: string): string {
     if (rect.width === 0 && rect.height === 0) return false;
     return true;
   }
+`;
+}
 
+/** 注入脚本片段：scanPage 前半 —— 可交互元素选择器候选清单与 raw/seenTags 状态初始化 */
+function injectionScanSetup(): string {
+  return `
   /* ---- Scan Logic ---- */
   function scanPage() {
     var selectors = [
@@ -161,7 +201,12 @@ export function buildInjectionScript(reportEndpoint: string): string {
       'input[type="radio"]',
       'nav, header, footer, main, section, [role="navigation"], [role="banner"]',
     ];
+`;
+}
 
+/** 注入脚本片段：scanPage 后半 —— 遍历选择器候选收集可见元素、生成上报条目并统计标签频次 */
+function injectionScanLoop(): string {
+  return `
     var raw = [];
     var seenTags = {};
 
@@ -201,7 +246,12 @@ export function buildInjectionScript(reportEndpoint: string): string {
 
     return raw;
   }
+`;
+}
 
+/** 注入脚本片段：按钮点击处理器 —— 转圈动效、延迟扫描、上报结果、成功/失败反馈与按钮复位 */
+function injectionClickHandler(): string {
+  return `
   /* ---- Click handler ---- */
   btn.onclick = function() {
     btn.innerHTML = '<span style="display:inline-block;width:16px;height:16px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin 0.6s linear infinite;margin-right:8px;"></span>识别中...';
@@ -241,7 +291,12 @@ export function buildInjectionScript(reportEndpoint: string): string {
       });
     }, 300);
   };
+`;
+}
 
+/** 注入脚本片段：脚本收尾 —— 悬浮按钮挂载到页面 */
+function injectionMountSuffix(): string {
+  return `
   /* ---- Mount ---- */
   document.body.appendChild(btn);
 })();

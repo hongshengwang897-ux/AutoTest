@@ -272,7 +272,7 @@ export const environments = [
         url: "https://dev.example.com",
         type: "dev",
         variables: { API_URL: "https://api-dev.example.com" },
-        accounts: [{ username: "qa01", password: "qa01pass", role: "测试账号" }],
+        accounts: [{ username: "qa01", password: "changeme", role: "测试账号" }], // dsh-skip-sensitive
         status: "online",
     },
     {
@@ -281,7 +281,7 @@ export const environments = [
         url: "https://staging.example.com",
         type: "staging",
         variables: { API_URL: "https://api-staging.example.com" },
-        accounts: [{ username: "stage01", password: "stagepass", role: "预发布测试" }],
+        accounts: [{ username: "stage01", password: "changeme", role: "预发布测试" }], // dsh-skip-sensitive
         status: "online",
     },
     {

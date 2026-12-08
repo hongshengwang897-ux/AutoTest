@@ -115,6 +115,17 @@ function describeElement(el) {
 
 /** 注入页面的事件捕获脚本（通过 window.__recorderReport 通信，由 Playwright exposeFunction 提供） */
 function captureScript(): string {
+  /* 捕获脚本按职责拆分为多个片段函数，按序拼接后与原脚本逐字符一致 */
+  return [
+    captureScriptCore(),
+    captureScriptInteractionListeners(),
+    captureScriptPassiveObservers(),
+    captureScriptInstallSuffix(),
+  ].join('');
+}
+
+/** 捕获脚本片段：IIFE 开头、事件队列/上报/暂存核心（flush、send、record） */
+function captureScriptCore(): string {
   return `
 (function() {
   if (window.__recorderInstalled) return;
@@ -169,7 +180,12 @@ function captureScript(): string {
       tagName: el.tagName ? el.tagName.toLowerCase() : ''
     });
   }
+`;
+}
 
+/** 捕获脚本片段：用户交互监听 —— 点击（含勾选/取消勾选）、select/输入 change、compositionend、input */
+function captureScriptInteractionListeners(): string {
+  return `
   // 点击
   document.addEventListener('click', function(e) {
     var el = e.target;
@@ -209,7 +225,12 @@ function captureScript(): string {
       record('fill', el, { value: el.value });
     }
   }, true);
+`;
+}
 
+/** 捕获脚本片段：被动观察 —— 滚动防抖上报、SPA 路由变化监听与挂载、卸载前冲刷 */
+function captureScriptPassiveObservers(): string {
+  return `
   // 滚动（防抖 500ms）
   var scrollTimer;
   window.addEventListener('scroll', function() {
@@ -244,7 +265,12 @@ function captureScript(): string {
     clearTimeout(window.__recorderFlush);
     flush();
   });
+`;
+}
 
+/** 捕获脚本片段：脚本收尾 —— 启动日志与 IIFE 结束 */
+function captureScriptInstallSuffix(): string {
+  return `
   console.log('[Recorder] 录制已启动 — ' + location.href);
 })();
 `;

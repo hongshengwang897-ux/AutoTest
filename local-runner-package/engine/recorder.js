@@ -97,19 +97,24 @@ function describeElement(el) {
 }
 `;
 }
-/** 注入页面的事件捕获脚本（通过 window.__recorderReport 通信，由 Playwright exposeFunction 提供） */
-function captureScript() {
-    return `
-(function() {
-  if (window.__recorderInstalled) return;
+/* ---- 事件捕获脚本分片 ----
+ * 每个 recorder*Chunk() 返回注入脚本的一段原文（不含首尾换行），
+ * 由 captureScript() 按原顺序拼装；拆分前后注入的脚本文本逐字一致。
+ * 注意：分片末尾的反引号与最后一行同行，避免多出空行。
+ */
+
+/** 幂等守卫 + 事件缓冲区声明 */
+function recorderBootstrapChunk() {
+    return `  if (window.__recorderInstalled) return;
   window.__recorderInstalled = true;
   console.log('[Recorder] 事件捕获已启动');
 
-  var events = [];
+  var events = [];`;
+}
 
-  ${buildSelectorScript()}
-
-  async function flush() {
+/** 上报通道：批量 flush、事件入队 send、立即上报入口 */
+function recorderTransportChunk() {
+    return `  async function flush() {
     if (events.length === 0) return;
     var batch = events.splice(0);
     try {
@@ -136,9 +141,12 @@ function captureScript() {
   window.__recorderFlushNow = async function() {
     clearTimeout(window.__recorderFlush);
     await flush();
-  };
+  };`;
+}
 
-  function record(action, el, extra) {
+/** 单次事件记录：补全选择器/描述后交给 send 入队 */
+function recorderRecordChunk() {
+    return `  function record(action, el, extra) {
     if (window.__recorderManualAction) return;
     extra = extra || {};
     var sel = buildSelector(el);
@@ -152,9 +160,12 @@ function captureScript() {
       value: extra.value || '',
       tagName: el.tagName ? el.tagName.toLowerCase() : ''
     });
-  }
+  }`;
+}
 
-  // 点击
+/** 点击 / 下拉 / 输入 / 输入法结束 四类 DOM 事件监听 */
+function recorderClickListenersChunk() {
+    return `  // 点击
   document.addEventListener('click', function(e) {
     var el = e.target;
     if (!el || el.closest('[data-recorder-ignore]')) return;
@@ -192,9 +203,12 @@ function captureScript() {
     if ((tag === 'input' && el.type !== 'checkbox' && el.type !== 'radio') || tag === 'textarea') {
       record('fill', el, { value: el.value });
     }
-  }, true);
+  }, true);`;
+}
 
-  // 滚动（防抖 500ms）
+/** 滚动监听（500ms 防抖后上报 scrollY） */
+function recorderScrollChunk() {
+    return `  // 滚动（防抖 500ms）
   var scrollTimer;
   window.addEventListener('scroll', function() {
     clearTimeout(scrollTimer);
@@ -206,9 +220,12 @@ function captureScript() {
         value: String(window.scrollY)
       });
     }, 500);
-  }, { passive: true });
+  }, { passive: true });`;
+}
 
-  // SPA 路由变化
+/** SPA 路由变化监听 + 卸载前 flush + 启动日志 */
+function recorderNavigationChunk() {
+    return `  // SPA 路由变化
   var lastUrl = location.href;
   var observer = new MutationObserver(function() {
     if (location.href !== lastUrl) {
@@ -229,7 +246,26 @@ function captureScript() {
     flush();
   });
 
-  console.log('[Recorder] 录制已启动 — ' + location.href);
+  console.log('[Recorder] 录制已启动 — ' + location.href);`;
+}
+
+/** 注入页面的事件捕获脚本（通过 window.__recorderReport 通信，由 Playwright exposeFunction 提供） */
+function captureScript() {
+    return `
+(function() {
+${recorderBootstrapChunk()}
+
+  ${buildSelectorScript()}
+
+${recorderTransportChunk()}
+
+${recorderRecordChunk()}
+
+${recorderClickListenersChunk()}
+
+${recorderScrollChunk()}
+
+${recorderNavigationChunk()}
 })();
 `;
 }

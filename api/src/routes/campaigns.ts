@@ -26,6 +26,40 @@ function toCampaign(row: Record<string, any>) {
   };
 }
 
+/** 从执行行中取每个目标 id 最新一条的状态（按时间戳取最大，与原全表遍历语义一致） */
+function latestStatuses(rows: Record<string, unknown>[], idKey: string, timeKey: string): Map<string, string> {
+  const times = new Map<string, string>();
+  const statuses = new Map<string, string>();
+  for (const row of rows) {
+    const id = String(row[idKey]);
+    const time = String(row[timeKey] ?? "");
+    const prevTime = times.get(id);
+    if (prevTime === undefined || time > prevTime) {
+      times.set(id, time);
+      statuses.set(id, String(row.status ?? ""));
+    }
+  }
+  return statuses;
+}
+
+/** 目标 id 集合 → 各自最新状态映射（无 id 时返回空映射） */
+function latestExecMap(sql: string, idKey: string, timeKey: string, ids: string[]): Map<string, string> {
+  return ids.length > 0 ? latestStatuses(query(sql, ...ids), idKey, timeKey) : new Map<string, string>();
+}
+
+/** 按状态归类进度（success/pass 计通过，failed/fail/error 计失败，其余计待执行） */
+function countProgress(execMap: Map<string, string>, ids: string[]): { total: number; passed: number; failed: number; pending: number } {
+  let passed = 0, failed = 0, pending = 0;
+  for (const id of ids) {
+    const status = execMap.get(id);
+    if (!status) { pending++; continue; }
+    if (status === "success" || status === "pass") passed++;
+    else if (status === "failed" || status === "fail" || status === "error") failed++;
+    else pending++;
+  }
+  return { total: ids.length, passed, failed, pending };
+}
+
 /** GET /api/campaigns — 获取所有测试计划 */
 router.get("/", (req, res) => {
   const status = String(req.query.status || "");
@@ -128,70 +162,21 @@ router.get("/:id/progress", (req, res) => {
     return;
   }
 
-  /** 从执行行中取每个目标 id 最新一条的状态（按时间戳取最大，与原全表遍历语义一致） */
-  function latestStatuses(rows: Record<string, unknown>[], idKey: string, timeKey: string): Map<string, string> {
-    const times = new Map<string, string>();
-    const statuses = new Map<string, string>();
-    for (const row of rows) {
-      const id = String(row[idKey]);
-      const time = String(row[timeKey] ?? "");
-      const prevTime = times.get(id);
-      if (prevTime === undefined || time > prevTime) {
-        times.set(id, time);
-        statuses.set(id, String(row.status ?? ""));
-      }
-    }
-    return statuses;
-  }
-
-  // UI 用例进度：按 campaign 内 id 集合走 SQL IN 查询，只取状态判定所需列，避免加载大 JSON 列。
-  // 注意：executions 表没有 created_at 列（那是 api_executions 的），"最新记录"必须按 start_time 比较。
-  const uiExecMap = uiCaseIds.length > 0
-    ? latestStatuses(
-        query(
-          `SELECT case_id, status, start_time FROM executions WHERE case_id IN (${placeholders(uiCaseIds)}) ORDER BY start_time ASC`,
-          ...uiCaseIds,
-        ),
-        "case_id",
-        "start_time",
-      )
-    : new Map<string, string>();
-
+  // UI 用例进度：executions 表没有 created_at 列（那是 api_executions 的），"最新记录"必须按 start_time 比较。
+  const uiExecMap = latestExecMap(
+    `SELECT case_id, status, start_time FROM executions WHERE case_id IN (${placeholders(uiCaseIds)}) ORDER BY start_time ASC`,
+    "case_id", "start_time", uiCaseIds,
+  );
   // API 用例进度（api_executions 的时间戳列是 created_at）
-  const apiExecMap = apiCaseIds.length > 0
-    ? latestStatuses(
-        query(
-          `SELECT case_id, status, created_at FROM api_executions WHERE case_id IN (${placeholders(apiCaseIds)}) ORDER BY created_at ASC`,
-          ...apiCaseIds,
-        ),
-        "case_id",
-        "created_at",
-      )
-    : new Map<string, string>();
-
+  const apiExecMap = latestExecMap(
+    `SELECT case_id, status, created_at FROM api_executions WHERE case_id IN (${placeholders(apiCaseIds)}) ORDER BY created_at ASC`,
+    "case_id", "created_at", apiCaseIds,
+  );
   // 性能场景进度（performance_runs 的 created_at 为 NOT NULL，比可空的 started_at 更稳）
-  const perfMap = perfScenarioIds.length > 0
-    ? latestStatuses(
-        query(
-          `SELECT scenario_id, status, created_at FROM performance_runs WHERE scenario_id IN (${placeholders(perfScenarioIds)}) ORDER BY created_at ASC`,
-          ...perfScenarioIds,
-        ),
-        "scenario_id",
-        "created_at",
-      )
-    : new Map<string, string>();
-
-  function countProgress(execMap: Map<string, string>, ids: string[]): { total: number; passed: number; failed: number; pending: number } {
-    let passed = 0, failed = 0, pending = 0;
-    for (const id of ids) {
-      const status = execMap.get(id);
-      if (!status) { pending++; continue; }
-      if (status === "success" || status === "pass") passed++;
-      else if (status === "failed" || status === "fail" || status === "error") failed++;
-      else pending++;
-    }
-    return { total: ids.length, passed, failed, pending };
-  }
+  const perfMap = latestExecMap(
+    `SELECT scenario_id, status, created_at FROM performance_runs WHERE scenario_id IN (${placeholders(perfScenarioIds)}) ORDER BY created_at ASC`,
+    "scenario_id", "created_at", perfScenarioIds,
+  );
 
   const uiProgress = countProgress(uiExecMap, uiCaseIds);
   const apiProgress = countProgress(apiExecMap, apiCaseIds);

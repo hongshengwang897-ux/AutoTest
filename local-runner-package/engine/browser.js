@@ -243,17 +243,11 @@ export async function openPage(url, headless, apiBaseUrl) {
     session._context = context;
     return { sessionId };
 }
-export async function scanPageElements(sessionId) {
-    const session = sessions.get(sessionId);
-    if (!session)
-        throw new Error("Session not found");
-    const page = session._page;
-    if (!page)
-        throw new Error("Page not available");
-    touchSession(sessionId);
-    session.status = "scanning";
-    // Execute scan in page context — use raw string to avoid tsx transforms
-    const rawElements = await page.evaluate(`
+/**
+ * 页面内执行的元素扫描脚本（原始字符串，避免 tsx 转换）。
+ * 从 scanPageElements 整体外移为模块级常量，内容与原实现逐字一致。
+ */
+const PAGE_ELEMENT_SCAN_SCRIPT = `
     (() => {
       const selectors = [
         'button, [role="button"], input[type="submit"], input[type="button"]',
@@ -357,7 +351,29 @@ export async function scanPageElements(sessionId) {
       }
       return raw;
     })()
-  `);
+  `;
+export async function scanPageElements(sessionId) {
+    const { session, page } = requireScannableSession(sessionId);
+    touchSession(sessionId);
+    session.status = "scanning";
+    // Execute scan in page context — use raw string to avoid tsx transforms
+    const rawElements = await page.evaluate(PAGE_ELEMENT_SCAN_SCRIPT);
+    return applyScanResult(session, rawElements);
+}
+
+/** 校验并返回可扫描的会话与页面；会话/页面不存在时抛出与原实现一致的错误 */
+function requireScannableSession(sessionId) {
+    const session = sessions.get(sessionId);
+    if (!session)
+        throw new Error("Session not found");
+    const page = session._page;
+    if (!page)
+        throw new Error("Page not available");
+    return { session, page };
+}
+
+/** 去重扫描结果并写回会话，返回与原实现一致的 elements/totalFound/afterDedup */
+function applyScanResult(session, rawElements) {
     const totalFound = rawElements.length;
     const elements = dedupBySelector(rawElements);
     session.elements = elements;

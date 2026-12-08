@@ -3,15 +3,15 @@
  * Creates a floating "识别" button and scans DOM on click.
  * The report URL is patched in at injection time.
  */
-export function buildInjectionScript(reportEndpoint) {
-    return `
-(function() {
-  if (window.__autoDetectInjected) return;
-  window.__autoDetectInjected = true;
+/* ---- 注入脚本分片 ----
+ * 每个 build*Chunk() 返回注入脚本的一段原文（不含首尾换行），
+ * 由 buildInjectionScript() 按原顺序拼装；拆分前后注入的脚本文本逐字一致。
+ * 注意：分片末尾的反引号与最后一行同行，避免多出空行。
+ */
 
-  const REPORT_URL = ${JSON.stringify(reportEndpoint)};
-
-  /* ---- Floating Button ---- */
+/** 悬浮按钮 DOM 与悬停样式 */
+function buildButtonChunk() {
+    return `  /* ---- Floating Button ---- */
   const btn = document.createElement('div');
   btn.id = '__autoDetectBtn';
   btn.innerHTML = '<span style="font-size:18px;margin-right:6px;">🔍</span>识别元素';
@@ -43,9 +43,12 @@ export function buildInjectionScript(reportEndpoint) {
   btn.onmouseleave = function() {
     btn.style.transform = 'translateY(0)';
     btn.style.boxShadow = '0 4px 16px rgba(59,130,246,0.45)';
-  };
+  };`;
+}
 
-  /* ---- Toast ---- */
+/** 结果提示 toast + 淡入关键帧样式 */
+function buildToastChunk() {
+    return `  /* ---- Toast ---- */
   function showToast(msg, isOk) {
     var t = document.createElement('div');
     t.textContent = msg;
@@ -71,9 +74,12 @@ export function buildInjectionScript(reportEndpoint) {
 
   var style = document.createElement('style');
   style.textContent = '@keyframes __detectFadeIn { from{opacity:0;transform:translateX(-50%) translateY(-10px)} to{opacity:1;transform:translateX(-50%) translateY(0)} }';
-  document.head.appendChild(style);
+  document.head.appendChild(style);`;
+}
 
-  /* ---- Element Type Detection ---- */
+/** 元素类型判定与属性采集 */
+function buildTypeHelpersChunk() {
+    return `  /* ---- Element Type Detection ---- */
   function getType(el) {
     var tag = el.tagName.toLowerCase();
     var role = el.getAttribute('role');
@@ -98,9 +104,12 @@ export function buildInjectionScript(reportEndpoint) {
       if (v) attrs[names[i]] = v;
     }
     return attrs;
-  }
+  }`;
+}
 
-  function buildSelector(el) {
+/** 选择器生成 + 元素命名/描述 */
+function buildSelectorAndNamingChunk() {
+    return `  function buildSelector(el) {
     var attrs = getAttrs(el);
     var tag = el.tagName.toLowerCase();
 
@@ -138,17 +147,23 @@ export function buildInjectionScript(reportEndpoint) {
     if (type === 'image') return attrs['alt'] ? '图片: ' + attrs['alt'] : '图片元素';
     if (type === 'select') return '下拉选择框';
     return text || '页面元素';
-  }
+  }`;
+}
 
-  function isVisible(el) {
+/** 可见性判定 */
+function buildVisibilityChunk() {
+    return `  function isVisible(el) {
     var style = window.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
     var rect = el.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) return false;
     return true;
-  }
+  }`;
+}
 
-  /* ---- Scan Logic ---- */
+/** 扫描：候选选择器清单 + scanPage() 函数头（与 buildScanLoopChunk 拼成同一个函数） */
+function buildScanSelectorsChunk() {
+    return `  /* ---- Scan Logic ---- */
   function scanPage() {
     var selectors = [
       'button, [role="button"], input[type="submit"], input[type="button"]',
@@ -159,9 +174,12 @@ export function buildInjectionScript(reportEndpoint) {
       'input[type="checkbox"]',
       'input[type="radio"]',
       'nav, header, footer, main, section, [role="navigation"], [role="banner"]',
-    ];
+    ];`;
+}
 
-    var raw = [];
+/** 扫描：scanPage() 的采集循环与返回（紧接 buildScanSelectorsChunk，中间不留空行） */
+function buildScanLoopChunk() {
+    return `    var raw = [];
     var seenTags = {};
 
     for (var s = 0; s < selectors.length; s++) {
@@ -199,9 +217,12 @@ export function buildInjectionScript(reportEndpoint) {
     }
 
     return raw;
-  }
+  }`;
+}
 
-  /* ---- Click handler ---- */
+/** 按钮点击：loading 态 → 扫描 → 上报 → 成功/失败回显 */
+function buildClickHandlerChunk() {
+    return `  /* ---- Click handler ---- */
   btn.onclick = function() {
     btn.innerHTML = '<span style="display:inline-block;width:16px;height:16px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin 0.6s linear infinite;margin-right:8px;"></span>识别中...';
     btn.style.pointerEvents = 'none';
@@ -239,7 +260,33 @@ export function buildInjectionScript(reportEndpoint) {
         btn.style.opacity = '1';
       });
     }, 300);
-  };
+  };`;
+}
+
+/** 拼装完整注入脚本（各分片按原顺序拼接，行为与拆分前一致） */
+export function buildInjectionScript(reportEndpoint) {
+    return `
+(function() {
+  if (window.__autoDetectInjected) return;
+  window.__autoDetectInjected = true;
+
+  const REPORT_URL = ${JSON.stringify(reportEndpoint)};
+
+${buildButtonChunk()}
+
+${buildToastChunk()}
+
+${buildTypeHelpersChunk()}
+
+${buildSelectorAndNamingChunk()}
+
+${buildVisibilityChunk()}
+
+${buildScanSelectorsChunk()}
+
+${buildScanLoopChunk()}
+
+${buildClickHandlerChunk()}
 
   /* ---- Mount ---- */
   document.body.appendChild(btn);

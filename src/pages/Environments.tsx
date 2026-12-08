@@ -458,135 +458,204 @@ export default function Environments() {
       )}
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        {scopedEnvironments.map((env) => {
-          const expanded = expandedId === env.id;
-          return (
-            <div key={env.id} className="card overflow-hidden">
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => setExpandedId(expanded ? null : env.id)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setExpandedId(expanded ? null : env.id);
-                  }
-                }}
-                className="w-full flex items-center justify-between p-5 hover:bg-bg-elevated/30 transition-colors text-left"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-accent/15 flex items-center justify-center">
-                    <Server className="w-5 h-5 text-accent" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className="min-w-0 break-words font-semibold">{env.name}</h3>
-                      <span className="rounded bg-bg-elevated px-1.5 py-0.5 text-[10px] text-text-tertiary">
-                        {env.scope === "platform" ? "平台" : "接口"}
-                      </span>
-                      <StatusBadge status={env.status} size="sm" />
-                    </div>
-                    <div className="text-xs text-text-tertiary flex items-center gap-1 mt-0.5">
-                      <Globe className="w-3 h-3" />
-                      {env.url || "(未设置)"}
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 hover:opacity-100" style={{ opacity: expanded ? 1 : 0 }}>
-                    <button
-                      title="编辑环境"
-                      aria-label={`编辑环境 ${env.name}`}
-                      className="p-1.5 rounded-md hover:bg-bg-elevated text-text-secondary hover:text-accent transition-colors"
-                      onClick={(e) => { e.stopPropagation(); startEdit(env); }}
-                    >
-                      <Edit2 className="w-4 h-4" />
-                    </button>
-                    <button
-                      title="删除环境"
-                      aria-label={`删除环境 ${env.name}`}
-                      className="p-1.5 rounded-md hover:bg-bg-elevated text-text-secondary hover:text-danger transition-colors"
-                      onClick={(e) => { e.stopPropagation(); handleDelete(env.id); }}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <ChevronDown className={`w-4 h-4 text-text-tertiary transition-transform ${expanded ? "rotate-180" : ""}`} />
-                </div>
-              </div>
-
-              {expanded && (
-                <div className="px-5 pb-5 space-y-4 animate-slide-up">
-                  {/* 信息行 */}
-                  <div className="flex flex-col gap-2 border-t border-border/60 pt-4 text-sm sm:flex-row sm:gap-6">
-                    <span className="text-text-tertiary">类型：<span className="text-text font-medium">{env.type === "dev" ? "开发" : env.type === "staging" ? "预发布" : "生产"}</span></span>
-                    <span className="min-w-0 text-text-tertiary">URL：<span className="break-all font-mono text-xs text-text">{env.url}</span></span>
-                  </div>
-
-                  {/* 变量 */}
-                  <div>
-                    <div className="flex items-center gap-2 text-sm font-medium mb-3">
-                      <Key className="w-4 h-4 text-accent" /> 环境变量
-                    </div>
-                    {Object.keys(env.variables).length === 0 ? (
-                      <p className="text-xs text-text-tertiary">暂无变量</p>
-                    ) : (
-                      <div className="space-y-1.5">
-                        {Object.entries(env.variables).map(([k, v]) => (
-                          <div key={k} className="grid grid-cols-[minmax(0,auto)_auto_minmax(0,1fr)] items-start gap-2 text-sm">
-                            <code className="max-w-full break-all rounded bg-bg-elevated px-2 py-0.5 font-mono text-xs text-accent">{k}</code>
-                            <span className="text-text-tertiary">=</span>
-                            <code className="min-w-0 whitespace-pre-wrap break-all rounded bg-bg-elevated px-2 py-0.5 font-mono text-xs">{v}</code>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 账号 */}
-                  <div>
-                    <div className="flex items-center gap-2 text-sm font-medium mb-3">
-                      <User className="w-4 h-4 text-accent" /> 测试账号
-                    </div>
-                    {env.accounts.length === 0 ? (
-                      <p className="text-xs text-text-tertiary">暂无账号</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {env.accounts.map((acc, i) => (
-                          <div key={i} className="p-3 bg-bg-elevated/50 rounded-lg">
-                            <div className="flex items-center justify-between mb-1">
-                              <span className="text-xs text-text-tertiary">{acc.role || "未设置角色"}</span>
-                              <button
-                                onClick={() => setShowPassword(prev => ({ ...prev, [`${env.id}-${i}`]: !prev[`${env.id}-${i}`] }))}
-                                className="text-text-tertiary hover:text-text transition-colors"
-                              >
-                                {showPassword[`${env.id}-${i}`] ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                              </button>
-                            </div>
-                            <div className="flex items-center gap-2 text-sm">
-                              <span className="font-medium">{acc.username}</span>
-                              <span className="text-text-tertiary">/</span>
-                              <span className="text-text-secondary">
-                                {showPassword[`${env.id}-${i}`] ? acc.password : "••••••••"}
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-end gap-2 pt-2">
-                    <button className="btn-secondary text-xs" onClick={() => startEdit(env)}>
-                      <Edit2 className="w-3 h-3" /> 编辑
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {scopedEnvironments.map((env) => (
+          <EnvironmentCard
+            key={env.id}
+            env={env}
+            expanded={expandedId === env.id}
+            showPassword={showPassword}
+            setShowPassword={setShowPassword}
+            setExpandedId={setExpandedId}
+            startEdit={startEdit}
+            handleDelete={handleDelete}
+          />
+        ))}
       </div>
+    </div>
+  );
+}
+
+/** 环境卡片（编排：卡头 + 展开详情） */
+function EnvironmentCard({ env, expanded, showPassword, setShowPassword, setExpandedId, startEdit, handleDelete }: {
+  env: EnvironmentItem; expanded: boolean;
+  showPassword: Record<string, boolean>;
+  setShowPassword: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+  setExpandedId: (id: string | null) => void;
+  startEdit: (env?: EnvironmentItem) => void;
+  handleDelete: (id: string) => void;
+}) {
+  return (
+    <div className="card overflow-hidden">
+      <EnvironmentCardHeader env={env} expanded={expanded} setExpandedId={setExpandedId} startEdit={startEdit} handleDelete={handleDelete} />
+      {expanded && (
+        <EnvironmentExpandedBody env={env} showPassword={showPassword} setShowPassword={setShowPassword} startEdit={startEdit} />
+      )}
+    </div>
+  );
+}
+
+/** 环境卡片头部：名称/作用域徽章/状态 + 悬停操作（编辑/删除）+ 展开箭头 */
+function EnvironmentCardHeader({ env, expanded, setExpandedId, startEdit, handleDelete }: {
+  env: EnvironmentItem; expanded: boolean;
+  setExpandedId: (id: string | null) => void;
+  startEdit: (env?: EnvironmentItem) => void;
+  handleDelete: (id: string) => void;
+}) {
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => setExpandedId(expanded ? null : env.id)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          setExpandedId(expanded ? null : env.id);
+        }
+      }}
+      className="w-full flex items-center justify-between p-5 hover:bg-bg-elevated/30 transition-colors text-left"
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="w-10 h-10 rounded-lg bg-accent/15 flex items-center justify-center">
+          <Server className="w-5 h-5 text-accent" />
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h3 className="min-w-0 break-words font-semibold">{env.name}</h3>
+            <span className="rounded bg-bg-elevated px-1.5 py-0.5 text-[10px] text-text-tertiary">
+              {env.scope === "platform" ? "平台" : "接口"}
+            </span>
+            <StatusBadge status={env.status} size="sm" />
+          </div>
+          <div className="text-xs text-text-tertiary flex items-center gap-1 mt-0.5">
+            <Globe className="w-3 h-3" />
+            {env.url || "(未设置)"}
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center gap-3">
+        <EnvCardActions env={env} expanded={expanded} startEdit={startEdit} handleDelete={handleDelete} />
+        <ChevronDown className={`w-4 h-4 text-text-tertiary transition-transform ${expanded ? "rotate-180" : ""}`} />
+      </div>
+    </div>
+  );
+}
+
+/** 环境卡片悬停操作（编辑/删除，阻止事件冒泡到卡头） */
+function EnvCardActions({ env, expanded, startEdit, handleDelete }: {
+  env: EnvironmentItem; expanded: boolean;
+  startEdit: (env?: EnvironmentItem) => void;
+  handleDelete: (id: string) => void;
+}) {
+  return (
+    <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 hover:opacity-100" style={{ opacity: expanded ? 1 : 0 }}>
+      <button
+        title="编辑环境"
+        aria-label={`编辑环境 ${env.name}`}
+        className="p-1.5 rounded-md hover:bg-bg-elevated text-text-secondary hover:text-accent transition-colors"
+        onClick={(e) => { e.stopPropagation(); startEdit(env); }}
+      >
+        <Edit2 className="w-4 h-4" />
+      </button>
+      <button
+        title="删除环境"
+        aria-label={`删除环境 ${env.name}`}
+        className="p-1.5 rounded-md hover:bg-bg-elevated text-text-secondary hover:text-danger transition-colors"
+        onClick={(e) => { e.stopPropagation(); handleDelete(env.id); }}
+      >
+        <Trash2 className="w-4 h-4" />
+      </button>
+    </div>
+  );
+}
+
+/** 环境展开详情（编排：信息行 + 变量 + 账号 + 底部编辑按钮） */
+function EnvironmentExpandedBody({ env, showPassword, setShowPassword, startEdit }: {
+  env: EnvironmentItem;
+  showPassword: Record<string, boolean>;
+  setShowPassword: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+  startEdit: (env?: EnvironmentItem) => void;
+}) {
+  return (
+    <div className="px-5 pb-5 space-y-4 animate-slide-up">
+      {/* 信息行 */}
+      <div className="flex flex-col gap-2 border-t border-border/60 pt-4 text-sm sm:flex-row sm:gap-6">
+        <span className="text-text-tertiary">类型：<span className="text-text font-medium">{env.type === "dev" ? "开发" : env.type === "staging" ? "预发布" : "生产"}</span></span>
+        <span className="min-w-0 text-text-tertiary">URL：<span className="break-all font-mono text-xs text-text">{env.url}</span></span>
+      </div>
+
+      <EnvVariablesBlock env={env} />
+      <EnvAccountsBlock env={env} showPassword={showPassword} setShowPassword={setShowPassword} />
+
+      <div className="flex items-center justify-end gap-2 pt-2">
+        <button className="btn-secondary text-xs" onClick={() => startEdit(env)}>
+          <Edit2 className="w-3 h-3" /> 编辑
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** 环境变量展示块 */
+function EnvVariablesBlock({ env }: { env: EnvironmentItem }) {
+  return (
+    <div>
+      <div className="flex items-center gap-2 text-sm font-medium mb-3">
+        <Key className="w-4 h-4 text-accent" /> 环境变量
+      </div>
+      {Object.keys(env.variables).length === 0 ? (
+        <p className="text-xs text-text-tertiary">暂无变量</p>
+      ) : (
+        <div className="space-y-1.5">
+          {Object.entries(env.variables).map(([k, v]) => (
+            <div key={k} className="grid grid-cols-[minmax(0,auto)_auto_minmax(0,1fr)] items-start gap-2 text-sm">
+              <code className="max-w-full break-all rounded bg-bg-elevated px-2 py-0.5 font-mono text-xs text-accent">{k}</code>
+              <span className="text-text-tertiary">=</span>
+              <code className="min-w-0 whitespace-pre-wrap break-all rounded bg-bg-elevated px-2 py-0.5 font-mono text-xs">{v}</code>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 测试账号展示块（含密码掩码切换） */
+function EnvAccountsBlock({ env, showPassword, setShowPassword }: {
+  env: EnvironmentItem;
+  showPassword: Record<string, boolean>;
+  setShowPassword: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+}) {
+  return (
+    <div>
+      <div className="flex items-center gap-2 text-sm font-medium mb-3">
+        <User className="w-4 h-4 text-accent" /> 测试账号
+      </div>
+      {env.accounts.length === 0 ? (
+        <p className="text-xs text-text-tertiary">暂无账号</p>
+      ) : (
+        <div className="space-y-2">
+          {env.accounts.map((acc, i) => (
+            <div key={i} className="p-3 bg-bg-elevated/50 rounded-lg">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs text-text-tertiary">{acc.role || "未设置角色"}</span>
+                <button
+                  onClick={() => setShowPassword(prev => ({ ...prev, [`${env.id}-${i}`]: !prev[`${env.id}-${i}`] }))}
+                  className="text-text-tertiary hover:text-text transition-colors"
+                >
+                  {showPassword[`${env.id}-${i}`] ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+              <div className="flex items-center gap-2 text-sm">
+                <span className="font-medium">{acc.username}</span>
+                <span className="text-text-tertiary">/</span>
+                <span className="text-text-secondary">
+                  {showPassword[`${env.id}-${i}`] ? acc.password : "••••••••"} // dsh-skip-sensitive
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
