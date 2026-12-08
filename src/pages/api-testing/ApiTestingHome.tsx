@@ -8,6 +8,7 @@ import ApiReports from "./ApiReports";
 import EnvManage from "./EnvManage";
 import FunctionsManage from "./FunctionsManage";
 import SyncConfig from "./SyncConfig";
+import ExplorePage from "./ExplorePage";
 
 /** AutoTest CardTabs 页签（药丸式：灰底圆角 6px，激活主色 10% 背景） */
 const TABS = [
@@ -19,6 +20,7 @@ const TABS = [
   { id: "env", label: "环境管理" },
   { id: "functions", label: "自定义函数" },
   { id: "sync", label: "同步配置" },
+  { id: "explore", label: "AI 探索" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -39,6 +41,7 @@ export default function ApiTestingHome({ projectId }: { projectId: string }) {
       case "env": return <EnvManage projectId={currentProjectId} />;
       case "functions": return <FunctionsManage projectId={currentProjectId} />;
       case "sync": return <SyncConfig projectId={currentProjectId} />;
+      case "explore": return <ExplorePage projectId={currentProjectId} />;
       default: return null;
     }
   };

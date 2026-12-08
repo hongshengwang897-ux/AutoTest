@@ -6,6 +6,7 @@ import { createCaseStore } from "./autotest-cases.js";
 import { createTaskStore } from "./autotest-tasks.js";
 import apiDocRouter from "./autotest-api-doc.js";
 import interfaceRunRouter from "./autotest-interface-run.js";
+import exploreRouter from "./autotest-explore.js";
 
 const router = Router();
 const caseStore = createCaseStore(getDb());
@@ -56,6 +57,8 @@ envVarsRouter.get("/resolve/:environmentId", (req, res) => {
   res.json({ variables: resolveEnvVariables(environmentId, envInputs) });
 });
 router.use("/env-variables", envVarsRouter);
+// AI 智能探索（preview / apply）— 独立前缀，避免与通用 CRUD 冲突
+router.use("/explore", exploreRouter);
 
 // ── 场景用例 ──
 const pid = (req: any, source: "query" | "body" = "query") => {

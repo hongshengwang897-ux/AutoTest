@@ -25,6 +25,8 @@ export const API = {
       tags: `${BASE}/autotest/api/tags`,
       caseGroups: `${BASE}/autotest/api/case-groups`,
       sync: `${BASE}/autotest/api/sync`,
+      explorePreview: `${BASE}/autotest/api/explore/preview`,
+      exploreApply: `${BASE}/autotest/api/explore/apply`,
       testcases: `${BASE}/autotest/api/testcases`,
       testcase: (id: string) => `${BASE}/autotest/api/testcases/${id}`,
       steps: `${BASE}/autotest/api/steps`,

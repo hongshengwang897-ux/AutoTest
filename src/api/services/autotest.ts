@@ -95,6 +95,14 @@ export const autotestService = {
   syncApiStep(payload: { projectId: string; stepId: string; interfaceId: string; fields: string[] }) {
     return post<ApiTestcaseStep>(API.autotest.api.sync, payload);
   },
+  /** AI 智能探索：预览探索计划（LLM 设计，不落库） */
+  explorePreview(payload: { projectId: string; docContent?: string; docUrl?: string; goal?: string; caseCount?: number; useExisting?: boolean }) {
+    return post<any>(API.autotest.api.explorePreview, payload);
+  },
+  /** AI 智能探索：落地探索计划（可选导入接口定义/自动建模块，创建场景用例与步骤） */
+  exploreApply(payload: { projectId: string; plan: any; docContent?: string; docUrl?: string; importInterfaces?: boolean; createEnvironments?: boolean }) {
+    return post<any>(API.autotest.api.exploreApply, payload);
+  },
   apiTestcases: entityService<ApiTestcase, "apiTestcases">("apiTestcases"),
   apiInterfaceCases: entityService<ApiInterfaceCase, "apiInterfaceCases">("apiInterfaceCases"),
   apiTaskSuites: entityService<ApiTaskSuite, "apiTaskSuites">("apiTaskSuites"),
