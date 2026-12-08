@@ -88,6 +88,39 @@ function assertPublicHttpUrl(u: string): URL {
   return url;
 }
 
+/** URL 抓取正文（SSRF 校验 + 去脚本/样式/标签）；失败返回空字符串（由调用方标记 failed，不抛出） */
+async function fetchUrlContent(sourceUrl: string): Promise<string> {
+  try {
+    assertPublicHttpUrl(sourceUrl);
+    const fetched = await fetch(sourceUrl, { signal: AbortSignal.timeout(15000) });
+    if (!fetched.ok) throw new Error(`HTTP ${fetched.status}`);
+    const raw = await fetched.text();
+    // 响应体上限（text() 已读入内存，此处再截断，防超大响应）
+    const capped = raw.length > MAX_FETCH_BYTES ? raw.slice(0, MAX_FETCH_BYTES) : raw;
+    return capped.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\s{3,}/g, "\n").trim();
+  } catch { return ""; }
+}
+
+/** 文档落库 + 分块 + 空内容标记失败；返回响应 payload（documents POST 与 upload 共用） */
+function ingestAndChunk(db: DatabaseSync, projectId: string, kb: Row,
+  doc: { title: string; documentType: string; content: string; url?: string; fileSize?: number }, emptyHint: string): Row {
+  const id = createId();
+  const size = doc.fileSize ?? doc.content.length;
+  db.prepare("INSERT INTO knowledge_documents (id, project_id, created_at, updated_at, kb_id, title, document_type, content, url, status, file_size, word_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run(id, projectId, now(), now(), String(kb.id), doc.title.slice(0, 120), doc.documentType, doc.content, doc.url || "", "pending", size, doc.content.length);
+  const fresh = db.prepare("SELECT * FROM knowledge_documents WHERE id=?").get(id) as Row;
+  let chunkCount = 0;
+  try {
+    chunkCount = rechunkDocument(db, projectId, fresh, kb);
+    if (!chunkCount) db.prepare("UPDATE knowledge_documents SET status='failed', error_message=?, updated_at=? WHERE id=?")
+      .run(emptyHint, now(), id);
+  } catch (err: any) {
+    db.prepare("UPDATE knowledge_documents SET status='failed', error_message=?, updated_at=? WHERE id=?")
+      .run(String(err?.message || err).slice(0, 300), now(), id);
+  }
+  return { ...docApi(db.prepare("SELECT * FROM knowledge_documents WHERE id=?").get(id) as Row), chunkCount };
+}
+
 function kbApi(row: Row): Row {
   return {
     id: String(row.id), projectId: String(row.project_id || ""),
@@ -212,73 +245,9 @@ function documentRoutes(db: DatabaseSync, pid: Pid): Router {
     let content = String(req.body?.content || "");
     const sourceUrl = String(req.body?.url || "").trim();
     // URL 类型：服务端抓取正文（先做 SSRF 公网校验；失败则内容为空 → 后续标记 failed，不抛出）
-    if (documentType === "url" && sourceUrl) {
-      try {
-        assertPublicHttpUrl(sourceUrl);
-        const fetched = await fetch(sourceUrl, { signal: AbortSignal.timeout(15000) });
-        if (!fetched.ok) throw new Error(`HTTP ${fetched.status}`);
-        const raw = await fetched.text();
-        // 响应体上限（text() 已读入内存，此处再截断，防超大响应）
-        const capped = raw.length > MAX_FETCH_BYTES ? raw.slice(0, MAX_FETCH_BYTES) : raw;
-        content = capped.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\s{3,}/g, "\n").trim();
-      } catch { content = ""; }
-    }
+    if (documentType === "url" && sourceUrl) content = await fetchUrlContent(sourceUrl);
 
-    const id = createId();
-    db.prepare("INSERT INTO knowledge_documents (id, project_id, created_at, updated_at, kb_id, title, document_type, content, url, status, file_size, word_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
-      .run(id, projectId, now(), now(), String(kb.id), title, documentType, content, sourceUrl, "pending", content.length, content.length);
-    const doc = db.prepare("SELECT * FROM knowledge_documents WHERE id=?").get(id) as Row;
-    let chunkCount = 0;
-    try {
-      chunkCount = rechunkDocument(db, projectId, doc, kb);
-      if (!chunkCount) db.prepare("UPDATE knowledge_documents SET status='failed', error_message=?, updated_at=? WHERE id=?")
-        .run("文档内容为空或无法解析", now(), id);
-    } catch (err: any) {
-      db.prepare("UPDATE knowledge_documents SET status='failed', error_message=?, updated_at=? WHERE id=?")
-        .run(String(err?.message || err).slice(0, 300), now(), id);
-    }
-    res.status(201).json({ ...docApi(db.prepare("SELECT * FROM knowledge_documents WHERE id=?").get(id) as Row), chunkCount });
-  });
-
-  // 文档上传：前端读文件 → base64 JSON 上传（免 multipart）；按扩展名解析（docx=zip 抽取 / pdf 解析 / 文本直读），入库走同一分块管线
-  router.post("/bases/:id/documents/upload", async (req, res) => {
-    const projectId = pid(req);
-    const kb = db.prepare("SELECT * FROM knowledge_bases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
-    if (!kb) { res.status(404).json({ error: "知识库不存在" }); return; }
-    const filename = String(req.body?.filename || "").trim();
-    const base64 = String(req.body?.contentBase64 || "").trim();
-    if (!filename) { res.status(400).json({ error: "缺少文件名" }); return; }
-    if (!base64) { res.status(400).json({ error: "缺少文件内容" }); return; }
-    const buf = Buffer.from(base64, "base64");
-    if (!buf.length) { res.status(400).json({ error: "文件内容为空" }); return; }
-    if (buf.length > MAX_UPLOAD_BYTES) { res.status(400).json({ error: `文件超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB 限制` }); return; }
-
-    const title = filename.replace(/\.[^.]+$/, "").trim() || filename;
-    let documentType = "txt";
-    let content = "";
-    try {
-      const parsed = await extractUploadText(filename, buf);
-      documentType = parsed.documentType;
-      content = parsed.content;
-    } catch (err: any) {
-      res.status(400).json({ error: String(err?.message || err) });
-      return;
-    }
-
-    const id = createId();
-    db.prepare("INSERT INTO knowledge_documents (id, project_id, created_at, updated_at, kb_id, title, document_type, content, url, status, file_size, word_count) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
-      .run(id, projectId, now(), now(), String(kb.id), title.slice(0, 120), documentType, content, "", "pending", buf.length, content.length);
-    const doc = db.prepare("SELECT * FROM knowledge_documents WHERE id=?").get(id) as Row;
-    let chunkCount = 0;
-    try {
-      chunkCount = rechunkDocument(db, projectId, doc, kb);
-      if (!chunkCount) db.prepare("UPDATE knowledge_documents SET status='failed', error_message=?, updated_at=? WHERE id=?")
-        .run("文档内容为空或无法解析（可能是扫描版 PDF 或纯图片文档）", now(), id);
-    } catch (err: any) {
-      db.prepare("UPDATE knowledge_documents SET status='failed', error_message=?, updated_at=? WHERE id=?")
-        .run(String(err?.message || err).slice(0, 300), now(), id);
-    }
-    res.status(201).json({ ...docApi(db.prepare("SELECT * FROM knowledge_documents WHERE id=?").get(id) as Row), chunkCount });
+    res.status(201).json(ingestAndChunk(db, projectId, kb, { title, documentType, content, url: sourceUrl }, "文档内容为空或无法解析"));
   });
 
   router.post("/documents/:id/rechunk", (req, res) => {
@@ -299,6 +268,36 @@ function documentRoutes(db: DatabaseSync, pid: Pid): Router {
     res.json({ ok: true });
   });
 
+  return router;
+}
+
+/** 文档上传 子路由：前端读文件 → base64 JSON 上传（免 multipart）；按扩展名解析（docx=zip 抽取 / pdf 解析 / 文本直读），入库走同一分块管线 */
+function uploadRoutes(db: DatabaseSync, pid: Pid): Router {
+  const router = Router();
+  router.post("/bases/:id/documents/upload", async (req, res) => {
+    const projectId = pid(req);
+    const kb = db.prepare("SELECT * FROM knowledge_bases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
+    if (!kb) { res.status(404).json({ error: "知识库不存在" }); return; }
+    const filename = String(req.body?.filename || "").trim();
+    const base64 = String(req.body?.contentBase64 || "").trim();
+    if (!filename) { res.status(400).json({ error: "缺少文件名" }); return; }
+    if (!base64) { res.status(400).json({ error: "缺少文件内容" }); return; }
+    const buf = Buffer.from(base64, "base64");
+    if (!buf.length) { res.status(400).json({ error: "文件内容为空" }); return; }
+    if (buf.length > MAX_UPLOAD_BYTES) { res.status(400).json({ error: `文件超过 ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)}MB 限制` }); return; }
+
+    const title = filename.replace(/\.[^.]+$/, "").trim() || filename;
+    let parsed: { documentType: string; content: string };
+    try {
+      parsed = await extractUploadText(filename, buf);
+    } catch (err: any) {
+      res.status(400).json({ error: String(err?.message || err) });
+      return;
+    }
+    res.status(201).json(ingestAndChunk(db, projectId, kb,
+      { title, documentType: parsed.documentType, content: parsed.content, fileSize: buf.length },
+      "文档内容为空或无法解析（可能是扫描版 PDF 或纯图片文档）"));
+  });
   return router;
 }
 
@@ -349,6 +348,7 @@ export function createKnowledgeRouter(dbOverride?: DatabaseSync): Router {
   const pid: Pid = (req) => String(req.query.projectId || req.body?.projectId || "");
   router.use(baseRoutes(db, pid));
   router.use(documentRoutes(db, pid));
+  router.use(uploadRoutes(db, pid));
   router.use(searchRoutes(db, pid));
   return router;
 }
