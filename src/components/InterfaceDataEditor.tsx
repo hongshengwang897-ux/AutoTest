@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type { InterfaceData } from "@/types/autotest";
 import { TextInput, TextArea, Select } from "@/components/ui/Form";
@@ -42,29 +43,62 @@ function KeyValueRows({ rows, onChange }: { rows: Array<{ key: string; value: st
   );
 }
 
+/**
+ * 归一化快照：兼容不同来源的形状差异。
+ * - extract 兼容两种格式：数组 [{variable, path}]（手工编辑器历史）与对象 {变量: 路径}（探索生成/运行链 Object.entries 消费）——
+ *   内部统一为编辑视图数组，**输出时保持输入的格式**（对象输入回写对象，避免破坏运行链依赖）
+ * - 缺省/非法的数组字段兜底为 []，variables 兜底为 {}
+ */
+function normalizeSnapshot(raw: any): { snapshot: InterfaceData; extractWasObject: boolean } {
+  const v: any = { ...emptyInterfaceData(), ...(raw || {}) };
+  let extractWasObject = false;
+  if (Array.isArray(v.extract)) {
+    v.extract = v.extract.map((e: any) => ({ variable: String(e?.variable ?? ""), path: String(e?.path ?? "") }));
+  } else if (v.extract && typeof v.extract === "object") {
+    extractWasObject = true;
+    v.extract = Object.entries(v.extract).map(([variable, path]) => ({ variable, path: String(path ?? "") }));
+  } else {
+    v.extract = [];
+  }
+  for (const key of ["headers", "params", "pathParams", "validators", "setupHooks", "teardownHooks", "fileIds"] as const) {
+    if (!Array.isArray(v[key])) v[key] = [];
+  }
+  if (!v.variables || typeof v.variables !== "object" || Array.isArray(v.variables)) v.variables = {};
+  v.body = v.body ?? {};
+  return { snapshot: v as InterfaceData, extractWasObject };
+}
+
 /** interface_data 快照编辑器：method/url/headers/params/body/extract/variables/validators/hooks */
 export default function InterfaceDataEditor({ value, onChange }: EditorProps) {
-  const patch = (p: Partial<InterfaceData>) => onChange({ ...value, ...p });
-  const bodyText = typeof value.body === "string" ? value.body : value.body ? JSON.stringify(value.body, null, 2) : "";
-  const varsText = JSON.stringify(value.variables || {}, null, 2);
+  const { snapshot, extractWasObject } = useMemo(() => normalizeSnapshot(value), [value]);
+  const patch = (p: Partial<InterfaceData>) => onChange({ ...snapshot, ...p });
+  const extractRows = snapshot.extract;
+  // 输出保持输入格式：对象输入回写对象（运行链 Object.entries(extract) 依赖对象形状），数组输入回写数组
+  const setExtractRows = (rows: Array<{ variable: string; path: string }>) => {
+    patch((extractWasObject
+      ? { extract: Object.fromEntries(rows.filter((r) => r.variable.trim()).map((r) => [r.variable, r.path])) }
+      : { extract: rows }) as any);
+  };
+  const bodyText = typeof snapshot.body === "string" ? snapshot.body : snapshot.body ? JSON.stringify(snapshot.body, null, 2) : "";
+  const varsText = JSON.stringify(snapshot.variables || {}, null, 2);
   const hooksText = (hooks: string[]) => hooks.join("\n");
 
   return (
     <div className="space-y-3 text-xs">
       <div className="flex gap-2">
-        <Select value={value.method} onChange={(e) => patch({ method: e.target.value })} className="w-24 !py-1.5">
+        <Select value={snapshot.method} onChange={(e) => patch({ method: e.target.value })} className="w-24 !py-1.5">
           {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => <option key={m}>{m}</option>)}
         </Select>
-        <TextInput value={value.url} onChange={(e) => patch({ url: e.target.value })} placeholder="请求 URL（相对路径需环境）" className="font-mono !py-1.5" />
+        <TextInput value={snapshot.url} onChange={(e) => patch({ url: e.target.value })} placeholder="请求 URL（相对路径需环境）" className="font-mono !py-1.5" />
       </div>
 
       <details open className="rounded-lg border border-border/60">
-        <summary className="px-3 py-2 cursor-pointer text-text-secondary">Headers ({value.headers.length})</summary>
-        <div className="px-3 pb-3"><KeyValueRows rows={value.headers} onChange={(rows) => patch({ headers: rows })} /></div>
+        <summary className="px-3 py-2 cursor-pointer text-text-secondary">Headers ({snapshot.headers.length})</summary>
+        <div className="px-3 pb-3"><KeyValueRows rows={snapshot.headers} onChange={(rows) => patch({ headers: rows })} /></div>
       </details>
       <details className="rounded-lg border border-border/60">
-        <summary className="px-3 py-2 cursor-pointer text-text-secondary">Query Params ({value.params.length})</summary>
-        <div className="px-3 pb-3"><KeyValueRows rows={value.params} onChange={(rows) => patch({ params: rows })} /></div>
+        <summary className="px-3 py-2 cursor-pointer text-text-secondary">Query Params ({snapshot.params.length})</summary>
+        <div className="px-3 pb-3"><KeyValueRows rows={snapshot.params} onChange={(rows) => patch({ params: rows })} /></div>
       </details>
       <details className="rounded-lg border border-border/60">
         <summary className="px-3 py-2 cursor-pointer text-text-secondary">Body（JSON）</summary>
@@ -73,22 +107,22 @@ export default function InterfaceDataEditor({ value, onChange }: EditorProps) {
         </div>
       </details>
       <details className="rounded-lg border border-border/60">
-        <summary className="px-3 py-2 cursor-pointer text-text-secondary">变量提取 ({value.extract.length})</summary>
+        <summary className="px-3 py-2 cursor-pointer text-text-secondary">变量提取 ({extractRows.length})</summary>
         <div className="px-3 pb-3">
-          {value.extract.map((ex, i) => (
+          {extractRows.map((ex, i) => (
             <div key={i} className="flex gap-2 mb-1.5">
-              <TextInput value={ex.variable} onChange={(e) => patch({ extract: value.extract.map((x, j) => j === i ? { ...x, variable: e.target.value } : x) })} placeholder="变量名" className="!py-1.5" />
-              <TextInput value={ex.path} onChange={(e) => patch({ extract: value.extract.map((x, j) => j === i ? { ...x, path: e.target.value } : x) })} placeholder="JSON 路径如 data.token" className="font-mono !py-1.5" />
-              <button onClick={() => patch({ extract: value.extract.filter((_, j) => j !== i) })} className="p-1.5 text-text-tertiary hover:text-danger"><Trash2 className="w-3.5 h-3.5" /></button>
+              <TextInput value={ex.variable} onChange={(e) => setExtractRows(extractRows.map((x, j) => j === i ? { ...x, variable: e.target.value } : x))} placeholder="变量名" className="!py-1.5" />
+              <TextInput value={ex.path} onChange={(e) => setExtractRows(extractRows.map((x, j) => j === i ? { ...x, path: e.target.value } : x))} placeholder="JSON 路径如 data.token" className="font-mono !py-1.5" />
+              <button onClick={() => setExtractRows(extractRows.filter((_, j) => j !== i))} className="p-1.5 text-text-tertiary hover:text-danger"><Trash2 className="w-3.5 h-3.5" /></button>
             </div>
           ))}
-          <button onClick={() => patch({ extract: [...value.extract, { variable: "", path: "" }] })} className="flex items-center gap-1 text-[11px] text-text-tertiary hover:text-accent"><Plus className="w-3 h-3" /> 添加提取</button>
+          <button onClick={() => setExtractRows([...extractRows, { variable: "", path: "" }])} className="flex items-center gap-1 text-[11px] text-text-tertiary hover:text-accent"><Plus className="w-3 h-3" /> 添加提取</button>
         </div>
       </details>
       <details className="rounded-lg border border-border/60">
-        <summary className="px-3 py-2 cursor-pointer text-text-secondary">断言 validators ({value.validators.length})</summary>
+        <summary className="px-3 py-2 cursor-pointer text-text-secondary">断言 validators ({snapshot.validators.length})</summary>
         <div className="px-3 pb-3">
-          <TextArea value={JSON.stringify(value.validators, null, 2)} onChange={(e) => { try { patch({ validators: JSON.parse(e.target.value || "[]") }); } catch { /* 保留旧值 */ } }} rows={4} />
+          <TextArea value={JSON.stringify(snapshot.validators, null, 2)} onChange={(e) => { try { patch({ validators: JSON.parse(e.target.value || "[]") }); } catch { /* 保留旧值 */ } }} rows={4} />
           <p className="mt-1 text-[10px] text-text-tertiary">格式：[{"{"}"eq": ["status_code", 200]{"}"}] 或 [{"{"}"eq": ["data.id", 1]{"}"}]</p>
         </div>
       </details>
@@ -100,10 +134,10 @@ export default function InterfaceDataEditor({ value, onChange }: EditorProps) {
       </details>
       <div className="grid grid-cols-2 gap-3">
         <label className="block"><span className="block mb-1 text-text-secondary">前置脚本 setup_hooks（每行一条）</span>
-          <TextArea value={hooksText(value.setupHooks)} onChange={(e) => patch({ setupHooks: e.target.value.split("\n").filter(Boolean) })} rows={2} />
+          <TextArea value={hooksText(snapshot.setupHooks)} onChange={(e) => patch({ setupHooks: e.target.value.split("\n").filter(Boolean) })} rows={2} />
         </label>
         <label className="block"><span className="block mb-1 text-text-secondary">后置脚本 teardown_hooks（每行一条）</span>
-          <TextArea value={hooksText(value.teardownHooks)} onChange={(e) => patch({ teardownHooks: e.target.value.split("\n").filter(Boolean) })} rows={2} />
+          <TextArea value={hooksText(snapshot.teardownHooks)} onChange={(e) => patch({ teardownHooks: e.target.value.split("\n").filter(Boolean) })} rows={2} />
         </label>
       </div>
     </div>
