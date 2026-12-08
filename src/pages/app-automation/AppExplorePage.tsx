@@ -7,6 +7,7 @@ import { Sparkles, Loader2, CheckCircle2, XCircle, Wand2 } from "lucide-react";
 import { autotestService } from "@/api/services";
 import { Field, TextInput, TextArea, Select, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
+import KbDocPicker, { KB_INSERT_MAX_CHARS } from "@/components/KbDocPicker";
 
 const LEVEL_COLOR: Record<string, string> = { P0: "text-danger", P1: "text-warning", P2: "text-accent", P3: "text-text-tertiary" };
 
@@ -20,6 +21,13 @@ export default function AppExplorePage({ projectId, defaultModuleId = "" }: { pr
   const [previewing, setPreviewing] = useState(false);
   const [applying, setApplying] = useState(false);
   const [plan, setPlan] = useState<any | null>(null);
+
+  // 从知识库引入需求文档作为探索上下文——追加到需求描述
+  const insertKbDoc = (title: string, content: string) => {
+    const clipped = content.length > KB_INSERT_MAX_CHARS ? content.slice(0, KB_INSERT_MAX_CHARS) + "\n…（已截断）" : content;
+    setRequirement((prev) => (prev.trim() ? `${prev}\n\n【参考文档：${title}】\n${clipped}` : `【参考文档：${title}】\n${clipped}`));
+    toast.success(`已引入「${title}」（${clipped.length} 字），已追加到需求描述`);
+  };
 
   const preview = async () => {
     if (!requirement.trim()) { toast.warning("请填写需求描述"); return; }
@@ -60,7 +68,10 @@ export default function AppExplorePage({ projectId, defaultModuleId = "" }: { pr
       <div className="rounded-lg border border-border/60 bg-bg-card p-4 space-y-3 shrink-0">
         <div className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="w-4 h-4 text-accent" />APP 探索来源</div>
         <Field label="需求描述" required hint="描述被测 App 的页面与交互，例如：启动 App 后在登录页输入用户名密码点击登录按钮，成功进入首页">
-          <TextArea value={requirement} onChange={(e) => setRequirement(e.target.value)} rows={4} placeholder="描述 App 页面结构、控件与期望交互…" />
+          <div className="space-y-1.5">
+            <div className="flex justify-end"><KbDocPicker projectId={projectId} onInsert={insertKbDoc} /></div>
+            <TextArea value={requirement} onChange={(e) => setRequirement(e.target.value)} rows={4} placeholder="描述 App 页面结构、控件与期望交互，或从知识库引入需求文档…" />
+          </div>
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="补充要求（可选）"><TextInput value={userHint} onChange={(e) => setUserHint(e.target.value)} placeholder="如：覆盖空输入提交、返回取消登录" /></Field>

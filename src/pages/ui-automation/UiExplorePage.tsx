@@ -7,6 +7,7 @@ import { Sparkles, Loader2, CheckCircle2, XCircle, FolderTree, Wand2 } from "luc
 import { autotestService } from "@/api/services";
 import { Field, TextInput, TextArea, Select, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
+import KbDocPicker, { KB_INSERT_MAX_CHARS } from "@/components/KbDocPicker";
 
 const LEVEL_COLOR: Record<string, string> = { P0: "text-danger", P1: "text-warning", P2: "text-accent", P3: "text-text-tertiary" };
 
@@ -19,6 +20,13 @@ export default function UiExplorePage({ projectId, defaultModuleId = "" }: { pro
   const [previewing, setPreviewing] = useState(false);
   const [applying, setApplying] = useState(false);
   const [plan, setPlan] = useState<any | null>(null);
+
+  // 从知识库引入需求文档作为探索上下文——追加到需求描述
+  const insertKbDoc = (title: string, content: string) => {
+    const clipped = content.length > KB_INSERT_MAX_CHARS ? content.slice(0, KB_INSERT_MAX_CHARS) + "\n…（已截断）" : content;
+    setRequirement((prev) => (prev.trim() ? `${prev}\n\n【参考文档：${title}】\n${clipped}` : `【参考文档：${title}】\n${clipped}`));
+    toast.success(`已引入「${title}」（${clipped.length} 字），已追加到需求描述`);
+  };
 
   const preview = async () => {
     if (!requirement.trim()) { toast.warning("请填写需求描述"); return; }
@@ -55,7 +63,10 @@ export default function UiExplorePage({ projectId, defaultModuleId = "" }: { pro
       <div className="rounded-lg border border-border/60 bg-bg-card p-4 space-y-3 shrink-0">
         <div className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="w-4 h-4 text-accent" />UI 探索来源</div>
         <Field label="需求描述" required hint="描述被测页面与交互流程，例如：登录页有用户名/密码输入框和登录按钮，输入 admin/123456 点击登录应进入首页并显示欢迎语">
-          <TextArea value={requirement} onChange={(e) => setRequirement(e.target.value)} rows={4} placeholder="描述页面结构、元素与期望交互…" />
+          <div className="space-y-1.5">
+            <div className="flex justify-end"><KbDocPicker projectId={projectId} onInsert={insertKbDoc} /></div>
+            <TextArea value={requirement} onChange={(e) => setRequirement(e.target.value)} rows={4} placeholder="描述页面结构、元素与期望交互，或从知识库引入需求文档…" />
+          </div>
         </Field>
         <div className="grid grid-cols-3 gap-3">
           <Field label="站点 baseUrl（可选）"><TextInput value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://…（页面 url 用相对路径）" className="font-mono" /></Field>

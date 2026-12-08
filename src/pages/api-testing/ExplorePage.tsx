@@ -7,6 +7,7 @@ import { Sparkles, Loader2, CheckCircle2, XCircle, FolderTree, Wand2 } from "luc
 import { autotestService } from "@/api/services";
 import { Field, TextInput, TextArea, Select, Button, PageHeader } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
+import KbDocPicker, { KB_INSERT_MAX_CHARS } from "@/components/KbDocPicker";
 
 const PRIORITY_COLOR: Record<string, string> = { P0: "text-danger", P1: "text-warning", P2: "text-accent", P3: "text-text-tertiary" };
 
@@ -21,8 +22,14 @@ export default function ExplorePage({ projectId }: { projectId: string }) {
   const [applying, setApplying] = useState(false);
   const [plan, setPlan] = useState<any | null>(null);
 
-  const preview = async () => {
-    if (!docUrl.trim() && !docContent.trim() && !useExisting) { toast.warning("请提供接口文档，或允许探索项目已有接口"); return; }
+  // 从知识库引入接口文档（Swagger/OpenAPI 等）作为解析源——覆盖粘贴框内容
+  const insertKbDoc = (title: string, content: string) => {
+    const clipped = content.length > KB_INSERT_MAX_CHARS ? content.slice(0, KB_INSERT_MAX_CHARS) + "\n…（已截断）" : content;
+    setDocContent(clipped);
+    toast.success(`已引入「${title}」（${clipped.length} 字）；请确认其为 Swagger/OpenAPI 等可解析格式`);
+  };
+
+  const preview = async () => {    if (!docUrl.trim() && !docContent.trim() && !useExisting) { toast.warning("请提供接口文档，或允许探索项目已有接口"); return; }
     setPreviewing(true);
     setPlan(null);
     try {
@@ -72,8 +79,11 @@ export default function ExplorePage({ projectId }: { projectId: string }) {
             <TextInput value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="留空则按接口清单自由设计" />
           </Field>
         </div>
-        <Field label="或粘贴接口文档内容（可选）">
-          <TextArea value={docContent} onChange={(e) => setDocContent(e.target.value)} rows={5} placeholder='粘贴 Swagger/OpenAPI/Postman 等导出 JSON…' className="font-mono" />
+        <Field label="或粘贴接口文档内容（可选，支持从知识库引入）">
+          <div className="space-y-1.5">
+            <div className="flex justify-end"><KbDocPicker projectId={projectId} onInsert={insertKbDoc} /></div>
+            <TextArea value={docContent} onChange={(e) => setDocContent(e.target.value)} rows={5} placeholder='粘贴 Swagger/OpenAPI/Postman 等导出 JSON，或点右上角从知识库引入…' className="font-mono" />
+          </div>
         </Field>
         <div className="flex items-center gap-5 flex-wrap text-xs">
           <label className="flex items-center gap-1.5 cursor-pointer">
