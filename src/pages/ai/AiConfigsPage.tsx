@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw, PlugZap } from "lucide-react";
 import { autotestService } from "@/api/services";
 import { confirmAction } from "@/components/ConfirmDialog";
@@ -65,6 +65,10 @@ export default function AiConfigsPage({ projectId, initialTab = "llm" }: { proje
   const [testing, setTesting] = useState<string | null>(null);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [fetchingModels, setFetchingModels] = useState(false);
+  // 模型候选下拉（自定义 combobox：datalist 在 Chrome 下空值点击不弹候选，改自绘下拉保证点击可选）
+  const [modelOpen, setModelOpen] = useState(false);
+  const [modelFilter, setModelFilter] = useState("");
+  const modelBoxRef = useRef<HTMLDivElement>(null);
   const [templateOpen, setTemplateOpen] = useState(false);
 
   const fields = tab === "llm" ? llmFields : promptFields;
@@ -143,10 +147,27 @@ export default function AiConfigsPage({ projectId, initialTab = "llm" }: { proje
       const models = res.data?.models || [];
       if (!models.length) { toast.warning("该服务未返回任何模型"); return; }
       setModelOptions(models);
-      toast.success(`获取到 ${models.length} 个模型，点击模型输入框可选择`);
+      setModelFilter("");
+      setModelOpen(true); // 获取成功后直接展开候选下拉，免去再点一次输入框
+      toast.success(`获取到 ${models.length} 个模型，点击模型名即可选择`);
     } finally {
       setFetchingModels(false);
     }
+  };
+
+  // 点击下拉区域外关闭（不依赖 input blur，避免先于候选项 click 触发）
+  useEffect(() => {
+    if (!modelOpen) return;
+    const onDoc = (e: MouseEvent) => {
+      if (modelBoxRef.current && !modelBoxRef.current.contains(e.target as Node)) setModelOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [modelOpen]);
+
+  const pickModel = (m: string) => {
+    setForm((prev) => ({ ...prev, model: m }));
+    setModelOpen(false);
   };
   const remove = async (row: any) => {
     const label = tab === "llm" ? "LLM 配置" : "提示词";
@@ -256,16 +277,38 @@ export default function AiConfigsPage({ projectId, initialTab = "llm" }: { proje
                     {(f.options || []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </Select>
                 ) : f.key === "model" && tab === "llm" ? (
-                  <div className="flex gap-2">
-                    <TextInput
-                      list="llm-model-options"
-                      value={form[f.key] ?? ""}
-                      onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
-                      placeholder={modelOptions.length ? "点击右侧「获取」后可下拉选择，或手动输入" : (f.placeholder || "")}
-                    />
-                    <datalist id="llm-model-options">
-                      {modelOptions.map((m) => <option key={m} value={m} />)}
-                    </datalist>
+                  <div className="relative flex gap-2" ref={modelBoxRef}>
+                    <div className="relative min-w-0 flex-1">
+                      <TextInput
+                        value={form[f.key] ?? ""}
+                        onChange={(e) => { setForm({ ...form, [f.key]: e.target.value }); setModelFilter(e.target.value); }}
+                        onFocus={() => { if (modelOptions.length) { setModelFilter(""); setModelOpen(true); } }}
+                        placeholder={modelOptions.length ? "点击输入框下拉选择，或手动输入" : (f.placeholder || "")}
+                      />
+                      {modelOpen && modelOptions.length > 0 && (
+                        <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-auto rounded-lg border border-border bg-bg-card shadow-xl">
+                          <div className="sticky top-0 border-b border-border/60 bg-bg-card p-1.5">
+                            <input
+                              value={modelFilter}
+                              onChange={(e) => setModelFilter(e.target.value)}
+                              placeholder="输入关键字过滤…"
+                              autoFocus
+                              className="w-full rounded bg-bg-elevated px-2 py-1 text-xs text-text outline-none focus:ring-1 focus:ring-accent/30"
+                            />
+                          </div>
+                          {modelOptions.filter((m) => m.toLowerCase().includes(modelFilter.toLowerCase())).map((m) => (
+                            <button key={m} type="button" onClick={() => pickModel(m)}
+                              className={`block w-full truncate px-2.5 py-1.5 text-left text-xs transition-colors ${form[f.key] === m ? "bg-accent/15 text-accent" : "text-text-secondary hover:bg-accent/10 hover:text-accent"}`}
+                              title={m}>
+                              {m}
+                            </button>
+                          ))}
+                          {modelOptions.filter((m) => m.toLowerCase().includes(modelFilter.toLowerCase())).length === 0 && (
+                            <div className="px-2.5 py-2 text-xs text-text-tertiary">无匹配模型（可直接手动输入）</div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                     <Button variant="secondary" className="!py-2 !px-3 shrink-0" onClick={() => void fetchModelList()} loading={fetchingModels} title="从 API 地址获取可用模型列表">
                       获取
                     </Button>
