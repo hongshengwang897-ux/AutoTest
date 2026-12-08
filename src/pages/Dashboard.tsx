@@ -159,24 +159,48 @@ function StatusDistributionChart({ data, total }: StatusDistributionChartProps) 
         </div>
         <span className="text-xs text-text-tertiary">共 {total} 条</span>
       </div>
-      <ResponsiveContainer width="100%" height={200}>
-        <PieChart>
-          <Pie
-            data={data}
-            cx="40%"
-            cy="50%"
-            innerRadius={48}
-            outerRadius={72}
-            paddingAngle={2}
-            dataKey="value"
-            label={({ name, percent }) => `${name} ${Math.round(percent * 100)}%`}
-            labelLine={false}
-          >
-            {data.map((_, index) => <Cell key={index} fill={data[index].color} />)}
-          </Pie>
-          <Tooltip content={chartTooltip} />
-        </PieChart>
-      </ResponsiveContainer>
+      <div className="flex flex-wrap items-center gap-6">
+        {/* 环形图：标签移到右侧图例，避免贴边裁切；环中心显示总数 */}
+        <div className="relative h-[180px] w-[180px] shrink-0">
+          <ResponsiveContainer width="100%" height="100%">
+            <PieChart>
+              <Pie
+                data={data}
+                cx="50%"
+                cy="50%"
+                innerRadius={52}
+                outerRadius={76}
+                paddingAngle={2}
+                dataKey="value"
+                labelLine={false}
+                label={false}
+              >
+                {data.map((_, index) => <Cell key={index} fill={data[index].color} />)}
+              </Pie>
+              <Tooltip content={chartTooltip} />
+            </PieChart>
+          </ResponsiveContainer>
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div className="text-center">
+              <div className="text-lg font-semibold leading-tight text-text">{total}</div>
+              <div className="text-[10px] text-text-tertiary">总执行</div>
+            </div>
+          </div>
+        </div>
+        <ul className="min-w-0 flex-1 space-y-2">
+          {data.map((item) => {
+            const percent = total > 0 ? Math.round((item.value / total) * 100) : 0;
+            return (
+              <li key={item.name} className="flex items-center gap-2 text-xs">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
+                <span className="min-w-0 flex-1 truncate text-text-secondary">{item.name}</span>
+                <span className="font-medium text-text">{item.value}</span>
+                <span className="w-10 text-right text-text-tertiary">{percent}%</span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </div>
   );
 }
