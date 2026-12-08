@@ -127,7 +127,7 @@ export default function ExplorePage({ projectId }: { projectId: string }) {
         <div className="rounded-lg border border-border/60 bg-bg-card p-4 space-y-3">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-2 text-sm font-semibold"><FolderTree className="w-4 h-4 text-accent" />探索计划
-              <span className="text-xs font-normal text-text-tertiary">{plan.caseCount} 用例 / {plan.stepCount} 步骤 · 来源：{plan.source?.fromDoc ? `文档（${plan.source.sourceType}）` : "项目已有接口"}</span>
+              <span className="text-xs font-normal text-text-tertiary">{plan.caseCount} 用例 / {plan.stepCount} 步骤 · 来源：{plan.source?.freeform ? "自由格式文档（LLM 自行补全请求）" : plan.source?.fromDoc ? `文档（${plan.source.sourceType}）` : "项目已有接口"}</span>
             </div>
             <Button onClick={() => void apply()} loading={applying} className="!py-2 !px-4"><CheckCircle2 className="w-4 h-4" /> 应用到项目</Button>
           </div>

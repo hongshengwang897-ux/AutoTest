@@ -76,7 +76,7 @@ function existingInterfacesAsSource(projectId: string): ImportedInterface[] {
 
 /** 解析探索数据源：优先文档（URL / 粘贴内容），否则项目既有接口 */
 async function resolveSource(projectId: string, docContent?: string, docUrl?: string, useExisting?: boolean):
-  Promise<{ items: ImportedInterface[]; sourceType: ImportSourceType | null; content: string; fromDoc: boolean }> {
+  Promise<{ items: ImportedInterface[]; sourceType: ImportSourceType | null; content: string; fromDoc: boolean; freeformDoc?: string }> {
   let content = String(docContent || "").trim();
   if (docUrl) {
     const { fetch } = await import("undici");
@@ -86,9 +86,11 @@ async function resolveSource(projectId: string, docContent?: string, docUrl?: st
   }
   if (content) {
     const sourceType = detectImportType(content);
-    if (!sourceType) throw new Error("无法识别文档格式（支持 Swagger/OpenAPI/Postman/HAR/Insomnia/apiDoc 的 JSON）");
-    const items = parseApiDocument(content, sourceType);
-    if (!items.length) throw new Error("文档中未解析出任何接口");
+    const items = sourceType ? parseApiDocument(content, sourceType) : [];
+    if (!sourceType || items.length === 0) {
+      // 降级：自然语言/自由格式的接口文档（如知识库中的 Word/Markdown 描述）——全文交给 LLM 自行补全 method+url
+      return { items: [], sourceType: null, content, fromDoc: true, freeformDoc: content };
+    }
     return { items, sourceType, content, fromDoc: true };
   }
   if (useExisting === false) throw new Error("请提供接口文档（URL 或粘贴内容），或允许探索项目已有接口");
@@ -230,8 +232,17 @@ router.post("/preview", async (req, res) => {
 
     const skill = resolveSkillDirective(db, String(req.body?.skillId || ""));
     const skillBlock = skill ? `\n\n【用户选择的技能指令：${skill.name}】\n请在设计探索计划时遵循以下技能要求：\n${skill.content}` : "";
-    const plan = await llmJson(db, projectId, SYSTEM_PROMPT,
-      `接口清单（共 ${source.items.length} 个）：\n${JSON.stringify(compactInterfaces(source.items), null, 1)}\n\n探索目标（可空）：${String(goal || "无，按接口清单自由设计")}\n期望用例数量：约 ${want} 个（不超过 ${want}）${skillBlock}`);
+
+    // 两种来源模式：机器可解析清单（步骤 ref 引用清单） / 自然语言文档全文（LLM 自行补全 method+url）
+    let plan: Row;
+    if (source.freeformDoc) {
+      const docText = source.freeformDoc.slice(0, 30000);
+      plan = await llmJson(db, projectId, SYSTEM_PROMPT,
+        `参考接口文档（自然语言格式，非机器可解析清单）——请基于文档描述自行补全每个步骤的 method 与 url（无需 ref 匹配接口清单）：\n${docText}\n\n探索目标（可空）：${String(goal || "无，按文档内容自由设计")}\n期望用例数量：约 ${want} 个（不超过 ${want}）${skillBlock}`);
+    } else {
+      plan = await llmJson(db, projectId, SYSTEM_PROMPT,
+        `接口清单（共 ${source.items.length} 个）：\n${JSON.stringify(compactInterfaces(source.items), null, 1)}\n\n探索目标（可空）：${String(goal || "无，按接口清单自由设计")}\n期望用例数量：约 ${want} 个（不超过 ${want}）${skillBlock}`);
+    }
 
     const cases: any[] = Array.isArray(plan.cases) ? plan.cases.slice(0, MAX_CASES) : [];
     if (!cases.length) throw new Error("模型未产出任何用例");
@@ -275,7 +286,7 @@ router.post("/preview", async (req, res) => {
     res.json({
       summary: String(plan.summary || ""),
       suggestedModules: Array.isArray(plan.modules) ? plan.modules.map(String).slice(0, 12) : [],
-      source: { count: source.items.length, fromDoc: source.fromDoc, sourceType: source.sourceType },
+      source: { count: source.items.length, fromDoc: source.fromDoc, sourceType: source.sourceType, freeform: !!source.freeformDoc },
       cases: enriched,
       caseCount: enriched.length,
       stepCount: enriched.reduce((sum, c) => sum + c.stepCount, 0),
