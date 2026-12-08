@@ -50,8 +50,10 @@ interface GeneratedPlan {
 
 /** 取项目可用的 LLM 配置（is_active=1 取第一条，与 ai.ts activeConfig 一致） */
 function activeLlmConfig(db: DatabaseSync, projectId: string): Row | null {
-  const rows = db.prepare("SELECT * FROM ai_llm_configs WHERE project_id=? ORDER BY created_at ASC").all(projectId) as Row[];
-  return rows.find((r) => Number(r.is_active) === 1) || null;
+  // entityStore 展开为 camelCase（apiUrl/apiKey/model）——直接 SQL 返回的是 snake 原始行（api_url），读 apiUrl 会永远为空
+  const store = createEntityStore(db, "ai_llm_configs");
+  const items = store.list(projectId).items as Row[];
+  return items.find((c) => c.isActive === true || c.isActive === 1) || null;
 }
 
 /** 功能用例行 + 步骤 → AI 生成提示词 */

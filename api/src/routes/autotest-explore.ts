@@ -14,6 +14,7 @@ import { chatComplete, buildChatMessages } from "../ai/llm-client.js";
 import { parseModelJson } from "./ai-orchestrator.js";
 import { detectImportType, parseApiDocument, stripBaseUrl, type ImportedInterface, type ImportSourceType } from "../api-doc-parsers.js";
 import { createCaseStore } from "./autotest-cases.js";
+import { createEntityStore } from "./autotest-api-store.js";
 
 type Row = Record<string, any>;
 
@@ -23,8 +24,10 @@ const MAX_CASES = 20;
 const MAX_STEPS_PER_CASE = 20;
 
 function activeLlm(db: DatabaseSync, projectId: string): Row | null {
-  const rows = db.prepare("SELECT * FROM ai_llm_configs WHERE project_id=? ORDER BY created_at ASC").all(projectId) as Row[];
-  return rows.find((r) => Number(r.is_active) === 1) || null;
+  // entityStore 展开为 camelCase（apiUrl/apiKey/model）——直接 SQL 返回的是 snake 原始行（api_url），读 apiUrl 会永远为空
+  const store = createEntityStore(db, "ai_llm_configs");
+  const items = store.list(projectId).items as Row[];
+  return items.find((c) => c.isActive === true || c.isActive === 1) || null;
 }
 
 async function llmJson(db: DatabaseSync, projectId: string, system: string, prompt: string): Promise<Row> {
