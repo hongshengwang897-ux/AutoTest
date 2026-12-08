@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { Sparkles, Loader2, CheckCircle2, XCircle, FolderTree, Wand2 } from "lucide-react";
 import { autotestService } from "@/api/services";
-import { Field, TextInput, TextArea, Select, Button } from "@/components/ui/Form";
+import { Field, TextInput, TextArea, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import KbDocPicker, { KB_INSERT_MAX_CHARS } from "@/components/KbDocPicker";
 
@@ -15,7 +15,6 @@ export default function UiExplorePage({ projectId, defaultModuleId = "" }: { pro
   const [requirement, setRequirement] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [userHint, setUserHint] = useState("");
-  const [caseCount, setCaseCount] = useState(5);
   const [moduleId, setModuleId] = useState(defaultModuleId);
   const [previewing, setPreviewing] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -35,7 +34,7 @@ export default function UiExplorePage({ projectId, defaultModuleId = "" }: { pro
     try {
       const res = await autotestService.uiExplorePreview({
         projectId, requirement: requirement.trim(), baseUrl: baseUrl.trim() || undefined,
-        userHint: userHint.trim() || undefined, caseCount,
+        userHint: userHint.trim() || undefined,
       });
       if (!res.ok) { toast.error(res.error || "探索失败"); return; }
       setPlan(res.data);
@@ -71,16 +70,9 @@ export default function UiExplorePage({ projectId, defaultModuleId = "" }: { pro
         <div className="grid grid-cols-3 gap-3">
           <Field label="站点 baseUrl（可选）"><TextInput value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://…（页面 url 用相对路径）" className="font-mono" /></Field>
           <Field label="补充要求（可选）"><TextInput value={userHint} onChange={(e) => setUserHint(e.target.value)} placeholder="如：覆盖空用户名提交异常" /></Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="用例数量">
-              <Select value={String(caseCount)} onChange={(e) => setCaseCount(Number(e.target.value))}>
-                {[3, 5, 8, 10].map((n) => <option key={n} value={n}>{n}</option>)}
-              </Select>
-            </Field>
-            <Field label="归属模块" hint="留空为根级">
-              <TextInput value={moduleId} onChange={(e) => setModuleId(e.target.value)} placeholder="（可选模块 ID）" className="font-mono" />
-            </Field>
-          </div>
+          <Field label="归属模块" hint="留空为根级">
+            <TextInput value={moduleId} onChange={(e) => setModuleId(e.target.value)} placeholder="（可选模块 ID）" className="font-mono" />
+          </Field>
         </div>
         <div className="flex items-center justify-between">
           <p className="text-[11px] text-text-tertiary">需要先在「AI 能力 → LLM 配置」启用模型。探索计划不会直接落库，预览确认后一键应用。</p>

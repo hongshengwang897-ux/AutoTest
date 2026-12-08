@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { Sparkles, Loader2, CheckCircle2, XCircle, FolderTree, Wand2 } from "lucide-react";
 import { autotestService } from "@/api/services";
-import { Field, TextInput, TextArea, Select, Button, PageHeader } from "@/components/ui/Form";
+import { Field, TextInput, TextArea, Button, PageHeader } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import KbDocPicker, { KB_INSERT_MAX_CHARS } from "@/components/KbDocPicker";
 
@@ -16,7 +16,6 @@ export default function ExplorePage({ projectId }: { projectId: string }) {
   const [docContent, setDocContent] = useState("");
   const [useExisting, setUseExisting] = useState(true);
   const [goal, setGoal] = useState("");
-  const [caseCount, setCaseCount] = useState(6);
   const [importInterfaces, setImportInterfaces] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -35,7 +34,7 @@ export default function ExplorePage({ projectId }: { projectId: string }) {
     try {
       const res = await autotestService.explorePreview({
         projectId, docContent: docContent.trim() || undefined, docUrl: docUrl.trim() || undefined,
-        goal: goal.trim() || undefined, caseCount, useExisting,
+        goal: goal.trim() || undefined, useExisting,
       });
       if (!res.ok) { toast.error(res.error || "探索失败"); return; }
       setPlan(res.data);
@@ -94,12 +93,6 @@ export default function ExplorePage({ projectId }: { projectId: string }) {
             <input type="checkbox" className="w-3.5 h-3.5 accent-accent" checked={importInterfaces} onChange={(e) => setImportInterfaces(e.target.checked)} />
             落地时同时导入文档接口定义（自动创建模块与环境）
           </label>
-          <div className="flex items-center gap-1.5">
-            <span className="text-text-tertiary">用例数量</span>
-            <Select value={String(caseCount)} onChange={(e) => setCaseCount(Number(e.target.value))} className="!w-20 !py-1.5">
-              {[4, 6, 8, 12].map((n) => <option key={n} value={n}>{n}</option>)}
-            </Select>
-          </div>
           <span className="flex-1" />
           <Button onClick={() => void preview()} loading={previewing} className="!py-2 !px-4">
             {previewing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />} {previewing ? "探索中…" : "开始探索"}

@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { Sparkles, Loader2, CheckCircle2, XCircle, Wand2 } from "lucide-react";
 import { autotestService } from "@/api/services";
-import { Field, TextInput, TextArea, Select, Button } from "@/components/ui/Form";
+import { Field, TextInput, TextArea, Button } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import KbDocPicker, { KB_INSERT_MAX_CHARS } from "@/components/KbDocPicker";
 
@@ -14,7 +14,6 @@ const LEVEL_COLOR: Record<string, string> = { P0: "text-danger", P1: "text-warni
 export default function AppExplorePage({ projectId, defaultModuleId = "" }: { projectId: string; defaultModuleId?: string }) {
   const [requirement, setRequirement] = useState("");
   const [userHint, setUserHint] = useState("");
-  const [caseCount, setCaseCount] = useState(5);
   const [moduleId, setModuleId] = useState(defaultModuleId);
   const [createModule, setCreateModule] = useState(true);
   const [moduleName, setModuleName] = useState("");
@@ -35,7 +34,7 @@ export default function AppExplorePage({ projectId, defaultModuleId = "" }: { pr
     setPlan(null);
     try {
       const res = await autotestService.appAutomation.explorePreview({
-        projectId, requirement: requirement.trim(), userHint: userHint.trim() || undefined, caseCount,
+        projectId, requirement: requirement.trim(), userHint: userHint.trim() || undefined,
       });
       if (!res.ok) { toast.error(res.error || "探索失败"); return; }
       setPlan(res.data);
@@ -73,14 +72,7 @@ export default function AppExplorePage({ projectId, defaultModuleId = "" }: { pr
             <TextArea value={requirement} onChange={(e) => setRequirement(e.target.value)} rows={4} placeholder="描述 App 页面结构、控件与期望交互，或从知识库引入需求文档…" />
           </div>
         </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="补充要求（可选）"><TextInput value={userHint} onChange={(e) => setUserHint(e.target.value)} placeholder="如：覆盖空输入提交、返回取消登录" /></Field>
-          <Field label="用例数量">
-            <Select value={String(caseCount)} onChange={(e) => setCaseCount(Number(e.target.value))}>
-              {[3, 5, 8, 10].map((n) => <option key={n} value={n}>{n}</option>)}
-            </Select>
-          </Field>
-        </div>
+        <Field label="补充要求（可选）"><TextInput value={userHint} onChange={(e) => setUserHint(e.target.value)} placeholder="如：覆盖空输入提交、返回取消登录" /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="归属模块 ID（可选）" hint="留空可自动创建模块">
             <TextInput value={moduleId} onChange={(e) => setModuleId(e.target.value)} placeholder="（可选模块 ID）" className="font-mono" />
