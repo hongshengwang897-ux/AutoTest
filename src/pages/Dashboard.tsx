@@ -159,7 +159,7 @@ function StatusDistributionChart({ data, total }: StatusDistributionChartProps) 
         </div>
         <span className="text-xs text-text-tertiary">共 {total} 条</span>
       </div>
-      <div className="flex flex-wrap items-center gap-6">
+      <div className="flex flex-wrap items-center justify-center gap-10 py-2">
         {/* 环形图：标签移到右侧图例，避免贴边裁切；环中心显示总数 */}
         <div className="relative h-[180px] w-[180px] shrink-0">
           <ResponsiveContainer width="100%" height="100%">
@@ -187,15 +187,15 @@ function StatusDistributionChart({ data, total }: StatusDistributionChartProps) 
             </div>
           </div>
         </div>
-        <ul className="min-w-0 flex-1 space-y-2">
+        <ul className="shrink-0 space-y-3">
           {data.map((item) => {
             const percent = total > 0 ? Math.round((item.value / total) * 100) : 0;
             return (
-              <li key={item.name} className="flex items-center gap-2 text-xs">
+              <li key={item.name} className="flex items-center gap-2.5 text-xs">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
-                <span className="min-w-0 flex-1 truncate text-text-secondary">{item.name}</span>
-                <span className="font-medium text-text">{item.value}</span>
-                <span className="w-10 text-right text-text-tertiary">{percent}%</span>
+                <span className="w-9 text-text-secondary">{item.name}</span>
+                <span className="w-8 text-right font-medium tabular-nums text-text">{item.value}</span>
+                <span className="w-9 text-right tabular-nums text-text-tertiary">{percent}%</span>
               </li>
             );
           })}
