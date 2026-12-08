@@ -11,6 +11,7 @@ import {
   PlayCircle,
   Send,
   Server,
+  Smartphone,
   Timer,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -36,6 +37,7 @@ import StatCard from "@/components/StatCard";
 import StatusBadge from "@/components/StatusBadge";
 import {
   apiTestsService,
+  autotestService,
   casesService,
   environmentsService,
   performanceTestsService,
@@ -50,8 +52,10 @@ import type {
   PerformanceRun,
   PerformanceScenario,
 } from "@/api/services";
+import { useProjectStore } from "@/store/projectStore";
+import type { AppDevice, AppExecution, AppInfo, AppTestcase } from "@/types/autotest";
 
-type DashboardModule = "ui" | "api" | "performance";
+type DashboardModule = "ui" | "api" | "app" | "performance";
 
 /* ─── Chart helpers ─── */
 
@@ -258,6 +262,7 @@ interface ModuleOption {
 const moduleOptions: ModuleOption[] = [
   { key: "ui", label: "UI 自动化", description: "浏览器用例", icon: MonitorCheck, activeClass: "border-blue-500 text-blue-500 bg-blue-500/10", iconClass: "text-blue-500" },
   { key: "api", label: "接口测试", description: "请求与集合", icon: Braces, activeClass: "border-violet-500 text-violet-500 bg-violet-500/10", iconClass: "text-violet-500" },
+  { key: "app", label: "APP 测试", description: "移动端用例", icon: Smartphone, activeClass: "border-emerald-500 text-emerald-500 bg-emerald-500/10", iconClass: "text-emerald-500" },
   { key: "performance", label: "性能测试", description: "压测与指标", icon: Gauge, activeClass: "border-orange-500 text-orange-500 bg-orange-500/10", iconClass: "text-orange-500" },
 ];
 
@@ -578,10 +583,109 @@ function PerformanceDashboard({ scenarios, runs }: PerformanceDashboardProps) {
   );
 }
 
+/* ─── APP Dashboard ─── */
+
+interface AppDashboardProps {
+  cases: AppTestcase[];
+  executions: AppExecution[];
+  devices: AppDevice[];
+  apps: AppInfo[];
+}
+
+function AppDashboard({ cases, executions, devices, apps }: AppDashboardProps) {
+  const passed = executions.filter((execution) => execution.status === "success").length;
+  const failed = executions.filter((execution) => execution.status === "failed").length;
+  const passRate = executions.length > 0 ? Math.round((passed / executions.length) * 100) : 0;
+  const caseName = new Map(cases.map((item) => [item.id, item.name]));
+  const onlineDevices = devices.filter((device) => device.isOnline).length;
+
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <StatCard title="APP 用例" value={cases.length} icon={Smartphone} accentColor="accent" />
+        <StatCard title="执行记录" value={executions.length} icon={PlayCircle} accentColor="warning" />
+        <StatCard title="通过率" value={`${passRate}%`} icon={CheckCircle} accentColor="success" />
+        <StatCard title="失败记录" value={failed} icon={AlertTriangle} accentColor="danger" />
+      </div>
+
+      <div className="card min-w-0 overflow-hidden p-5">
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Smartphone className="h-4 w-4 text-emerald-500" />
+            <h3 className="text-sm font-semibold">最近 APP 执行</h3>
+            <span className="rounded bg-bg-elevated px-2 py-0.5 text-[10px] text-text-tertiary">在线设备 {onlineDevices}/{devices.length}</span>
+          </div>
+          <Link to="/app-automation" className="text-xs text-emerald-500 hover:opacity-70">
+            查看全部 →
+          </Link>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] text-sm">
+            <thead>
+              <tr className="border-b border-border/60 text-left text-xs text-text-tertiary">
+                <th className="px-3 py-2 font-medium">用例</th>
+                <th className="px-3 py-2 font-medium">状态</th>
+                <th className="px-3 py-2 text-right font-medium">步骤</th>
+                <th className="px-3 py-2 text-right font-medium">耗时</th>
+                <th className="px-3 py-2 text-right font-medium">执行时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              {executions.slice(0, 8).map((execution) => {
+                const steps = execution.stepResults || [];
+                const stepPassed = steps.filter((step) => step.status === "success").length;
+                return (
+                  <tr key={execution.id} className="border-b border-border/30 last:border-0">
+                    <td className="max-w-64 truncate px-3 py-3 font-medium">{caseName.get(execution.testcaseId) || execution.testcaseId}</td>
+                    <td className="px-3 py-3"><StatusBadge status={execution.status} size="sm" /></td>
+                    <td className="px-3 py-3 text-right text-text-secondary">{steps.length > 0 ? `${stepPassed}/${steps.length}` : "-"}</td>
+                    <td className="px-3 py-3 text-right text-text-secondary">{execution.duration ? `${(execution.duration / 1000).toFixed(1)}s` : "-"}</td>
+                    <td className="px-3 py-3 text-right text-xs text-text-tertiary">{formatTime(execution.startTime)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {executions.length === 0 && <div className="py-12 text-center text-sm text-text-tertiary">暂无 APP 自动化执行记录</div>}
+        </div>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <div className="card p-5">
+          <div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><FileCode className="h-4 w-4 text-emerald-500" /><h3 className="text-sm font-semibold">应用</h3></div><Link to="/app-automation" className="text-xs text-emerald-500 hover:opacity-70">管理 →</Link></div>
+          <div className="grid gap-3 md:grid-cols-2">
+            {apps.length === 0 && <p className="py-4 text-center text-xs text-text-tertiary">暂无应用</p>}
+            {apps.slice(0, 8).map((app) => (
+              <div key={app.id} className="rounded-lg border border-border/50 p-3">
+                <div className="flex items-center justify-between gap-3"><span className="min-w-0 truncate text-sm font-medium">{app.name}</span><StatusBadge status={app.isActive ? "active" : "inactive"} size="sm" /></div>
+                <div className="mt-2 truncate font-mono text-[11px] text-text-tertiary">{app.platform} · {app.packageName || "（未设置包名）"}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="card p-5">
+          <div className="mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><Server className="h-4 w-4 text-emerald-500" /><h3 className="text-sm font-semibold">设备</h3></div><Link to="/app-automation" className="text-xs text-emerald-500 hover:opacity-70">管理 →</Link></div>
+          <div className="grid gap-3 md:grid-cols-2">
+            {devices.length === 0 && <p className="py-4 text-center text-xs text-text-tertiary">暂无设备</p>}
+            {devices.slice(0, 8).map((device) => (
+              <div key={device.id} className="rounded-lg border border-border/50 p-3">
+                <div className="flex items-center justify-between gap-3"><span className="min-w-0 truncate text-sm font-medium">{device.name}</span><StatusBadge status={device.isOnline ? "active" : "inactive"} size="sm" /></div>
+                <div className="mt-2 truncate text-[11px] text-text-tertiary">{device.platform} · {device.osVersion || "-"} · {device.deviceType === "emulator" ? "模拟器" : "真机"}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedModule = searchParams.get("type");
-  const activeModule: DashboardModule = requestedModule === "api" || requestedModule === "performance" ? requestedModule : "ui";
+  const activeModule: DashboardModule = requestedModule === "api" || requestedModule === "app" || requestedModule === "performance" ? requestedModule : "ui";
+  const projectId = useProjectStore((state) => state.currentProjectId);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [caseGroups, setCaseGroups] = useState<Record<string, number>>({});
   const [environments, setEnvironments] = useState<EnvironmentItem[]>([]);
@@ -590,6 +694,10 @@ export default function Dashboard() {
   const [collectionRuns, setCollectionRuns] = useState<ApiCollectionRun[]>([]);
   const [performanceScenarios, setPerformanceScenarios] = useState<PerformanceScenario[]>([]);
   const [performanceRuns, setPerformanceRuns] = useState<PerformanceRun[]>([]);
+  const [appCases, setAppCases] = useState<AppTestcase[]>([]);
+  const [appExecutions, setAppExecutions] = useState<AppExecution[]>([]);
+  const [appDevices, setAppDevices] = useState<AppDevice[]>([]);
+  const [appApps, setAppApps] = useState<AppInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
 
@@ -605,9 +713,15 @@ export default function Dashboard() {
         apiTestsService.listCollectionRuns({ limit: 100 }),
         performanceTestsService.listScenarios(),
         performanceTestsService.listRuns({ limit: 100 }),
+        // APP 数据按项目隔离：未选项目时跳过（避免 400）
+        projectId ? autotestService.appAutomation.testcases.list({ projectId }) : Promise.resolve({ ok: false as const, data: { items: [] as AppTestcase[] } }),
+        projectId ? autotestService.appAutomation.executions.list({ projectId }) : Promise.resolve({ ok: false as const, data: { items: [] as AppExecution[] } }),
+        projectId ? autotestService.appAutomation.devices.list(projectId) : Promise.resolve({ ok: false as const, data: { items: [] as AppDevice[] } }),
+        projectId ? autotestService.appAutomation.apps.list(projectId) : Promise.resolve({ ok: false as const, data: { items: [] as AppInfo[] } }),
       ]);
       if (cancelled) return;
-      const [statsResult, casesResult, environmentsResult, apiCasesResult, apiExecutionsResult, collectionRunsResult, scenariosResult, performanceRunsResult] = results;
+      const [statsResult, casesResult, environmentsResult, apiCasesResult, apiExecutionsResult, collectionRunsResult, scenariosResult, performanceRunsResult,
+        appCasesResult, appExecutionsResult, appDevicesResult, appAppsResult] = results;
       if (statsResult.ok) setStats(statsResult.data);
       if (casesResult.ok) {
         const groups: Record<string, number> = {};
@@ -623,6 +737,10 @@ export default function Dashboard() {
       if (collectionRunsResult.ok) setCollectionRuns(collectionRunsResult.data.items);
       if (scenariosResult.ok) setPerformanceScenarios(scenariosResult.data.items);
       if (performanceRunsResult.ok) setPerformanceRuns(performanceRunsResult.data.items);
+      if (appCasesResult.ok) setAppCases(appCasesResult.data.items || []);
+      if (appExecutionsResult.ok) setAppExecutions(appExecutionsResult.data.items || []);
+      if (appDevicesResult.ok) setAppDevices(appDevicesResult.data.items || []);
+      if (appAppsResult.ok) setAppApps(appAppsResult.data.items || []);
       // stats 是页面主数据；失败时进入错误态而不是永远骨架屏
       if (!statsResult.ok) {
         setLoadError(statsResult.error || "加载统计数据失败");
@@ -632,7 +750,7 @@ export default function Dashboard() {
     }
     void load();
     return () => { cancelled = true; };
-  }, []);
+  }, [projectId]);
 
   if (loadError && !stats) {
     return (
@@ -657,6 +775,7 @@ export default function Dashboard() {
       <div role="tabpanel">
         {activeModule === "ui" && <UiDashboard stats={stats} caseGroups={caseGroups} environments={environments} />}
         {activeModule === "api" && <ApiDashboard cases={apiCases} executions={apiExecutions} collectionRuns={collectionRuns} />}
+        {activeModule === "app" && <AppDashboard cases={appCases} executions={appExecutions} devices={appDevices} apps={appApps} />}
         {activeModule === "performance" && <PerformanceDashboard scenarios={performanceScenarios} runs={performanceRuns} />}
       </div>
     </div>
