@@ -120,7 +120,7 @@ export default function AiConfigsPage({ projectId, initialTab = "llm" }: { proje
   const testConfig = async (row: any) => {
     setTesting(row.id);
     try {
-      const res = await autotestService.testAiConfig(row.id);
+      const res = await autotestService.testAiConfig(row.id, projectId);
       if (!res.ok || res.data?.ok === false) {
         toast.error(res.error || res.data?.error || "连接测试失败");
         return;

@@ -132,7 +132,9 @@ router.delete("/configs/:id", (req, res) => {
 
 /** POST /configs/:id/test — 用一条极简消息验证配置连通性（不落库） */
 router.post("/configs/:id/test", async (req, res) => {
-  const item = configs.get(pid(req), req.params.id);
+  const projectId = pid(req);
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  const item = configs.get(projectId, req.params.id);
   if (!item) { res.status(404).json({ error: "not found" }); return; }
   if (!item.apiKey) { res.status(400).json({ error: "该配置未填写 API Key" }); return; }
   try {

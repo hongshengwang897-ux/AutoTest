@@ -326,9 +326,9 @@ export const autotestService = {
       API.ai.generateTestcase, { ...payload, preview: false },
     );
   },
-  /** 测试 LLM 配置连通性 */
-  testAiConfig(id: string) {
-    return post<{ ok: boolean; model?: string; content?: string; tokensUsed?: number; error?: string }>(API.ai.configTest(id), {});
+  /** 测试 LLM 配置连通性（必须带 projectId：后端按项目隔离取配置） */
+  testAiConfig(id: string, projectId: string) {
+    return post<{ ok: boolean; model?: string; content?: string; tokensUsed?: number; error?: string }>(API.ai.configTest(id), { projectId });
   },
   /** 获取 OpenAI 兼容模型列表（传 id 可沿用已存密钥） */
   fetchAiModels(payload: { id?: string; apiUrl?: string; apiKey?: string; projectId?: string }) {
