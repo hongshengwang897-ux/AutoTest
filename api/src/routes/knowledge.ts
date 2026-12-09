@@ -25,10 +25,19 @@ const DOC_TYPES = ["txt", "md", "csv", "json", "html", "docx", "pdf", "url"] as 
 
 /** 上传文件大小上限（base64 前的原始字节数） */
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-const UPLOAD_EXTS = ["md", "markdown", "txt", "csv", "json", "html", "htm", "docx", "pdf"] as const;
+// FIX-KB-UPLOAD：补齐 Excel(.xlsx)/PPT(.pptx) 解析（弹窗宣称支持 Excel/PPT，此前白名单没有——用户按引导上传必报错）
+const UPLOAD_EXTS = ["md", "markdown", "txt", "csv", "json", "html", "htm", "docx", "xlsx", "pptx", "pdf"] as const;
 
 function decodeEntities(s: string): string {
   return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+}
+
+/** XML 数字/命名实体解码（xlsx/pptx 提取的文本需要） */
+function decodeXmlEntities(s: string): string {
+  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&amp;/g, "&");
 }
 
 /** docx 即 zip：抽取 word/document.xml 文本（段落换行、去标签、实体解码） */
@@ -46,6 +55,71 @@ function extractDocxText(buf: Buffer): string {
   ).replace(/\n{3,}/g, "\n\n").trim();
 }
 
+/** xlsx 即 zip：sharedStrings 字符串表 + 各 worksheet 按行提取（行内 tab、行间换行、多 sheet 空行分隔） */
+function extractXlsxText(buf: Buffer): string {
+  const zip = new AdmZip(buf);
+  const shared: string[] = [];
+  const ssEntry = zip.getEntry("xl/sharedStrings.xml");
+  if (ssEntry) {
+    const xml = ssEntry.getData().toString("utf8");
+    for (const m of xml.matchAll(/<si[^>]*>([\s\S]*?)<\/si>/g)) {
+      const texts = [...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]);
+      shared.push(decodeXmlEntities(texts.join("")));
+    }
+  }
+  const sheetEntries = zip.getEntries()
+    .filter((e) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(e.entryName))
+    .sort((a, b) => {
+      const na = Number(a.entryName.match(/(\d+)/)?.[1] || 0);
+      const nb = Number(b.entryName.match(/(\d+)/)?.[1] || 0);
+      return na - nb;
+    });
+  if (!sheetEntries.length) throw new Error("xlsx 中未找到工作表（xl/worksheets/sheetN.xml），可能不是有效的 Excel 文档");
+  const parts: string[] = [];
+  sheetEntries.forEach((entry, idx) => {
+    const xml = entry.getData().toString("utf8");
+    const lines: string[] = [];
+    for (const rowM of xml.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)) {
+      const cells: string[] = [];
+      for (const cellM of rowM[1].matchAll(/<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const attrs = cellM[1] || "";
+        const body = cellM[2] || "";
+        const vM = body.match(/<v>([\s\S]*?)<\/v>/);
+        const inlineM = body.match(/<is>[\s\S]*?<t[^>]*>([\s\S]*?)<\/t>/);
+        let value = "";
+        if (/t="s"/.test(attrs) && vM) value = shared[Number(vM[1])] ?? "";
+        else if (inlineM) value = inlineM[1];
+        else if (vM) value = vM[1];
+        const trimmed = decodeXmlEntities(value).trim();
+        if (trimmed) cells.push(trimmed);
+      }
+      if (cells.length) lines.push(cells.join("\t"));
+    }
+    if (lines.length) parts.push((sheetEntries.length > 1 ? `--- Sheet${idx + 1} ---\n` : "") + lines.join("\n"));
+  });
+  return parts.join("\n\n").trim();
+}
+
+/** pptx 即 zip：按编号排序的 slideN.xml 提取 <a:t> 文本（幻灯片间空行分隔） */
+function extractPptxText(buf: Buffer): string {
+  const zip = new AdmZip(buf);
+  const slideEntries = zip.getEntries()
+    .filter((e) => /^ppt\/slides\/slide\d+\.xml$/i.test(e.entryName))
+    .sort((a, b) => {
+      const na = Number(a.entryName.match(/(\d+)/)?.[1] || 0);
+      const nb = Number(b.entryName.match(/(\d+)/)?.[1] || 0);
+      return na - nb;
+    });
+  if (!slideEntries.length) throw new Error("pptx 中未找到幻灯片（ppt/slides/slideN.xml），可能不是有效的 PPT 文档");
+  const parts: string[] = [];
+  slideEntries.forEach((entry, idx) => {
+    const xml = entry.getData().toString("utf8");
+    const texts = [...xml.matchAll(/<a:t>([\s\S]*?)<\/a:t>/g)].map((m) => decodeXmlEntities(m[1]).trim()).filter(Boolean);
+    if (texts.length) parts.push(`--- 幻灯片 ${idx + 1} ---\n` + texts.join("\n"));
+  });
+  return parts.join("\n\n").trim();
+}
+
 async function extractPdfText(buf: Buffer): Promise<string> {
   const out = await parsePdfText(buf);
   return String(out?.text || "").replace(/\s{3,}/g, "\n").trim();
@@ -53,10 +127,19 @@ async function extractPdfText(buf: Buffer): Promise<string> {
 
 /** 按扩展名解析上传文件 → { documentType, content }；解析失败抛错（由路由标记 failed） */
 async function extractUploadText(filename: string, buf: Buffer): Promise<{ documentType: string; content: string }> {
-  const ext = (filename.split(".").pop() || "").toLowerCase() as (typeof UPLOAD_EXTS)[number];
-  if (!UPLOAD_EXTS.includes(ext)) throw new Error(`不支持的文件类型：.${ext}（支持 md/txt/csv/json/html/docx/pdf）`);
+  // ext 用 string 而非白名单字面量类型：旧版 Office 扩展名（doc/xls/ppt）不在白名单内，需要给出「另存为新格式」的友好提示
+  const ext = (filename.split(".").pop() || "").toLowerCase();
+  if (!UPLOAD_EXTS.includes(ext as (typeof UPLOAD_EXTS)[number])) {
+    // FIX-KB-UPLOAD：旧版 Office 二进制格式（OLE）无法纯 JS 可靠解析，给「另存为新格式」的可执行建议
+    if (ext === "doc" || ext === "xls" || ext === "ppt") {
+      throw new Error(`暂不支持旧版 Office 格式 .${ext}，请先用 Office/WPS 另存为 .docx/.xlsx/.pptx 后上传`);
+    }
+    throw new Error(`不支持的文件类型：.${ext}（支持 pdf/docx/xlsx/pptx/md/txt/csv/json/html）`);
+  }
   let content = "";
   if (ext === "docx") content = extractDocxText(buf);
+  else if (ext === "xlsx") content = extractXlsxText(buf);
+  else if (ext === "pptx") content = extractPptxText(buf);
   else if (ext === "pdf") content = await extractPdfText(buf);
   else {
     let text = buf.toString("utf8").replace(/^\uFEFF/, "");

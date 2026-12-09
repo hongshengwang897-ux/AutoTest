@@ -44,10 +44,14 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
   const [kbName, setKbName] = useState(""); const [kbDesc, setKbDesc] = useState(""); const [kbChunk, setKbChunk] = useState(1000); const [kbOverlap, setKbOverlap] = useState(200);
   const [docOpen, setDocOpen] = useState(false);
   const [docTitle, setDocTitle] = useState(""); const [docType, setDocType] = useState("txt"); const [docContent, setDocContent] = useState(""); const [docUrl, setDocUrl] = useState("");
+  // FIX-KB-UPLOAD-DIALOG：上传方式三选一（文件上传/文本内容/网页链接），与截图交互对齐
+  const [uploadMode, setUploadMode] = useState<"file" | "text" | "url">("file");
+  const [docFiles, setDocFiles] = useState<File[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
-  // 文件上传（Word/PDF/Markdown/TXT 等）
+  // 文件上传（Word/PDF/Excel/PPT/Markdown/TXT 等）
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const modalFileInputRef = useRef<HTMLInputElement>(null);
 
   const fileToBase64 = (file: File) => new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -56,14 +60,15 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
     reader.readAsDataURL(file);
   });
 
-  const uploadFiles = async (files: FileList | null) => {
-    if (!files || !files.length) return;
+  const uploadFiles = async (files: File[] | FileList | null) => {
+    const list = files ? Array.from(files) : [];
+    if (!list.length) return;
     if (!selectedKb) { toast.warning("请先选择知识库"); return; }
     setUploading(true);
     let okCount = 0;
     let failCount = 0;
     try {
-      for (const file of Array.from(files)) {
+      for (const file of list) {
         if (file.size > 10 * 1024 * 1024) { toast.error(`${file.name}：超过 10MB 限制`); failCount += 1; continue; }
         try {
           const contentBase64 = await fileToBase64(file);
@@ -79,6 +84,7 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
       void loadDocs(selectedKb);
       void loadBases();
       if (okCount && failCount) toast.info(`完成：成功 ${okCount} 个，失败 ${failCount} 个`);
+      return okCount > 0;
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -155,14 +161,31 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
   };
 
   const addDoc = async () => {
-    if (!selectedKb || !docTitle.trim()) { toast.error("文档标题必填"); return; }
-    if (docType === "url") { if (!docUrl.trim()) { toast.error("请填写 URL"); return; } }
+    if (!selectedKb) { toast.warning("请先选择知识库"); return; }
+    // FIX-KB-UPLOAD-DIALOG：按上传方式分派（文件 → 走上传接口；文本/URL → 走原入库接口）
+    if (uploadMode === "file") {
+      if (!docFiles.length) { toast.error("请选择要上传的文件"); return; }
+      setDocOpen(false);
+      const ok = await uploadFiles(docFiles);
+      if (ok) { setDocFiles([]); setDocTitle(""); }
+      return;
+    }
+    if (!docTitle.trim()) { toast.error("文档标题必填"); return; }
+    if (uploadMode === "url") { if (!docUrl.trim()) { toast.error("请填写 URL"); return; } }
     else if (!docContent.trim()) { toast.error("请粘贴文档内容"); return; }
-    const res = await knowledgeService.addDocument(projectId, selectedKb.id, { title: docTitle, content: docContent, documentType: docType, url: docUrl });
+    const type = uploadMode === "url" ? "url" : docType;
+    const res = await knowledgeService.addDocument(projectId, selectedKb.id, { title: docTitle, content: docContent, documentType: type, url: docUrl });
     if (!res.ok) { toast.error(res.error || "入库失败"); return; }
     toast.success(`已入库并分块（${res.data.chunkCount} 块）`);
-    setDocOpen(false); setDocTitle(""); setDocContent(""); setDocUrl("");
+    setDocOpen(false); setDocTitle(""); setDocContent(""); setDocUrl(""); setDocFiles([]);
     void loadDocs(selectedKb); void loadBases();
+  };
+
+  /** 弹窗内文件选择（可多选）：标题留空时自动取第一个文件名 */
+  const pickModalFiles = (files: FileList | null) => {
+    const list = files ? Array.from(files) : [];
+    setDocFiles(list);
+    if (list.length && !docTitle.trim()) setDocTitle(list[0].name.replace(/\.[^.]+$/, ""));
   };
 
   const doSearch = async () => {
@@ -267,9 +290,9 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
             <span className="text-xs text-text-tertiary">文档 {docs.length}</span>
             <div className="ml-auto flex gap-2">
               <Button variant="secondary" onClick={() => setSearchOpen(true)}><Search className="w-3.5 h-3.5" /> 检索</Button>
-              <input ref={fileInputRef} type="file" accept=".md,.markdown,.txt,.csv,.json,.html,.htm,.docx,.pdf" multiple className="hidden"
+              <input ref={fileInputRef} type="file" accept=".md,.markdown,.txt,.csv,.json,.html,.htm,.docx,.xlsx,.pptx,.pdf" multiple className="hidden"
                 onChange={(e) => { void uploadFiles(e.target.files); }} />
-              <Button variant="secondary" onClick={() => fileInputRef.current?.click()} loading={uploading} title="支持 Word(.docx)/PDF/Markdown/TXT/HTML/CSV/JSON，单个 ≤10MB，可多选">
+              <Button variant="secondary" onClick={() => fileInputRef.current?.click()} loading={uploading} title="支持 Word(.docx)/Excel(.xlsx)/PPT(.pptx)/PDF/Markdown/TXT/HTML/CSV/JSON，单个 ≤10MB，可多选">
                 <Upload className="w-3.5 h-3.5" /> 上传文档
               </Button>
               <Button onClick={() => setDocOpen(true)}><Plus className="w-3.5 h-3.5" /> 添加文档</Button>
@@ -307,19 +330,65 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
         </div>
       </Modal>
 
-      {/* 添加文档 */}
-      <Modal open={docOpen} title="添加文档" onClose={() => setDocOpen(false)}
-        footer={<><Button variant="secondary" onClick={() => setDocOpen(false)}>取消</Button><Button onClick={() => void addDoc()}>入库</Button></>}>
-        <div className="space-y-3">
-          <Field label="文档标题"><TextInput value={docTitle} onChange={(e) => setDocTitle(e.target.value)} /></Field>
-          <Field label="来源类型">
-            <Select value={docType} onChange={(e) => setDocType(e.target.value)}>
-              <option value="txt">粘贴文本</option><option value="md">Markdown</option><option value="url">URL 抓取</option>
-            </Select>
+      {/* FIX-KB-UPLOAD-DIALOG：添加文档（三选一：文件上传/文本内容/网页链接） */}
+      <Modal open={docOpen} title="上传文档" onClose={() => { setDocOpen(false); setDocFiles([]); }} width="max-w-xl"
+        footer={<><Button variant="secondary" onClick={() => { setDocOpen(false); setDocFiles([]); }}>取消</Button><Button onClick={() => void addDoc()} loading={uploading}>确定</Button></>}>
+        <div className="space-y-4">
+          <Field label="上传方式">
+            <div className="flex items-center gap-5 text-sm">
+              {([
+                { key: "file", label: "文件上传" },
+                { key: "text", label: "文本内容" },
+                { key: "url", label: "网页链接" },
+              ] as const).map((m) => (
+                <label key={m.key} className="flex cursor-pointer items-center gap-1.5 select-none">
+                  <input type="radio" name="upload-mode" className="accent-accent" checked={uploadMode === m.key}
+                    onChange={() => setUploadMode(m.key)} />
+                  <span>{m.label}</span>
+                </label>
+              ))}
+            </div>
           </Field>
-          {docType === "url"
-            ? <Field label="网页 URL"><TextInput value={docUrl} onChange={(e) => setDocUrl(e.target.value)} placeholder="https://…" /></Field>
-            : <Field label="文档内容"><textarea value={docContent} onChange={(e) => setDocContent(e.target.value)} rows={8} className="input w-full font-mono text-xs" /></Field>}
+
+          <Field label={uploadMode === "file" ? "文档标题（选文件后自动填充，可修改）" : "文档标题"} required={uploadMode !== "file"}>
+            <TextInput value={docTitle} onChange={(e) => setDocTitle(e.target.value)} placeholder="请输入文档标题" />
+          </Field>
+
+          {uploadMode === "file" && (
+            <Field label="选择文件">
+              <input ref={modalFileInputRef} type="file" multiple className="hidden"
+                accept=".md,.markdown,.txt,.csv,.json,.html,.htm,.docx,.xlsx,.pptx,.pdf"
+                onChange={(e) => pickModalFiles(e.target.files)} />
+              <button type="button"
+                className="flex w-full flex-col items-center gap-1.5 rounded-lg border-2 border-dashed border-accent/50 bg-accent/5 px-4 py-6 text-center transition-colors hover:bg-accent/10"
+                onClick={() => modalFileInputRef.current?.click()}>
+                <Upload className="w-4 h-4 text-text-tertiary" />
+                <span className="text-sm text-text">
+                  {docFiles.length ? `已选择 ${docFiles.length} 个文件：${docFiles.map((f) => f.name).join("、").slice(0, 60)}` : "点击选择文件"}
+                </span>
+                <span className="text-xs text-text-tertiary">支持 PDF、Word(.docx)、Excel(.xlsx)、PPT(.pptx)、文本、Markdown、HTML、CSV、JSON 格式，单个 ≤10MB，可多选</span>
+              </button>
+            </Field>
+          )}
+
+          {uploadMode === "text" && (
+            <>
+              <Field label="内容格式">
+                <Select value={docType} onChange={(e) => setDocType(e.target.value)}>
+                  <option value="txt">纯文本</option><option value="md">Markdown</option>
+                </Select>
+              </Field>
+              <Field label="文档内容">
+                <textarea value={docContent} onChange={(e) => setDocContent(e.target.value)} rows={8} className="input w-full font-mono text-xs" placeholder="粘贴文档内容…" />
+              </Field>
+            </>
+          )}
+
+          {uploadMode === "url" && (
+            <Field label="网页 URL">
+              <TextInput value={docUrl} onChange={(e) => setDocUrl(e.target.value)} placeholder="https://…（服务端将抓取正文并做公网地址校验）" />
+            </Field>
+          )}
         </div>
       </Modal>
 
