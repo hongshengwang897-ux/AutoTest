@@ -14,9 +14,19 @@ import SuiteManageModal from "./SuiteManageModal";
 import AiGenerateCaseModal from "./AiGenerateCaseModal";
 import ExecuteTestCaseModal, { type ExecutionMode } from "./ExecuteTestCaseModal";
 
-const STATUS_TAG_COLOR: Record<string, "blue" | "green" | "orange" | "gray" | "red"> = {
+// FIX-STATUS-COLOR：审核状态五态配色对齐设计稿——待审核=橙、通过=绿、优化=蓝、优化待审核=青、不可用=粉
+const STATUS_TAG_COLOR: Record<string, "blue" | "green" | "orange" | "gray" | "red" | "cyan" | "pink"> = {
   pending_review: "orange", approved: "green", needs_optimization: "blue",
-  optimization_pending_review: "orange", unavailable: "gray",
+  optimization_pending_review: "cyan", unavailable: "pink",
+};
+
+/** 审核操作按钮按目标状态着色（与 Tag 色系一致，带边框如同设计稿的选中态） */
+const STATUS_ACTION_CLASS: Record<string, string> = {
+  pending_review: "text-warning border-warning/40 bg-warning/5 hover:bg-warning/15",
+  approved: "text-success border-success/40 bg-success/5 hover:bg-success/15",
+  needs_optimization: "text-accent border-accent/40 bg-accent/5 hover:bg-accent/15",
+  optimization_pending_review: "text-cyan-600 border-cyan-500/40 bg-cyan-500/5 hover:bg-cyan-500/15 dark:text-cyan-400",
+  unavailable: "text-pink-600 border-pink-500/40 bg-pink-500/5 hover:bg-pink-500/15 dark:text-pink-400",
 };
 
 /** 允许的状态流转（与后端 REVIEW_TRANSITIONS 一致） */
@@ -228,7 +238,10 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
         return (
           <div className="inline-flex gap-1">
             {next.map((s) => (
-              <TextAction key={s} label={REVIEW_STATUS_LABELS[s]} onClick={() => void review(r, s)} />
+              <button key={s} onClick={() => void review(r, s)} title={`流转为「${REVIEW_STATUS_LABELS[s]}」`}
+                className={`rounded border px-1.5 py-0.5 text-[11px] transition-colors ${STATUS_ACTION_CLASS[s] || "text-text-tertiary border-border/60"}`}>
+                {REVIEW_STATUS_LABELS[s]}
+              </button>
             ))}
           </div>
         );

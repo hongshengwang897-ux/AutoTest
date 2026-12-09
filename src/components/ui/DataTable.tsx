@@ -124,13 +124,16 @@ export function TextAction({ icon, label, onClick, danger, title }: { icon?: Rea
 }
 
 /** 统一状态/计数标签（AutoTest a-tag 风格） */
-export function Tag({ children, color = "blue" }: { children: ReactNode; color?: "blue" | "green" | "orange" | "gray" | "red" }) {
+export function Tag({ children, color = "blue" }: { children: ReactNode; color?: "blue" | "green" | "orange" | "gray" | "red" | "cyan" | "pink" }) {
   const cls = {
     blue: "bg-accent/10 text-accent border-accent/20",
     green: "bg-success/10 text-success border-success/20",
     orange: "bg-warning/10 text-warning border-warning/20",
     red: "bg-danger/10 text-danger border-danger/20",
     gray: "bg-bg-elevated text-text-tertiary border-border/60",
+    // FIX-STATUS-COLOR：审核状态五态配色（优化待审核=青、不可用=粉），与设计稿对齐
+    cyan: "bg-cyan-500/10 text-cyan-600 border-cyan-500/20 dark:text-cyan-400",
+    pink: "bg-pink-500/10 text-pink-600 border-pink-500/20 dark:text-pink-400",
   }[color];
   return <span className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] leading-4 ${cls}`}>{children}</span>;
 }
