@@ -20,7 +20,7 @@ const TABS = [
   { id: "env", label: "环境管理" },
   { id: "functions", label: "自定义函数" },
   { id: "sync", label: "同步配置" },
-  { id: "explore", label: "AI 探索" },
+  { id: "explore", label: "AI 生成用例" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];

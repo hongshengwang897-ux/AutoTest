@@ -9,9 +9,30 @@ import type {
   McpConfig, McpTool, McpHitlRequest, Skill, SkillExecution,
 } from "@/types/p3";
 
+// ── 需求驱动 AI 生成测试用例（FIX-AIGEN） ──
+export interface AigenCaseItem { id: string; name: string; testType: string }
+
+export const aiGenerateService = {
+  prompts(projectId: string) {
+    return get<{ items: Array<{ id: string; name: string; type: string; content: string; isActive: boolean }>; total: number }>(
+      API.ai.prompts, { params: { projectId } },
+    );
+  },
+  fromRequirement(
+    projectId: string,
+    payload: {
+      documentId: string; moduleIds: string[]; promptId?: string; knowledgeBaseId?: string;
+      saveModuleId: string; genMode: "full" | "titles" | "kb_supplement" | "knowledge"; testTypes: string[];
+    },
+  ) {
+    return post<{ ok: boolean; created: number; cases: AigenCaseItem[]; tokensUsed: number; message?: string }>(
+      API.ai.generateFromRequirement, { ...payload, projectId }, { timeout: 300000 },
+    );
+  },
+};
+
 // ── 需求评审 ──
-export const requirementReviewService = {
-  list(projectId: string) { return get<{ items: RequirementDocument[]; total: number }>(API.requirementReview.documents, { params: { projectId } }); },
+export const requirementReviewService = {  list(projectId: string) { return get<{ items: RequirementDocument[]; total: number }>(API.requirementReview.documents, { params: { projectId } }); },
   get(id: string, projectId: string) { return get<RequirementDocument>(API.requirementReview.document(id), { params: { projectId } }); },
   create(projectId: string, data: { title: string; content: string; description?: string; documentType?: string }) {
     return post<RequirementDocument>(API.requirementReview.documents, { ...data, projectId }, { timeout: 30000 });

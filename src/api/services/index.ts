@@ -18,7 +18,8 @@ export { apiTestsService } from "./apiTests";
 export { performanceTestsService } from "./performanceTests";
 export { projectsService } from "./projects";
 export { autotestService, entityService, ENTITY_ENDPOINTS } from "./autotest";
-export { requirementReviewService, knowledgeService, mcpService, skillService } from "./p3";
+export { requirementReviewService, knowledgeService, mcpService, skillService, aiGenerateService } from "./p3";
+export type { AigenCaseItem } from "./p3";
 
 export type { CaseAssertionType, CaseItem, CaseStep, LocalRunnerStatus } from "./cases";
 export type { ExecutionItem } from "./executions";

@@ -14,6 +14,7 @@ import { chatComplete, chatCompleteStream, buildChatMessages, fetchModels } from
 import { buildApiCasePrompt, buildUiCasePrompt, buildFunctionalCasePrompt, parseModelJson, normalizeFunctionalCases, shouldStopRepair } from "./ai-orchestrator.js";
 import { PROMPT_TEMPLATES } from "../data/prompt-templates.js";
 import { createId, now } from "../data/db-util.js";
+import { bm25Search } from "../autotest/bm25.js";
 import { upsertTestcase } from "./testcase-center.js";
 
 const router = Router();
@@ -736,6 +737,178 @@ router.post("/generate/api-cases-batch", async (req, res) => {
     });
   } catch (err: any) {
     res.status(400).json({ error: err?.message || "批量生成接口用例失败" });
+  }
+});
+
+// ── FIX-AIGEN：需求驱动的 AI 生成测试用例（对齐「AI 生成测试用例」弹窗交互） ──
+// 四种生成模式（完整生成/标题生成/知识库补全/知识生成）× 七种测试类型，
+// 上下文 = 需求文档+需求模块（必选）⊕ 提示词（可选）⊕ 知识库 BM25 检索（可选）。
+const AIGEN_TEST_TYPE_LABELS: Record<string, string> = {
+  smoke: "冒烟测试", functional: "功能测试", boundary: "边界测试", exception: "异常测试",
+  permission: "权限测试", security: "安全测试", compatibility: "兼容性测试",
+};
+const AIGEN_MODE_LABELS: Record<string, string> = {
+  full: "完整生成", titles: "标题生成", kb_supplement: "知识库补全", knowledge: "知识生成",
+};
+const AIGEN_MODES = new Set(["full", "titles", "kb_supplement", "knowledge"]);
+
+interface AigenInput {
+  projectId: string; documentId: string; moduleIds: string[]; saveModuleId: string;
+  promptId: string; knowledgeBaseId: string; genMode: string; testTypes: string[];
+}
+
+/** 入参解析与基础校验；非法时抛出带 message 的错误 */
+function parseAigenInput(b: Record<string, any>): AigenInput {
+  const documentId = String(b.documentId || "");
+  const moduleIds: string[] = Array.isArray(b.moduleIds) ? b.moduleIds.map(String) : [];
+  const saveModuleId = String(b.saveModuleId || "");
+  const genMode = AIGEN_MODES.has(String(b.genMode)) ? String(b.genMode) : "full";
+  const testTypes: string[] = Array.isArray(b.testTypes) ? b.testTypes.map(String).filter((t: string) => AIGEN_TEST_TYPE_LABELS[t]) : [];
+  if (!documentId) throw new Error("请选择需求文档");
+  if (!moduleIds.length) throw new Error("请先选择需求文档后多选需求模块");
+  if (!saveModuleId) throw new Error("请选择保存模块");
+  if (!testTypes.length) throw new Error("请至少勾选一种测试类型");
+  return { projectId: "", documentId, moduleIds, saveModuleId, promptId: String(b.promptId || ""), knowledgeBaseId: String(b.knowledgeBaseId || ""), genMode, testTypes };
+}
+
+/** 加载需求文档 / 需求模块 / 保存模块三张主资源；缺失时抛错 */
+function loadAigenResources(db: ReturnType<typeof getDb>, projectId: string, input: AigenInput) {
+  const doc = db.prepare("SELECT * FROM requirement_documents WHERE id=? AND project_id=?").get(input.documentId, projectId) as any;
+  if (!doc) throw new Error("需求文档不存在");
+  const modRows = input.moduleIds
+    .map((id) => db.prepare("SELECT * FROM requirement_modules WHERE id=? AND document_id=? AND project_id=?").get(id, input.documentId, projectId) as any)
+    .filter(Boolean);
+  if (!modRows.length) throw new Error("所选需求模块不存在（可能已被删除，请刷新重选）");
+  const saveModule = db.prepare("SELECT * FROM api_modules WHERE id=? AND project_id=?").get(input.saveModuleId, projectId) as any;
+  if (!saveModule) throw new Error("保存模块不存在");
+  return { doc, modRows, saveModule };
+}
+
+/** 知识库 BM25 检索（可选源）；以需求模块标题为查询，返回拼装好的参考文本 */
+function retrieveKnowledgeContext(db: ReturnType<typeof getDb>, projectId: string, knowledgeBaseId: string, modRows: any[]): string {
+  const kb = db.prepare("SELECT id FROM knowledge_bases WHERE id=? AND project_id=?").get(knowledgeBaseId, projectId);
+  if (!kb) throw new Error("所选知识库不存在");
+  const rows = db.prepare(
+    `SELECT c.id, c.content, c.chunk_index AS chunkIndex, c.document_id AS documentId, d.title AS documentTitle
+     FROM knowledge_chunks c LEFT JOIN knowledge_documents d ON d.id=c.document_id
+     WHERE c.project_id=? AND c.kb_id=?`
+  ).all(projectId, knowledgeBaseId) as any[];
+  const query = modRows.map((m) => m.title).join(" ").slice(0, 200);
+  const hits = bm25Search(
+    query,
+    rows.map((r) => ({ id: String(r.id), content: String(r.content || ""), chunkIndex: Number(r.chunkIndex) || 0, documentId: String(r.documentId || ""), documentTitle: String(r.documentTitle || "") })),
+    8,
+  );
+  if (!hits.length) throw new Error("所选知识库中未检索到相关内容（请确认文档已入库分块）");
+  return hits.map((h) => `【${h.documentTitle}】${h.content}`).join("\n\n").slice(0, 8000);
+}
+
+/** 组装 system + user 提示词（按生成模式区分任务与输出结构） */
+function buildAigenPrompts(projectId: string, input: AigenInput, doc: any, modRows: any[], saveModule: any, kbContext: string) {
+  let system = activeSystemPrompt(projectId, "你是资深的软件测试专家，只输出 JSON。");
+  if (input.promptId) {
+    const p = prompts.get(projectId, input.promptId);
+    if (!p) throw new Error("所选提示词不存在");
+    if (String(p.content || "").trim()) system = `${system}\n\n【附加提示词：${p.name}】\n${String(p.content).slice(0, 4000)}`;
+  }
+  const db = getDb();
+  const typeText = input.testTypes.map((t) => AIGEN_TEST_TYPE_LABELS[t]).join("、");
+  const existingNames = (db.prepare("SELECT name FROM api_testcases WHERE group_id=? AND project_id=?").all(input.saveModuleId, projectId) as any[])
+    .map((r) => String(r.name)).slice(0, 60);
+  const reqText = modRows
+    .map((m) => `【模块】${m.title}\n${String(m.content || "").slice(0, 4000)}`)
+    .join("\n\n")
+    .slice(0, 12000);
+  const fullShape = `"cases": [{ "name": "用例标题", "priority": "P0|P1|P2|P3", "precondition": "前置条件（无则空串）", "stepsSummary": "步骤1→步骤2→步骤3", "expected": "预期结果", "testType": "${input.testTypes[0]}" }]`;
+  let taskText = "";
+  let expectShape = "";
+  if (input.genMode === "titles") {
+    taskText = "只生成用例标题清单（不写前置与步骤），标题需具体可区分。";
+    expectShape = `"cases": [{ "name": "用例标题", "priority": "P0|P1|P2|P3", "testType": "${input.testTypes[0]}" }]`;
+  } else if (input.genMode === "kb_supplement") {
+    taskText = `结合知识库资料，找出需求中未覆盖但知识库建议必须测试的场景，生成补充用例。该模块已有用例（严禁重复）：${existingNames.join("、") || "（暂无）"}`;
+    expectShape = fullShape;
+  } else if (input.genMode === "knowledge") {
+    taskText = "以知识库参考资料为主要依据，结合需求上下文生成测试用例。";
+    expectShape = fullShape;
+  } else {
+    taskText = "为所选需求模块生成完整测试用例（含前置条件、步骤摘要、预期结果）。";
+    expectShape = fullShape;
+  }
+  const userPrompt = [
+    `【需求文档】${doc.title}`,
+    reqText,
+    kbContext ? `\n【知识库参考资料】\n${kbContext}` : "",
+    `\n【生成模式】${AIGEN_MODE_LABELS[input.genMode]}：${taskText}`,
+    `\n【必须覆盖的测试类型】${typeText}（每条用例的 testType 从这些值里选：${input.testTypes.join("、")}）`,
+    `\n严格只输出一个 JSON 对象，不要任何其他文字或 markdown 代码块，结构为：{ ${expectShape} }`,
+  ].filter(Boolean).join("\n");
+  return { system, userPrompt };
+}
+
+/** LLM 调用（解析失败自动重试一次），返回解析出的用例数组与 token 用量 */
+async function callAigenLlm(config: any, system: string, userPrompt: string, projectId: string, genMode: string): Promise<{ cases: any[]; tokensUsed: number }> {
+  const completion = await chatComplete(config, buildChatMessages(system, [], userPrompt));
+  recordTokenUsage(projectId, config, "", `req_gen_${genMode}`, { totalTokens: completion.tokensUsed });
+  let parsed = parseModelJson(completion.content);
+  let tokensUsed = completion.tokensUsed || 0;
+  if (!parsed || !Array.isArray(parsed?.cases) || !parsed.cases.length) {
+    const retry = await chatComplete(config, buildChatMessages(system, [], `${userPrompt}\n\n【重要】上一次输出无法解析。请严格只输出一个 JSON 对象，不要任何其他文字或 markdown 代码块。`));
+    recordTokenUsage(projectId, config, "", `req_gen_${genMode}`, { totalTokens: retry.tokensUsed });
+    tokensUsed += retry.tokensUsed || 0;
+    parsed = parseModelJson(retry.content);
+  }
+  return { cases: Array.isArray(parsed?.cases) ? parsed.cases : [], tokensUsed };
+}
+
+/** 用例入库：保存模块 → group_id，tags 记录测试类型/模式/模块名 */
+function persistAigenCases(db: ReturnType<typeof getDb>, projectId: string, input: AigenInput, saveModule: any, rawCases: any[]): Array<{ id: string; name: string; testType: string }> {
+  const store = createCaseStore(db);
+  const created: Array<{ id: string; name: string; testType: string }> = [];
+  const moduleName = String(saveModule.name || "");
+  for (const c of rawCases) {
+    const name = String(c?.name || "").trim();
+    if (!name) continue;
+    const tt = AIGEN_TEST_TYPE_LABELS[String(c.testType)] ? String(c.testType) : input.testTypes[0];
+    const descParts: string[] = [];
+    if (c.precondition) descParts.push(`前置：${c.precondition}`);
+    if (c.stepsSummary) descParts.push(`步骤：${c.stepsSummary}`);
+    if (c.expected) descParts.push(`预期：${c.expected}`);
+    const row = store.createScenario(projectId, {
+      name: input.genMode === "kb_supplement" ? `【补】${name}` : name,
+      description: descParts.join("\n"),
+      priority: ["P0", "P1", "P2", "P3"].includes(String(c.priority)) ? String(c.priority) : "P2",
+      tags: JSON.stringify([tt, input.genMode, moduleName]),
+      groupId: input.saveModuleId,
+    });
+    created.push({ id: row.id, name: row.name, testType: tt });
+  }
+  return created;
+}
+
+router.post("/generate/from-requirement", async (req, res) => {
+  const projectId = pid(req);
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  const config = activeConfig(projectId);
+  if (!config) { res.status(400).json({ error: "请先在 AI 配置中启用一个 LLM 配置" }); return; }
+  try {
+    const input = parseAigenInput(req.body || {});
+    input.projectId = projectId;
+    const db = getDb();
+    const { doc, modRows, saveModule } = loadAigenResources(db, projectId, input);
+    const kbContext = input.knowledgeBaseId ? retrieveKnowledgeContext(db, projectId, input.knowledgeBaseId, modRows) : "";
+    const { system, userPrompt } = buildAigenPrompts(projectId, input, doc, modRows, saveModule, kbContext);
+    const { cases: rawCases, tokensUsed } = await callAigenLlm(config, system, userPrompt, projectId, input.genMode);
+    const created = persistAigenCases(db, projectId, input, saveModule, rawCases);
+    res.status(created.length ? 201 : 400).json({
+      ok: created.length > 0,
+      created: created.length,
+      cases: created,
+      tokensUsed,
+      message: created.length ? "" : "模型未能生成可解析的用例，请重试或调整提示词/知识库设置",
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "生成失败" });
   }
 });
 
