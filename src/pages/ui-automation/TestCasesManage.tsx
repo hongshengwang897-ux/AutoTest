@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, RefreshCw, Play } from "lucide-react";
+import { Plus, Pencil, Trash2, RefreshCw, Play, Sparkles } from "lucide-react";
 import { autotestService } from "@/api/services";
 import type { UiTestcase, UiPageSteps, UiEnvConfig } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
+import AiGenerateUiCasesModal from "./AiGenerateUiCasesModal";
 import { Field, TextInput, TextArea, Select, Button, PageHeader } from "@/components/ui/Form";
 
 // FIX-C1: 任意字段值渲染进表格/文本前的守卫——null/undefined → 空串，对象 → JSON.stringify，
@@ -36,6 +37,8 @@ export default function TestCasesManage({ projectId, onGoExecutions }: {
   const [cases, setCases] = useState<UiTestcase[]>([]);
   const [pageSteps, setPageSteps] = useState<UiPageSteps[]>([]);
   const [envConfigs, setEnvConfigs] = useState<UiEnvConfig[]>([]); // FIX-C3: 环境配置下拉数据源
+  // FIX-AIGEN-UI: AI 生成 UI 用例弹窗
+  const [aiGenOpen, setAiGenOpen] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [steps, setSteps] = useState<any[]>([]);
   const [editing, setEditing] = useState<any | null>(null);
@@ -162,6 +165,9 @@ export default function TestCasesManage({ projectId, onGoExecutions }: {
           <div className="flex gap-1">
             <Button variant="secondary" onClick={() => void loadCases()} className="!py-1 !px-2" title="刷新"><RefreshCw className="w-3.5 h-3.5" /></Button>
             <Button onClick={openNew} className="!py-1 !px-2" title="新建用例"><Plus className="w-3.5 h-3.5" /></Button>
+            <Button variant="secondary" onClick={() => setAiGenOpen(true)} className="!py-1 !px-2" title="AI 生成 UI 自动化测试用例（功能用例批量转换，试跑通过回写绑定）">
+              <Sparkles className="w-3.5 h-3.5" /> AI 生成
+            </Button>
           </div>
         </div>
         <div className="flex-1 overflow-auto p-2">
@@ -269,6 +275,14 @@ export default function TestCasesManage({ projectId, onGoExecutions }: {
           </div>
         )}
       </Modal>
+
+      {/* FIX-AIGEN-UI: AI 生成 UI 自动化测试用例（功能用例批量转换 + 试跑回写绑定） */}
+      <AiGenerateUiCasesModal
+        open={aiGenOpen}
+        projectId={projectId}
+        onClose={() => setAiGenOpen(false)}
+        onGenerated={() => { void loadCases(); }}
+      />
     </div>
   );
 }

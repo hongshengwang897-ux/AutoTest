@@ -912,4 +912,187 @@ router.post("/generate/from-requirement", async (req, res) => {
   }
 });
 
+// ── FIX-AIGEN-UI：AI 生成 UI 自动化测试用例（功能用例批量 → UI 用例 → 试跑 → 回写绑定） ──
+// 对齐「AI 生成 UI 自动化测试用例」弹窗：功能用例多选（已绑定的跳过）、保存模块（ui_modules）、
+// 环境配置（ui_env_configs，执行器按其自动注入激活登录态）、认证方式、业务描述。
+const AIGEN_UI_OPE_KEYS = "goto/wait/back/reload/click/fill/check/uncheck/assert_url/assert_text/assert_visible";
+
+interface AigenUiInput {
+  projectId: string; testcaseIds: string[]; saveModuleId: string; envConfigId: string;
+  authMode: string; authStateId: string; businessDescription: string; trialRun: boolean;
+}
+
+/** 解析并校验弹窗入参；非法抛错 */
+function parseAigenUiInput(b: Record<string, any>): AigenUiInput {
+  const testcaseIds: string[] = Array.isArray(b.testcaseIds) ? b.testcaseIds.map(String) : [];
+  const saveModuleId = String(b.saveModuleId || "");
+  const envConfigId = String(b.envConfigId || "");
+  const authMode = ["existing_login", "account_password", "none"].includes(String(b.authMode)) ? String(b.authMode) : "existing_login";
+  const authStateId = String(b.authStateId || "");
+  if (!testcaseIds.length) throw new Error("请选择功能用例");
+  if (!saveModuleId) throw new Error("请选择保存模块");
+  if (!envConfigId) throw new Error("请选择环境配置");
+  if (authMode === "existing_login" && !authStateId) throw new Error("使用已有登录时需选择登录态");
+  return { projectId: "", testcaseIds, saveModuleId, envConfigId, authMode, authStateId, businessDescription: String(b.businessDescription || "").slice(0, 2000), trialRun: b.trialRun !== false };
+}
+
+/** 绑定登录态到环境配置并设为唯一激活（执行器按 env_config_id 查 is_active=1 自动注入 storageState） */
+function ensureAuthStateBinding(db: ReturnType<typeof getDb>, projectId: string, input: AigenUiInput): void {
+  if (input.authMode === "none") return;
+  if (input.authMode === "account_password") {
+    throw new Error("账号密码自动登录暂未支持：请先通过「录制功能」保存登录态，再选择「使用已有登录」");
+  }
+  const st = db.prepare("SELECT id FROM ui_auth_states WHERE id=? AND project_id=?").get(input.authStateId, projectId);
+  if (!st) throw new Error("所选登录态不存在");
+  db.exec("BEGIN");
+  try {
+    db.prepare("UPDATE ui_auth_states SET is_active=0 WHERE env_config_id=? AND project_id=? AND id<>?").run(input.envConfigId, projectId, input.authStateId);
+    db.prepare("UPDATE ui_auth_states SET env_config_id=?, is_active=1, updated_at=? WHERE id=? AND project_id=?").run(input.envConfigId, now(), input.authStateId, projectId);
+    db.exec("COMMIT");
+  } catch (err) {
+    try { db.exec("ROLLBACK"); } catch { /* 事务未激活 */ }
+    throw err;
+  }
+}
+
+/** 加载待生成的功能用例（已绑定 UI 用例的跳过） */
+function loadFunctionalCases(db: ReturnType<typeof getDb>, projectId: string, ids: string[]): Array<{ row: any; bound: boolean }> {
+  return ids.map((id) => {
+    const row = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(id, projectId) as any;
+    return { row, bound: !row ? false : String(row.ui_testcase_id || "") !== "" };
+  });
+}
+
+/** LLM 生成单条 UI 用例的页面步骤（首步由代码强制 goto 环境地址，不信任模型输出） */
+async function generateUiSteps(config: any, projectId: string, tc: any, baseUrl: string, input: AigenUiInput): Promise<{ name: string; steps: Array<{ opeKey: string; opeValue: Record<string, unknown>; description: string }> }> {
+  const system = activeSystemPrompt(projectId, "你是 UI 自动化测试专家，只输出 JSON。");
+  const userPrompt = [
+    `为以下功能用例生成 Web UI 自动化测试步骤（目标系统地址：${baseUrl}）。`,
+    `【功能用例】${tc.name}`,
+    tc.precondition ? `【前置条件】${tc.precondition}` : "",
+    tc.notes ? `【备注】${tc.notes}` : "",
+    input.businessDescription ? `【业务描述】${input.businessDescription}` : "",
+    `【可用操作】${AIGEN_UI_OPE_KEYS}`,
+    `opeValue 格式：goto/wait→{ "value": "URL或秒数" }；click→{ "locator": "选择器" }；fill→{ "locator": "选择器", "text": "内容" }；assert_url→{ "expected": "URL" }；assert_text/assert_visible→{ "locator": "选择器", "expected": "文本" }`,
+    `【硬性规则】1) 第一步必须是 goto（value 用 ${baseUrl}）。2) click/fill/assert_text/assert_visible 必须提供 locator，且只能用你确定存在的通用选择器（如 #id、nav a、button:has-text("文本")）。3) 无法确定元素选择器时，改用 assert_url 断言 URL，或直接省略该断言——宁缺毋滥，禁止输出缺 locator 的元素级步骤。`,
+    `严格只输出一个 JSON 对象：{ "name": "UI 用例名", "steps": [{ "opeKey": "…", "opeValue": {…}, "description": "步骤说明" }] }`,
+  ].filter(Boolean).join("\n");
+  const completion = await chatComplete(config, buildChatMessages(system, [], userPrompt));
+  recordTokenUsage(projectId, config, "", "aigen_ui", { totalTokens: completion.tokensUsed });
+  const parsed = parseModelJson(completion.content);
+  const steps = Array.isArray(parsed?.steps) ? parsed.steps : [];
+  // 过滤未知操作 + 首步强制 goto
+  // FIX-AIGEN-UI 兜底：元素级操作（click/fill/assert_text 等）缺 locator 时剔除——
+  // 这类步骤试跑必败（"需要元素定位器"），宁缺毋滥保留有效步骤
+  const ELEMENT_KEYS = new Set(["click", "dblclick", "double_click", "right_click", "fill", "type", "input", "clear", "check", "uncheck"]);
+  const cleaned = steps
+    .filter((s: any) => String(s?.opeKey || "").trim())
+    .map((s: any) => ({
+      opeKey: String(s.opeKey).trim().toLowerCase(),
+      opeValue: (s.opeValue && typeof s.opeValue === "object" ? s.opeValue : { value: String(s.opeValue ?? "") }),
+      description: String(s.description || ""),
+    }))
+    .filter((s: { opeKey: string; opeValue: Record<string, unknown> }) => {
+      const needsLocator = ELEMENT_KEYS.has(s.opeKey) || (s.opeKey.startsWith("assert_") && s.opeKey !== "assert_url");
+      if (needsLocator) return Boolean(String((s.opeValue as any).locator || "").trim());
+      return true;
+    });
+  if (!cleaned.length || cleaned[0].opeKey !== "goto") {
+    cleaned.unshift({ opeKey: "goto", opeValue: { value: baseUrl }, description: "打开目标系统" });
+  }
+  return { name: String(parsed?.name || tc.name), steps: cleaned };
+}
+
+/** 落库：页面 → 页面步骤 → 步骤明细 → UI 用例 → 用例引用步骤 */
+function persistUiCase(db: ReturnType<typeof getDb>, projectId: string, input: AigenUiInput, tc: any, generated: { name: string; steps: Array<{ opeKey: string; opeValue: Record<string, unknown>; description: string }> }, baseUrl: string): string {
+  const pageStore = createEntityStore(db, "ui_pages");
+  const pageStepStore = createEntityStore(db, "ui_page_steps");
+  const detailStore = createEntityStore(db, "ui_page_step_details");
+  const testcaseStore = createEntityStore(db, "ui_testcases");
+  const caseStepStore = createEntityStore(db, "ui_case_step_details");
+  const page = pageStore.create({ projectId, moduleId: input.saveModuleId, name: `AI生成-${tc.name}`, url: baseUrl, description: `AI 生成（功能用例：${tc.name}）` });
+  const pageStep = pageStepStore.create({ projectId, pageId: page.id, moduleId: input.saveModuleId, name: `${tc.name} 主流程` });
+  generated.steps.forEach((s, i) => {
+    detailStore.create({
+      projectId, pageStepId: pageStep.id, stepType: 0, stepSort: i,
+      opeKey: s.opeKey, opeValue: JSON.stringify(s.opeValue), description: s.description,
+    });
+  });
+  const uiTc = testcaseStore.create({
+    projectId, moduleId: input.saveModuleId, envConfigId: input.envConfigId,
+    name: generated.name || tc.name, description: `AI 生成自功能用例「${tc.name}」`, level: String(tc.level || "P2"), status: "active",
+  });
+  caseStepStore.create({ projectId, testCaseId: uiTc.id, pageStepId: pageStep.id, caseSort: 0, errorRetry: 1 });
+  return String(uiTc.id);
+}
+
+/** 试跑并回写绑定：success（status=2）才把 ui_testcase_id 写回功能用例 */
+async function runTrialAndBind(db: ReturnType<typeof getDb>, projectId: string, functionalCaseId: string, uiTcId: string, input: AigenUiInput, waitSeconds: number): Promise<{ trial: string; bound: boolean; message: string }> {
+  const { startUiCaseExecution } = await import("./autotest-ui-executor.js");
+  const execution = startUiCaseExecution(db, projectId, uiTcId, { envConfigId: input.envConfigId, browserType: "chromium", headless: true, triggerType: "ai_generate" });
+  const executionId = String(execution.id);
+  const deadline = Date.now() + waitSeconds * 1000;
+  let status = 1;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const row = db.prepare("SELECT status FROM ui_executions WHERE id=?").get(executionId) as any;
+    status = Number(row?.status ?? 1);
+    if (status !== 1) break;
+  }
+  if (status === 1) return { trial: "timeout", bound: false, message: `试跑超过 ${waitSeconds}s 未完成，已保留用例但不绑定` };
+  if (status === 2) {
+    db.prepare("UPDATE testcases SET ui_testcase_id=?, updated_at=? WHERE id=? AND project_id=?").run(uiTcId, now(), functionalCaseId, projectId);
+    return { trial: "success", bound: true, message: "试跑通过，已回写绑定" };
+  }
+  return { trial: "failed", bound: false, message: `试跑未通过（status=${status}），已保留用例但不绑定；可在执行记录查看失败步骤` };
+}
+
+router.post("/generate/ui-cases-from-functional", async (req, res) => {
+  const projectId = pid(req);
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  const config = activeConfig(projectId);
+  if (!config) { res.status(400).json({ error: "请先在 AI 配置中启用一个 LLM 配置" }); return; }
+  try {
+    const input = parseAigenUiInput(req.body || {});
+    input.projectId = projectId;
+    const db = getDb();
+    const env = db.prepare("SELECT * FROM ui_env_configs WHERE id=? AND project_id=?").get(input.envConfigId, projectId) as any;
+    if (!env) throw new Error("所选环境配置不存在");
+    if (!String(env.base_url || "").trim()) throw new Error("所选环境配置缺少 base_url，无法生成 goto 步骤");
+    const baseUrl = String(env.base_url).trim();
+    if (input.authMode !== "none") ensureAuthStateBinding(db, projectId, input);
+
+    const pairs = loadFunctionalCases(db, projectId, input.testcaseIds);
+    const missing = pairs.filter((p) => !p.row);
+    if (missing.length === pairs.length) throw new Error("所选功能用例均不存在（可能已被删除）");
+
+    const results: Array<Record<string, unknown>> = [];
+    for (const { row, bound } of pairs) {
+      if (!row) { results.push({ testcaseId: "unknown", name: "", trial: "missing", bound: false, message: "功能用例不存在" }); continue; }
+      if (bound) { results.push({ testcaseId: row.id, name: row.name, trial: "skipped", bound: true, message: "已绑定 UI 用例，跳过" }); continue; }
+      try {
+        const generated = await generateUiSteps(config, projectId, row, baseUrl, input);
+        const uiTcId = persistUiCase(db, projectId, input, row, generated, baseUrl);
+        if (!input.trialRun) {
+          results.push({ testcaseId: row.id, name: row.name, uiCaseId: uiTcId, trial: "skipped", bound: false, message: "已生成（未试跑，不回写绑定）" });
+          continue;
+        }
+        const trial = await runTrialAndBind(db, projectId, row.id, uiTcId, input, 120);
+        results.push({ testcaseId: row.id, name: row.name, uiCaseId: uiTcId, ...trial });
+      } catch (err: any) {
+        results.push({ testcaseId: row.id, name: String(row.name || ""), trial: "error", bound: false, message: String(err?.message || err).slice(0, 200) });
+      }
+    }
+    const boundCount = results.filter((r) => r.bound).length;
+    res.status(boundCount || results.some((r) => r.uiCaseId) ? 201 : 400).json({
+      ok: results.some((r) => r.uiCaseId),
+      total: results.length, boundCount,
+      generatedCount: results.filter((r) => r.uiCaseId).length,
+      results,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || "生成失败" });
+  }
+});
+
 export default router;

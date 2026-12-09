@@ -29,6 +29,25 @@ export const aiGenerateService = {
       API.ai.generateFromRequirement, { ...payload, projectId }, { timeout: 300000 },
     );
   },
+  /** FIX-AIGEN-UI：功能用例列表（供「AI 生成 UI 自动化测试用例」弹窗选择，前端过滤已绑定项） */
+  functionalCases(projectId: string) {
+    return get<{ items: Array<{ id: string; name: string; precondition: string; uiTestcaseId: string; reviewStatus: string }> }>(
+      API.testcaseCenter.testcases, { params: { projectId, limit: "500" } },
+    );
+  },
+  uiFromFunctional(
+    projectId: string,
+    payload: {
+      testcaseIds: string[]; saveModuleId: string; envConfigId: string;
+      authMode: "existing_login" | "account_password" | "none"; authStateId?: string;
+      businessDescription?: string; trialRun?: boolean;
+    },
+  ) {
+    return post<{
+      ok: boolean; total: number; boundCount: number; generatedCount: number;
+      results: Array<{ testcaseId: string; name: string; uiCaseId?: string; trial: string; bound: boolean; message: string }>;
+    }>(API.ai.generateUiCasesFromFunctional, { ...payload, projectId }, { timeout: 600000 });
+  },
 };
 
 // ── 需求评审 ──

@@ -95,6 +95,7 @@ export const API = {
     generateUiCase: `${BASE}/ai/generate/ui-case`,
     generateTestcase: `${BASE}/ai/generate/testcase`,
     generateFromRequirement: `${BASE}/ai/generate/from-requirement`,
+    generateUiCasesFromFunctional: `${BASE}/ai/generate/ui-cases-from-functional`,
   },
 
   // Task Center / 任务中心
