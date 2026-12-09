@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Pencil, Trash2, RefreshCw, Search, Layers, Upload, Download, CheckCheck, FolderInput, Sparkles, Play } from "lucide-react";
+import { Plus, Pencil, Trash2, RefreshCw, Search, Layers, Upload, Download, CheckCheck, FolderInput, Sparkles, Play, Copy, Eye, ListOrdered } from "lucide-react";
 import ModuleTree from "@/components/ModuleTree";
 import { autotestService } from "@/api/services";
 import { confirmAction } from "@/components/ConfirmDialog";
@@ -45,11 +45,18 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
   const [cases, setCases] = useState<FunctionalTestcase[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // FIX-TC-REWORK：审核状态多选筛选（chips）+ UI 用例名映射 + 查看/执行队列
+  const [statusFilters, setStatusFilters] = useState<Set<string>>(new Set());
+  const [statusFilterPanel, setStatusFilterPanel] = useState(false);
+  const [uiCaseNames, setUiCaseNames] = useState<Record<string, string>>({});
+  const [viewTarget, setViewTarget] = useState<FunctionalTestcase | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [queueRunning, setQueueRunning] = useState(false);
+  const [queueProgress, setQueueProgress] = useState<Array<{ name: string; status: string }>>([]);
 
   // 筛选
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
   const [levelFilter, setLevelFilter] = useState("");
 
   // 表单弹窗
@@ -83,14 +90,30 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
     if (selectedModuleId) params.moduleId = selectedModuleId;
     if (search.trim()) params.search = search.trim();
     if (typeFilter) params.testType = typeFilter;
-    if (statusFilter) params.reviewStatus = statusFilter;
+    // FIX-TC-REWORK：审核状态多选（chips）→ 逗号分隔传后端
+    if (statusFilters.size) params.reviewStatus = [...statusFilters].join(",");
     if (levelFilter) params.level = levelFilter;
     const res = await autotestService.testcaseCenter.testcases.list(params);
-    if (res.ok) setCases(res.data.items || []);
-    else toast.error(res.error || "加载用例失败");
+    if (res.ok) {
+      // 按 displayNo 倒序（数字 ID 语义，最新创建最大）
+      const items = (res.data.items || []).slice().sort((a: any, b: any) => (b.displayNo || 0) - (a.displayNo || 0));
+      setCases(items);
+    } else toast.error(res.error || "加载用例失败");
     setLoading(false);
     setSelectedIds(new Set());
-  }, [projectId, selectedModuleId, search, typeFilter, statusFilter, levelFilter]);
+  }, [projectId, selectedModuleId, search, typeFilter, statusFilters, levelFilter]);
+
+  /** FIX-TC-REWORK：UI 用例名映射（UI自动化列显示 ✓-UI 用例名） */
+  useEffect(() => {
+    void (async () => {
+      const res = await autotestService.uiTestcases.list({ projectId });
+      if (res.ok) {
+        const map: Record<string, string> = {};
+        for (const u of res.data?.items || []) map[u.id] = u.name;
+        setUiCaseNames(map);
+      }
+    })();
+  }, [projectId]);
 
   useEffect(() => { void loadModules(); }, [loadModules]);
   useEffect(() => { void loadCases(); }, [loadCases]);
@@ -146,6 +169,48 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
     const res = await autotestService.testcaseCenter.review(row.id, status as any, projectId);
     if (!res.ok) { toast.error(res.error || "状态流转失败"); return; }
     toast.success(`已流转为「${REVIEW_STATUS_LABELS[status]}」`);
+    void loadCases();
+  };
+
+  /** FIX-TC-REWORK：复制用例（对齐 WHartTest CE 操作列） */
+  const duplicateCase = async (row: FunctionalTestcase) => {
+    const res = await autotestService.testcaseCenter.testcases.duplicate(row.id, projectId);
+    if (!res.ok) { toast.error(res.error || "复制失败"); return; }
+    toast.success(`已复制为「${res.data.name}」`);
+    void loadCases();
+  };
+
+  /** FIX-TC-REWORK：审核状态筛选 chips 单选增删 */
+  const toggleStatusFilter = (v: string) => {
+    setStatusFilters((cur) => {
+      const next = new Set(cur);
+      if (next.has(v)) next.delete(v);
+      else next.add(v);
+      return next;
+    });
+  };
+
+  /** FIX-TC-REWORK：执行队列——选中用例逐条发起执行（已绑 UI 用例走 hybrid，否则 ai_only），完成后展示逐条结果 */
+  const runQueue = async () => {
+    const targets = cases.filter((c) => selectedIds.has(c.id));
+    if (!targets.length) { toast.warning("请先勾选要执行的用例"); return; }
+    setQueueOpen(true);
+    setQueueRunning(true);
+    setQueueProgress(targets.map((t) => ({ name: t.name, status: "排队中" })));
+    const done: Array<{ name: string; status: string }> = [];
+    for (const t of targets) {
+      const mode = String(t.uiTestcaseId || "") ? "hybrid" : "ai_only";
+      try {
+        const res = await autotestService.testcaseCenter.execute(t.id, {
+          projectId, executionMode: mode as "hybrid" | "ai_only", uiTestCaseId: t.uiTestcaseId || undefined,
+        }, { timeout: 120000 });
+        done.push({ name: t.name, status: res.ok ? "已发起" : `发起失败：${res.error || ""}`.slice(0, 40) });
+      } catch (err: unknown) {
+        done.push({ name: t.name, status: err instanceof Error ? err.message.slice(0, 40) : "发起失败" });
+      }
+      setQueueProgress([...done, ...targets.slice(done.length).map((t) => ({ name: t.name, status: "排队中" }))]);
+    }
+    setQueueRunning(false);
     void loadCases();
   };
 
@@ -221,14 +286,31 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
         <input type="checkbox" className="w-3.5 h-3.5 accent-accent" checked={selectedIds.has(r.id)} onClick={(e) => e.stopPropagation()} onChange={() => toggleSelect(r.id)} />
       ),
     },
-    { key: "name", title: "用例名称", render: (r) => <span className="font-medium text-text">{r.name}</span> },
+    { key: "displayNo", title: "ID", align: "center", width: "w-16",
+      render: (r) => <span className="font-mono text-xs text-text-secondary">{r.displayNo || "—"}</span> },
+    { key: "name", title: "用例名称",
+      render: (r) => (
+        <button type="button" className="block max-w-[220px] truncate text-left font-medium text-accent hover:underline" title={r.name}
+          onClick={(e) => { e.stopPropagation(); setViewTarget(r); }}>
+          {r.name}
+        </button>
+      ) },
+    { key: "precondition", title: "前置条件",
+      render: (r) => <span className="block max-w-[130px] truncate text-text-tertiary" title={r.precondition || ""}>{r.precondition || "—"}</span> },
     { key: "module", title: "所属模块", render: (r) => <span className="text-text-tertiary">{modules.find((m) => m.id === r.moduleId)?.name || "—"}</span> },
+    { key: "level", title: "优先级", align: "center", render: (r) => <Tag color={r.level === "P0" ? "red" : r.level === "P1" ? "orange" : "gray"}>{r.level}</Tag> },
     { key: "testType", title: "测试类型", align: "center", render: (r) => <Tag color="blue">{TEST_TYPES.find((t) => t.value === r.testType)?.label || r.testType}</Tag> },
-    { key: "level", title: "等级", align: "center", render: (r) => <Tag color={r.level === "P0" ? "red" : r.level === "P1" ? "orange" : "gray"}>{r.level}</Tag> },
     {
       key: "reviewStatus", title: "审核状态", align: "center",
       render: (r) => <Tag color={STATUS_TAG_COLOR[r.reviewStatus] || "gray"}>{REVIEW_STATUS_LABELS[r.reviewStatus] || r.reviewStatus}</Tag>,
     },
+    { key: "uiBinding", title: "UI自动化", align: "center",
+      render: (r) => String(r.uiTestcaseId || "")
+        ? <span className="inline-flex items-center gap-1 rounded bg-success/10 px-1.5 py-0.5 text-[10px] text-success" title={uiCaseNames[r.uiTestcaseId] || r.uiTestcaseId}>✓ {(uiCaseNames[r.uiTestcaseId] || "已绑定").slice(0, 12)}</span>
+        : <span className="text-xs text-text-tertiary">未绑定</span> },
+    { key: "creator", title: "创建者", align: "center", render: (r) => <span className="text-xs text-text-secondary">{r.creator || "admin"}</span> },
+    { key: "createdAt", title: "创建时间", align: "center",
+      render: (r) => <span className="text-xs text-text-tertiary">{r.createdAt ? r.createdAt.slice(5, 16).replace("T", " ") : "—"}</span> },
     { key: "steps", title: "步骤数", align: "center", render: (r) => r.steps.length },
     {
       key: "review", title: "审核操作", align: "center", width: "w-44",
@@ -246,6 +328,20 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
           </div>
         );
       },
+    },
+    {
+      key: "actions", title: "操作", align: "center", width: "w-56",
+      render: (r) => (
+        <div className="inline-flex gap-1">
+          <TextAction icon={<Eye className="w-3 h-3" />} label="查看" onClick={() => setViewTarget(r)} />
+          <TextAction icon={<Pencil className="w-3 h-3" />} label="编辑" onClick={() => openEdit(r)} />
+          <TextAction icon={<Play className="w-3 h-3" />} label="执行" onClick={() => setExecuteTarget(r)} />
+          <TextAction icon={<Copy className="w-3 h-3" />} label="复制" onClick={() => void duplicateCase(r)} />
+          <Popconfirm title="删除该用例？" okText="删除" onConfirm={() => void deleteCase(r)}>
+            <TextAction icon={<Trash2 className="w-3 h-3" />} label="删除" danger onClick={() => {}} />
+          </Popconfirm>
+        </div>
+      ),
     },
   ];
 
@@ -272,42 +368,69 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
           count={cases.length}
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              {/* 搜索与筛选：统一字号/高度，收窄宽度以保证单行显示 */}
+              {/* FIX-TC-REWORK：审核状态筛选改 chips 多选（对齐 WHartTest CE：「待审核 ×」徽标，多选折叠 +N） */}
+              <div className="relative shrink-0">
+                <button type="button"
+                  className="flex items-center gap-1.5 rounded-md border border-border/60 bg-bg-elevated/60 px-2.5 py-1.5 text-xs text-text-secondary hover:text-text"
+                  onClick={() => setStatusFilterPanel((v) => !v)}
+                  aria-label="审核状态筛选">
+                  {statusFilters.size === 0
+                    ? "审核状态"
+                    : (
+                      <span className="flex items-center gap-1">
+                        {[...statusFilters].slice(0, 1).map((s) => (
+                          <span key={s} className={`rounded px-1 py-0.5 text-[11px] ${STATUS_ACTION_CLASS[s] || "border border-border/60"}`}>
+                            {REVIEW_STATUS_LABELS[s]}
+                            <button type="button" className="ml-0.5 text-current/70 hover:text-danger"
+                              onClick={(e) => { e.stopPropagation(); toggleStatusFilter(s); }}>×</button>
+                          </span>
+                        ))}
+                        {statusFilters.size > 1 && <span className="text-text-tertiary">+{statusFilters.size - 1}</span>}
+                      </span>
+                    )}
+                  <span className="text-text-tertiary">▾</span>
+                </button>
+                {statusFilterPanel && (
+                  <div className="absolute left-0 top-full z-20 mt-1 w-44 rounded-lg border border-border/60 bg-bg-card p-1.5 shadow-lg">
+                    {Object.entries(REVIEW_STATUS_LABELS).map(([v, l]) => (
+                      <label key={v} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-bg-elevated/60">
+                        <input type="checkbox" className="accent-accent" checked={statusFilters.has(v)} onChange={() => toggleStatusFilter(v)} />
+                        <span className={`rounded border px-1 py-0.5 text-[11px] ${STATUS_ACTION_CLASS[v] || "border-border/60"}`}>{l}</span>
+                      </label>
+                    ))}
+                    <button type="button" className="mt-1 w-full rounded px-2 py-1 text-left text-xs text-text-tertiary hover:bg-bg-elevated/60"
+                      onClick={() => { setStatusFilters(new Set()); setStatusFilterPanel(false); }}>
+                      清除筛选
+                    </button>
+                  </div>
+                )}
+              </div>
+              <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="!py-1.5 w-28" aria-label="筛选测试类型">
+                <option value="">筛选测试类型</option>
+                {TEST_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+              </Select>
+              <Select value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} className="!py-1.5 w-24" aria-label="筛选优先级">
+                <option value="">筛选优先级</option>
+                {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+              </Select>
+
+              {/* 导出 / 导入（与 WHartTest CE 一致置于筛选区旁） */}
               <div className="flex flex-wrap items-center gap-1.5">
-                <div className="relative shrink-0">
-                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-tertiary pointer-events-none" />
-                  <TextInput
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="搜索用例名称"
-                    className="!py-1.5 pl-7 w-44"
-                    aria-label="搜索用例名称"
-                  />
-                </div>
-                <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="!py-1.5 w-24" aria-label="测试类型筛选">
-                  <option value="">全部类型</option>
-                  {TEST_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                </Select>
-                <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="!py-1.5 w-24" aria-label="审核状态筛选">
-                  <option value="">全部状态</option>
-                  {Object.entries(REVIEW_STATUS_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </Select>
-                <Select value={levelFilter} onChange={(e) => setLevelFilter(e.target.value)} className="!py-1.5 w-20" aria-label="等级筛选">
-                  <option value="">全部等级</option>
-                  {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
-                </Select>
+                <Button variant="secondary" onClick={() => void exportExcel()} className="!py-1.5 !px-2.5"><Download className="w-3.5 h-3.5" /> 导出</Button>
+                <Button variant="secondary" onClick={() => { setImportFile(null); setImportResult(null); setImportOpen(true); }} className="!py-1.5 !px-2.5"><Upload className="w-3.5 h-3.5" /> 导入</Button>
               </div>
 
-              {/* 操作按钮 */}
+              {/* 右侧主操作：执行队列 / 生成用例 / 添加用例 */}
               <div className="flex flex-wrap items-center gap-1.5">
-                <Button onClick={() => setAiOpen(true)} className="!py-1.5 !px-2.5" title="AI 根据需求描述智能生成测试用例">
-                  <Sparkles className="w-3.5 h-3.5" /> AI 生成
+                <Button variant="secondary" onClick={() => setQueueOpen(true)} className="!py-1.5 !px-2.5" title="把勾选的用例加入执行队列，逐条发起执行">
+                  <ListOrdered className="w-3.5 h-3.5" /> 执行队列
                 </Button>
-                <Button variant="secondary" onClick={() => void loadCases()} className="!py-1.5 !px-2.5" title="刷新"><RefreshCw className="w-3.5 h-3.5" /></Button>
+                <Button onClick={() => setAiOpen(true)} className="!py-1.5 !px-2.5" title="AI 根据需求描述智能生成测试用例">
+                  <Sparkles className="w-3.5 h-3.5" /> 生成用例
+                </Button>
+                <Button variant="secondary" onClick={openCreate} className="!py-1.5 !px-2.5"><Plus className="w-3.5 h-3.5" /> 添加用例</Button>
                 <Button variant="secondary" onClick={() => setSuiteOpen(true)} className="!py-1.5 !px-2.5"><Layers className="w-3.5 h-3.5" /> 套件管理</Button>
-                <Button variant="secondary" onClick={() => { setImportFile(null); setImportResult(null); setImportOpen(true); }} className="!py-1.5 !px-2.5"><Upload className="w-3.5 h-3.5" /> 导入</Button>
-                <Button variant="secondary" onClick={() => void exportExcel()} className="!py-1.5 !px-2.5"><Download className="w-3.5 h-3.5" /> 导出</Button>
-                <Button variant="secondary" onClick={openCreate} className="!py-1.5 !px-2.5"><Plus className="w-3.5 h-3.5" /> 新建用例</Button>
+                <Button variant="secondary" onClick={() => void loadCases()} className="!py-1.5 !px-2.5" title="刷新"><RefreshCw className="w-3.5 h-3.5" /></Button>
               </div>
             </div>
           }
@@ -427,6 +550,50 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
               )}
             </div>
           )}
+        </div>
+      </Modal>
+
+      {/* FIX-TC-REWORK：用例查看弹窗（只读） */}
+      <Modal open={!!viewTarget} title={`用例详情：${viewTarget?.name || ""}`} onClose={() => setViewTarget(null)} width="max-w-2xl">
+        {viewTarget && (
+          <div className="space-y-3 text-sm">
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+              <div><span className="text-text-tertiary">所属模块：</span>{modules.find((m) => m.id === viewTarget.moduleId)?.name || "—"}</div>
+              <div><span className="text-text-tertiary">测试类型：</span>{TEST_TYPES.find((t) => t.value === viewTarget.testType)?.label || viewTarget.testType}</div>
+              <div><span className="text-text-tertiary">优先级：</span>{viewTarget.level}</div>
+              <div><span className="text-text-tertiary">审核状态：</span>{REVIEW_STATUS_LABELS[viewTarget.reviewStatus] || viewTarget.reviewStatus}</div>
+              <div><span className="text-text-tertiary">UI自动化：</span>{viewTarget.uiTestcaseId ? (uiCaseNames[viewTarget.uiTestcaseId] || "已绑定") : "未绑定"}</div>
+              <div><span className="text-text-tertiary">创建者：</span>{viewTarget.creator || "admin"}</div>
+            </div>
+            <div><span className="text-text-tertiary">前置条件：</span>{viewTarget.precondition || "—"}</div>
+            <div className="space-y-1">
+              <div className="text-text-tertiary">测试步骤：</div>
+              {viewTarget.steps.length === 0 ? <div className="pl-4 text-xs text-text-tertiary">（无步骤）</div> : viewTarget.steps.map((s, i) => (
+                <div key={s.id || i} className="rounded border border-border/40 px-2 py-1 text-xs">
+                  <span className="mr-1.5 text-text-tertiary">{i + 1}.</span>{s.description}
+                  {s.expectedResult ? <span className="ml-2 text-text-tertiary">→ 预期：{s.expectedResult}</span> : null}
+                </div>
+              ))}
+            </div>
+            {viewTarget.notes ? <div><span className="text-text-tertiary">备注：</span>{viewTarget.notes}</div> : null}
+          </div>
+        )}
+      </Modal>
+
+      {/* FIX-TC-REWORK：执行队列弹窗（逐条发起执行 + 进度） */}
+      <Modal open={queueOpen} title="执行队列" onClose={() => { if (!queueRunning) setQueueOpen(false); }} width="max-w-lg">
+        <div className="space-y-2">
+          {queueProgress.length === 0 ? (
+            <div className="text-sm text-text-tertiary">勾选用例后点击「执行队列」逐条发起执行；已绑定 UI 用例走智能双模，未绑定走 AI 探索模式。</div>
+          ) : (
+            queueProgress.map((p, i) => (
+              <div key={i} className="flex items-center justify-between rounded border border-border/40 px-2.5 py-1.5 text-xs">
+                <span className="truncate text-text">{p.name}</span>
+                <span className={p.status === "已发起" ? "text-success" : p.status === "排队中" ? "text-text-tertiary" : "text-danger"}>{p.status}</span>
+              </div>
+            ))
+          )}
+          {queueRunning && <div className="text-xs text-accent">执行发起中…</div>}
         </div>
       </Modal>
     </div>

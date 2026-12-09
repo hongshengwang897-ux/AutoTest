@@ -465,6 +465,9 @@ export interface FunctionalTestcase extends EntityBase {
   uiTestcaseId: string;
   /** 执行模式：hybrid 智能双模 / script_only 仅脚本 / ai_only 纯 AI 探索 */
   executionMode: "" | "hybrid" | "script_only" | "ai_only";
+  /** FIX-TC-REWORK：展示用数字序号（项目内自增）与创建者 */
+  displayNo: number;
+  creator: string;
   steps: TestcaseStep[];
 }
 

@@ -75,6 +75,8 @@ function testcaseApi(row: Row, db: DatabaseSync) {
     reviewStatus: String(row.reviewStatus ?? row.review_status ?? "pending_review"),
     notes: String(row.notes || ""), uiTestcaseId: String(row.uiTestcaseId ?? row.ui_testcase_id ?? ""),
     executionMode: String(row.executionMode ?? row.execution_mode ?? ""),
+    displayNo: Number(row.display_no) || 0,
+    creator: String(row.creator || "admin"),
     steps, createdAt: String(row.createdAt ?? row.created_at ?? ""), updatedAt: String(row.updatedAt ?? row.updated_at ?? ""),
   };
 }
@@ -123,15 +125,18 @@ export function upsertTestcase(db: DatabaseSync, projectId: string, body: Row, e
     );
   } else {
     caseId = createId();
+    // FIX-TC-REWORK：display_no = 项目内当前最大序号 + 1（WHartTest CE 的数字 ID 语义，可排序）。
+    // 用标量子查询在 INSERT 语句内取号——单语句原子，天然防并发双插与读时序问题
     db.prepare(
-      `INSERT INTO testcases (id, project_id, created_at, updated_at, module_id, name, precondition, level, test_type, review_status, notes, ui_testcase_id, execution_mode)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      `INSERT INTO testcases (id, project_id, created_at, updated_at, module_id, name, precondition, level, test_type, review_status, notes, ui_testcase_id, execution_mode, display_no, creator)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(display_no), 0) + 1 FROM testcases WHERE project_id=?),?)`
     ).run(
       caseId, projectId, ts, ts, String(body.moduleId || ""),
       String(body.name || "未命名用例"), String(body.precondition || ""),
       String(body.level || "P2"), String(body.testType || "functional"),
       String(body.reviewStatus || "pending_review"), String(body.notes || ""),
       String(body.uiTestcaseId || ""), String(body.executionMode || ""),
+      projectId, String(body.creator || "admin"),
     );
   }
   db.prepare("DELETE FROM testcase_steps WHERE testcase_id=? AND project_id=?").run(caseId, projectId);
@@ -208,36 +213,53 @@ function moduleRoutes(db: DatabaseSync, pid: Pid): Router {
 }
 
 // ── 用例子路由（CRUD + 审核流转）──
+/** 选中模块时收集其全部子孙模块 id（BFS） */
+function collectModuleIds(db: DatabaseSync, projectId: string, moduleId: string): string[] {
+  const moduleIds = [moduleId];
+  let frontier = [moduleId];
+  while (frontier.length) {
+    const placeholders = frontier.map(() => "?").join(",");
+    const children = db.prepare(`SELECT id FROM testcase_modules WHERE project_id=? AND parent_id IN (${placeholders})`).all(projectId, ...frontier) as Row[];
+    moduleIds.push(...children.map((c) => String(c.id)));
+    frontier = children.map((c) => String(c.id));
+  }
+  return moduleIds;
+}
+
+/** 列表筛选：模块（含子孙）/ 类型 / 审核状态（逗号分隔多选）/ 等级 / 名称搜索 */
+function filterCaseRows(db: DatabaseSync, projectId: string, rows: Row[], q: Record<string, string>): Row[] {
+  let result = rows;
+  if (q.moduleId) {
+    const moduleIds = collectModuleIds(db, projectId, q.moduleId);
+    result = result.filter((r) => moduleIds.includes(String(r.module_id)));
+  }
+  if (q.testType) result = result.filter((r) => r.test_type === q.testType);
+  // FIX-TC-REWORK：审核状态支持逗号分隔多选（对齐 WHartTest CE 的状态 chips 筛选）
+  if (q.reviewStatus) {
+    const wanted = q.reviewStatus.split(",").map((s) => s.trim()).filter(Boolean);
+    result = result.filter((r) => wanted.includes(String(r.review_status || "pending_review")));
+  }
+  if (q.level) result = result.filter((r) => r.level === q.level);
+  if (q.search) result = result.filter((r) => String(r.name).includes(q.search));
+  return result;
+}
+
 function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
   const router = Router();
   router.use((req, res, next) => { if (!requireProjectId(req, res)) return; next(); });
 
   router.get("/testcases", (req, res) => {
     const projectId = pid(req);
-    let rows = db.prepare("SELECT * FROM testcases WHERE project_id=? ORDER BY created_at DESC").all(projectId) as Row[];
-    const moduleId = String(req.query.moduleId || "");
-    const testType = String(req.query.testType || "");
-    const reviewStatus = String(req.query.reviewStatus || "");
-    const level = String(req.query.level || "");
-    const search = String(req.query.search || "");
-    // 选中模块时包含其全部子孙模块
-    let moduleIds: string[] = [];
-    if (moduleId) {
-      moduleIds = [moduleId];
-      let frontier = [moduleId];
-      while (frontier.length) {
-        const placeholders = frontier.map(() => "?").join(",");
-        const children = db.prepare(`SELECT id FROM testcase_modules WHERE project_id=? AND parent_id IN (${placeholders})`).all(projectId, ...frontier) as Row[];
-        moduleIds.push(...children.map((c) => String(c.id)));
-        frontier = children.map((c) => String(c.id));
-      }
-    }
-    if (moduleIds.length) rows = rows.filter((r) => moduleIds.includes(String(r.module_id)));
-    if (testType) rows = rows.filter((r) => r.test_type === testType);
-    if (reviewStatus) rows = rows.filter((r) => r.review_status === reviewStatus);
-    if (level) rows = rows.filter((r) => r.level === level);
-    if (search) rows = rows.filter((r) => String(r.name).includes(search));
-    res.json({ items: rows.map((r) => testcaseApi(r, db)), total: rows.length });
+    const query = {
+      moduleId: String(req.query.moduleId || ""),
+      testType: String(req.query.testType || ""),
+      reviewStatus: String(req.query.reviewStatus || ""),
+      level: String(req.query.level || ""),
+      search: String(req.query.search || ""),
+    };
+    const rows = db.prepare("SELECT * FROM testcases WHERE project_id=? ORDER BY created_at DESC").all(projectId) as Row[];
+    const filtered = filterCaseRows(db, projectId, rows, query);
+    res.json({ items: filtered.map((r) => testcaseApi(r, db)), total: filtered.length });
   });
 
   router.post("/testcases", (req, res) => {
@@ -286,6 +308,34 @@ function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
     db.prepare("UPDATE testcases SET review_status=?, updated_at=? WHERE id=? AND project_id=?").run(target, now(), req.params.id, projectId);
     const updated = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row;
     res.json(testcaseApi(updated, db));
+  });
+
+  // FIX-TC-REWORK：复制用例（对齐 WHartTest CE 操作列的「复制」）——
+  // 新名 = 原名-副本、审核状态回到待审核、清空 UI 绑定，步骤全量复制
+  router.post("/testcases/:id/duplicate", (req, res) => {
+    const projectId = pid(req);
+    const source = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
+    if (!source) { res.status(404).json({ error: "not found" }); return; }
+    const ts = now();
+    const caseId = createId();
+    db.prepare(
+      `INSERT INTO testcases (id, project_id, created_at, updated_at, module_id, name, precondition, level, test_type, review_status, notes, ui_testcase_id, execution_mode, display_no, creator)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(display_no), 0) + 1 FROM testcases WHERE project_id=?),?)`
+    ).run(
+      caseId, projectId, ts, ts, String(source.module_id || ""),
+      `${String(source.name || "未命名用例")}-副本`, String(source.precondition || ""),
+      String(source.level || "P2"), String(source.test_type || "functional"),
+      "pending_review", String(source.notes || ""),
+      "", String(source.execution_mode || ""),
+      projectId, String(source.creator || "admin"),
+    );
+    const steps = db.prepare("SELECT * FROM testcase_steps WHERE testcase_id=? AND project_id=? ORDER BY step_number ASC").all(req.params.id, projectId) as Row[];
+    const insert = db.prepare("INSERT INTO testcase_steps (id, project_id, created_at, updated_at, testcase_id, step_number, description, expected_result) VALUES (?,?,?,?,?,?,?,?)");
+    steps.forEach((s, i) => {
+      insert.run(createId(), projectId, ts, ts, caseId, i + 1, String(s.description || ""), String(s.expected_result || ""));
+    });
+    const row = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(caseId, projectId) as Row;
+    res.status(201).json(testcaseApi(row, db));
   });
 
   return router;

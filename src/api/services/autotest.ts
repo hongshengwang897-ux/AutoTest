@@ -367,6 +367,10 @@ export const autotestService = {
       remove(id: string, projectId: string) {
         return del(API.testcaseCenter.testcase(id), { params: { projectId } });
       },
+      /** FIX-TC-REWORK：复制用例（新名 -副本、状态回待审核、步骤全量复制、新 display_no） */
+      duplicate(id: string, projectId: string) {
+        return post<FunctionalTestcase>(API.testcaseCenter.duplicate(id), { projectId });
+      },
     },
     review(id: string, status: ReviewStatus, projectId: string) {
       return post<FunctionalTestcase>(API.testcaseCenter.review(id), { status, projectId });

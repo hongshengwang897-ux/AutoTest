@@ -83,7 +83,7 @@ const STATEMENTS: string[] = [
 
   // ── 测试用例管理（功能用例）──
   `CREATE TABLE IF NOT EXISTS testcase_modules (${COMMON}, name TEXT NOT NULL, parent_id TEXT DEFAULT '', level INTEGER DEFAULT 1, sort_order INTEGER DEFAULT 0)`,
-  `CREATE TABLE IF NOT EXISTS testcases (${COMMON}, module_id TEXT DEFAULT '', name TEXT NOT NULL, precondition TEXT DEFAULT '', level TEXT DEFAULT 'P2', test_type TEXT DEFAULT 'functional', review_status TEXT DEFAULT 'pending_review', notes TEXT DEFAULT '', ui_testcase_id TEXT DEFAULT '')`,
+  `CREATE TABLE IF NOT EXISTS testcases (${COMMON}, module_id TEXT DEFAULT '', name TEXT NOT NULL, precondition TEXT DEFAULT '', level TEXT DEFAULT 'P2', test_type TEXT DEFAULT 'functional', review_status TEXT DEFAULT 'pending_review', notes TEXT DEFAULT '', ui_testcase_id TEXT DEFAULT '', display_no INTEGER DEFAULT 0, creator TEXT DEFAULT 'admin')`,
   `CREATE TABLE IF NOT EXISTS testcase_steps (${COMMON}, testcase_id TEXT DEFAULT '', step_number INTEGER DEFAULT 1, description TEXT DEFAULT '', expected_result TEXT DEFAULT '')`,
   `CREATE TABLE IF NOT EXISTS test_suites (${COMMON}, name TEXT NOT NULL, description TEXT DEFAULT '', max_concurrent_tasks INTEGER DEFAULT 1)`,
   `CREATE TABLE IF NOT EXISTS test_suite_cases (${COMMON}, suite_id TEXT DEFAULT '', testcase_id TEXT DEFAULT '')`,
@@ -148,6 +148,9 @@ function patchColumn(db: DatabaseSync, table: string, col: string, ddl: string):
 export function createAutotestTables(db: DatabaseSync): void {
   for (const sql of STATEMENTS) db.exec(sql);
 
+  // FIX-TC-REWORK：用例展示用数字序号与创建者（WHartTest CE 对齐：ID 列可排序、创建者列）
+  patchColumn(db, "testcases", "display_no", "INTEGER DEFAULT 0");
+  patchColumn(db, "testcases", "creator", "TEXT DEFAULT 'admin'");
   patchColumn(db, "environments", "parent_id", "TEXT DEFAULT ''");
   patchColumn(db, "environments", "is_default", "INTEGER DEFAULT 0");
   patchColumn(db, "schedules", "schedule_type", "TEXT DEFAULT 'daily'");

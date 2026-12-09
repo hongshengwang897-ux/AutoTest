@@ -116,6 +116,7 @@ export const API = {
     module: (id: string) => `${BASE}/testcase-center/modules/${id}`,
     testcases: `${BASE}/testcase-center/testcases`,
     testcase: (id: string) => `${BASE}/testcase-center/testcases/${id}`,
+    duplicate: (id: string) => `${BASE}/testcase-center/testcases/${id}/duplicate`,
     review: (id: string) => `${BASE}/testcase-center/testcases/${id}/review`,
     execute: (id: string) => `${BASE}/testcase-center/testcases/${id}/execute`,
     batchDelete: `${BASE}/testcase-center/testcases/batch-delete`,
