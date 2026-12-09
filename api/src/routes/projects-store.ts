@@ -73,7 +73,26 @@ export function createProjectStore(db: DatabaseSync) {
       const row = db.prepare("SELECT name FROM projects WHERE id=?").get(id) as { name: string } | undefined;
       if (!row) return false;
       if (row.name === "默认项目") throw new Error("默认项目不可删除");
-      return db.prepare("DELETE FROM projects WHERE id=?").run(id).changes > 0;
+      // FIX-F0：项目删除必须级联清理其下全部业务数据（此前只删 projects 一行，
+      // 接口/用例/套件/UI/APP/元素/环境等全部残留成永久孤儿——假删除）。
+      // 动态扫描所有含 project_id 列的表，事务内逐表清理，未来新增表自动覆盖。
+      const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all() as Array<{ name: string }>)
+        .map((t) => t.name);
+      db.exec("BEGIN");
+      try {
+        for (const table of tables) {
+          const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+          if (cols.some((c) => c.name === "project_id")) {
+            db.prepare(`DELETE FROM ${table} WHERE project_id=?`).run(id);
+          }
+        }
+        db.prepare("DELETE FROM projects WHERE id=?").run(id);
+        db.exec("COMMIT");
+      } catch (err) {
+        try { db.exec("ROLLBACK"); } catch { /* 事务未激活 */ }
+        throw err;
+      }
+      return true;
     },
   };
 }

@@ -315,14 +315,34 @@ function batchRoutes(db: DatabaseSync, pid: Pid): Router {
     const body = req.body || {};
     const sets: string[] = ["updated_at=?"];
     const params: any[] = [now()];
+    // FIX-F5：批量改审核状态必须逐条校验状态机（此前任意改，approved 可被批量改回待审核，绕过审核流）
+    let reviewTarget = "";
+    if (body.reviewStatus) {
+      reviewTarget = String(body.reviewStatus);
+      if (!REVIEW_STATUSES.some((s) => s.value === reviewTarget)) { res.status(400).json({ error: "非法的审核状态" }); return; }
+    }
     if (body.level) { sets.push("level=?"); params.push(String(body.level)); }
     if (body.testType) { sets.push("test_type=?"); params.push(String(body.testType)); }
-    if (body.reviewStatus) { sets.push("review_status=?"); params.push(String(body.reviewStatus)); }
+    if (reviewTarget) { sets.push("review_status=?"); params.push(reviewTarget); }
     if (sets.length === 1) { res.status(400).json({ error: "请提供要更新的字段（level/testType/reviewStatus）" }); return; }
-    const placeholders = ids.map(() => "?").join(",");
-    params.push(projectId, ...ids);
-    const changes = db.prepare(`UPDATE testcases SET ${sets.join(",")} WHERE project_id=? AND id IN (${placeholders})`).run(...params).changes;
-    res.json({ ok: true, updated: changes });
+    const getStmt = db.prepare("SELECT id, review_status FROM testcases WHERE id=? AND project_id=?");
+    const updateStmt = db.prepare(`UPDATE testcases SET ${sets.join(",")} WHERE project_id=? AND id=?`);
+    let updated = 0;
+    const skipped: Array<{ id: string; from: string; reason: string }> = [];
+    for (const id of ids) {
+      if (reviewTarget) {
+        const row = getStmt.get(id, projectId) as Row | undefined;
+        if (!row) { skipped.push({ id, from: "", reason: "用例不存在" }); continue; }
+        const current = String(row.review_status || "pending_review");
+        if (!REVIEW_TRANSITIONS[current]?.includes(reviewTarget)) {
+          skipped.push({ id, from: current, reason: `不允许从「${statusLabel(current)}」变更为「${statusLabel(reviewTarget)}」` });
+          continue;
+        }
+      }
+      const runParams = [...params, projectId, id];
+      updated += Number(updateStmt.run(...runParams).changes);
+    }
+    res.json({ ok: true, updated, skippedCount: skipped.length, skipped });
   });
 
   // 批量移动到目标模块

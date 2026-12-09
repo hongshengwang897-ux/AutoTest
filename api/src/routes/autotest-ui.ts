@@ -8,8 +8,113 @@ import uiExploreRouter from "./autotest-ui-explore.js";
 
 const router = Router();
 const elementStore = createEntityStore(getDb(), "ui_elements");
+const uiDb = getDb();
 // AI 探索（preview / apply）— 独立前缀，先于通用 CRUD 注册
 router.use("/explore", uiExploreRouter);
+
+// ── FIX-F1~F4：删除级联与拦截（必须先于下方 use("/xxx", crudRouter) 注册，否则被通用 CRUD 抢先匹配） ──
+
+/** 收集页面下的全部页面步骤 id */
+function pageStepIds(pageId: string, projectId: string): string[] {
+  return (uiDb.prepare("SELECT id FROM ui_page_steps WHERE page_id=? AND project_id=?").all(pageId, projectId) as any[])
+    .map((r) => String(r.id));
+}
+
+/** FIX-F1：删除页面 → 级联删除页面步骤、步骤明细、引用这些步骤的用例引用行（此前全部残留成孤儿） */
+router.delete("/pages/:id", (req, res) => {
+  const projectId = String(req.query.projectId || req.body?.projectId || "");
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  if (!uiDb.prepare("SELECT id FROM ui_pages WHERE id=? AND project_id=?").get(req.params.id, projectId)) {
+    res.status(404).json({ error: "not found" }); return;
+  }
+  const stepIds = pageStepIds(req.params.id, projectId);
+  uiDb.exec("BEGIN");
+  try {
+    for (const sid of stepIds) {
+      uiDb.prepare("DELETE FROM ui_page_step_details WHERE page_step_id=?").run(sid);
+      uiDb.prepare("DELETE FROM ui_case_step_details WHERE page_step_id=?").run(sid);
+      uiDb.prepare("DELETE FROM ui_page_steps WHERE id=?").run(sid);
+    }
+    uiDb.prepare("DELETE FROM ui_pages WHERE id=? AND project_id=?").run(req.params.id, projectId);
+    uiDb.exec("COMMIT");
+  } catch (err) {
+    try { uiDb.exec("ROLLBACK"); } catch { /* 事务未激活 */ }
+    throw err;
+  }
+  res.json({ ok: true, cascadedPageSteps: stepIds.length });
+});
+
+// FIX-F2：删除页面步骤 → 级联删除步骤明细与用例引用行
+router.delete("/page-steps/:id", (req, res) => {
+  const projectId = String(req.query.projectId || req.body?.projectId || "");
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  if (!uiDb.prepare("SELECT id FROM ui_page_steps WHERE id=? AND project_id=?").get(req.params.id, projectId)) {
+    res.status(404).json({ error: "not found" }); return;
+  }
+  uiDb.exec("BEGIN");
+  try {
+    uiDb.prepare("DELETE FROM ui_page_step_details WHERE page_step_id=?").run(req.params.id);
+    uiDb.prepare("DELETE FROM ui_case_step_details WHERE page_step_id=?").run(req.params.id);
+    uiDb.prepare("DELETE FROM ui_page_steps WHERE id=? AND project_id=?").run(req.params.id, projectId);
+    uiDb.exec("COMMIT");
+  } catch (err) {
+    try { uiDb.exec("ROLLBACK"); } catch { /* 事务未激活 */ }
+    throw err;
+  }
+  res.json({ ok: true });
+});
+
+// FIX-F3：删除 UI 用例 → 级联删除用例引用步骤明细（执行记录保留作历史）
+router.delete("/testcases/:id", (req, res) => {
+  const projectId = String(req.query.projectId || req.body?.projectId || "");
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  if (!uiDb.prepare("SELECT id FROM ui_testcases WHERE id=? AND project_id=?").get(req.params.id, projectId)) {
+    res.status(404).json({ error: "not found" }); return;
+  }
+  uiDb.exec("BEGIN");
+  try {
+    uiDb.prepare("DELETE FROM ui_case_step_details WHERE test_case_id=? AND project_id=?").run(req.params.id, projectId);
+    uiDb.prepare("DELETE FROM ui_testcases WHERE id=? AND project_id=?").run(req.params.id, projectId);
+    uiDb.exec("COMMIT");
+  } catch (err) {
+    try { uiDb.exec("ROLLBACK"); } catch { /* 事务未激活 */ }
+    throw err;
+  }
+  res.json({ ok: true });
+});
+
+// FIX-F4：删除 UI 模块 → 有子模块/页面/用例时拦截（对齐 APP 侧行为，此前静默删除产生悬空引用）
+router.delete("/modules/:id", (req, res) => {
+  const projectId = String(req.query.projectId || req.body?.projectId || "");
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  if (!uiDb.prepare("SELECT id FROM ui_modules WHERE id=? AND project_id=?").get(req.params.id, projectId)) {
+    res.status(404).json({ error: "not found" }); return;
+  }
+  const childModules = uiDb.prepare("SELECT COUNT(*) AS n FROM ui_modules WHERE parent_id=? AND project_id=?").get(req.params.id, projectId) as { n: number };
+  const pages = uiDb.prepare("SELECT COUNT(*) AS n FROM ui_pages WHERE module_id=? AND project_id=?").get(req.params.id, projectId) as { n: number };
+  const testcases = uiDb.prepare("SELECT COUNT(*) AS n FROM ui_testcases WHERE module_id=? AND project_id=?").get(req.params.id, projectId) as { n: number };
+  if (childModules.n > 0) { res.status(400).json({ error: `该模块下有 ${childModules.n} 个子模块，请先删除或移动` }); return; }
+  if (pages.n > 0) { res.status(400).json({ error: `该模块下有 ${pages.n} 个页面，请先删除或移动` }); return; }
+  if (testcases.n > 0) { res.status(400).json({ error: `该模块下有 ${testcases.n} 条用例，请先删除或移动` }); return; }
+  uiDb.prepare("DELETE FROM ui_modules WHERE id=? AND project_id=?").run(req.params.id, projectId);
+  res.json({ ok: true });
+});
+
+// FIX-F5b：单条删除元素 → 被页面步骤引用时拒绝（与批量删除的跳过保护对齐，此前单删无检查产生悬空 element_id）
+router.delete("/elements/:id", (req, res) => {
+  const projectId = String(req.query.projectId || req.body?.projectId || "");
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  const referenced = uiDb.prepare(
+    "SELECT COUNT(*) AS n FROM ui_page_step_details WHERE element_id=? AND project_id=?"
+  ).get(req.params.id, projectId) as { n: number };
+  if (referenced.n > 0) {
+    res.status(400).json({ error: `该元素被 ${referenced.n} 个页面步骤引用，请先解除引用或使用批量删除（自动跳过）` }); return;
+  }
+  uiDb.prepare("DELETE FROM ui_elements WHERE id=? AND project_id=?").run(req.params.id, projectId);
+  res.json({ ok: true });
+});
+
+// ── 通用 CRUD 挂载（删除类专属路由已在上方注册） ──
 router.use("/modules", crudRouter("ui_modules"));
 router.use("/pages", crudRouter("ui_pages"));
 // 批量删除需先于通用 CRUD 注册（避免被 /elements/:id 拦截）
