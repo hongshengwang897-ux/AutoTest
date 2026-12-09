@@ -217,7 +217,14 @@ async function runSuite(db: DatabaseSync, projectId: string, suiteId: string, en
       // error_message），组装明细按两种键名兼容读取，否则全部 undefined 导致报告明细恒空
       details.push({
         stepId: step.id, stepName: step.name, status,
-        request: { method: def.method, url: def.url, headers: def.headers, body: def.body },
+        // FIX-G-URL：request.url 存渲染后的最终请求地址（runner 返回 request_url 为模板渲染结果）——
+        // 此前存原始模板 URL（含 {{var}}），排障时看不到实际发出的地址；附 stepName/status 便于前端展示
+        request: {
+          method: def.method,
+          url: result.request_url ?? result.requestUrl ?? def.url,
+          headers: def.headers, body: def.body,
+          stepName: step.name, stepStatus: status,
+        },
         response: { body: result.response_body ?? "", statusCode: result.statusCode ?? result.status_code ?? null },
         validators: result.assertionResults ?? result.assertion_results ?? [],
         extractedVariables: result.extractedVariables ?? result.extracted_variables ?? {},

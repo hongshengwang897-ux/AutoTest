@@ -52,7 +52,7 @@ export const knowledgeService = {
 
 // ── MCP ──
 export const mcpService = {
-  listConfigs() { return get<{ items: McpConfig[]; total: number }>(API.mcp.configs); },
+  listConfigs(projectId?: string) { return get<{ items: McpConfig[]; total: number }>(API.mcp.configs, projectId ? { params: { projectId } } : undefined); },
   createConfig(projectId: string, data: { name: string; url: string; transport?: string; headers?: Record<string, string>; requireHitl?: boolean; hitlTools?: string[]; isActive?: boolean }) {
     return post<McpConfig>(API.mcp.configs, { ...data, projectId });
   },

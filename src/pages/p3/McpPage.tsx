@@ -25,13 +25,16 @@ export default function McpPage({ projectId }: { projectId: string }) {
 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(""); const [url, setUrl] = useState(""); const [transport, setTransport] = useState("streamable-http");
-  const [authHeader, setAuthHeader] = useState(""); const [requireHitl, setRequireHitl] = useState(false);
+  const [authHeader, setAuthHeader] = useState(""); 
+  // FIX-K-MCP：HITL 默认开启（与后端默认一致——此前表单默认 false 且显式回传，会把后端"默认需审批"覆盖为免审批）
+  const [requireHitl, setRequireHitl] = useState(true);
 
   const loadConfigs = useCallback(async () => {
     setLoading(true);
     setLoadError("");
     try {
-      const res = await mcpService.listConfigs();
+      // FIX-P2-PROJECT：列表按项目隔离后，前端需携带 projectId
+      const res = await mcpService.listConfigs(projectId);
       if (res.ok) setConfigs(res.data.items || []);
       else {
         setConfigs([]);
@@ -46,7 +49,7 @@ export default function McpPage({ projectId }: { projectId: string }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [projectId]);
   const loadRequests = useCallback(async () => {
     try {
       const res = await mcpService.requests("all");
