@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type { InterfaceData } from "@/types/autotest";
 import { TextInput, TextArea, Select } from "@/components/ui/Form";
@@ -27,6 +27,17 @@ interface EditorProps {
   onChange: (value: InterfaceData) => void;
 }
 
+/** 归一化任意来源快照的数组/对象字段为安全形状（不改变 extract 的外层格式语义，见组件内转换） */
+function normalizeSnapshot(raw: any): InterfaceData {
+  const v: any = { ...emptyInterfaceData(), ...(raw || {}) };
+  for (const key of ["headers", "params", "pathParams", "validators", "setupHooks", "teardownHooks", "fileIds"] as const) {
+    if (!Array.isArray(v[key])) v[key] = [];
+  }
+  if (!v.variables || typeof v.variables !== "object" || Array.isArray(v.variables)) v.variables = {};
+  v.body = v.body ?? {};
+  return v as InterfaceData;
+}
+
 function KeyValueRows({ rows, onChange }: { rows: Array<{ key: string; value: string; enabled?: boolean }>; onChange: (rows: any[]) => void }) {
   return (
     <div>
@@ -44,53 +55,49 @@ function KeyValueRows({ rows, onChange }: { rows: Array<{ key: string; value: st
 }
 
 /**
- * 归一化快照：兼容不同来源的形状差异。
- * - extract 兼容两种格式：数组 [{variable, path}]（手工编辑器历史）与对象 {变量: 路径}（探索生成/运行链 Object.entries 消费）——
- *   内部统一为编辑视图数组，**输出时保持输入的格式**（对象输入回写对象，避免破坏运行链依赖）
- * - 缺省/非法的数组字段兜底为 []，variables 兜底为 {}
+ * interface_data 快照编辑器：method/url/headers/params/body/extract/variables/validators/hooks
+ *
+ * extract 双格式兼容：输入可能是数组 [{variable,path}]（编辑器历史）或对象 {变量:路径}（探索生成/运行链 Object.entries 消费）。
+ * 编辑期间统一用本地行数组状态（含空草稿行），变更即把**命名行**序列化回原格式回传；空草稿行不回写（对象键不允许空名），
+ * 但始终保留在本地状态中——保证「添加提取」立即出行、输入不丢、不受 value 回流影响。
  */
-function normalizeSnapshot(raw: any): { snapshot: InterfaceData; extractWasObject: boolean } {
-  const v: any = { ...emptyInterfaceData(), ...(raw || {}) };
-  let extractWasObject = false;
-  if (Array.isArray(v.extract)) {
-    v.extract = v.extract.map((e: any) => ({ variable: String(e?.variable ?? ""), path: String(e?.path ?? "") }));
-  } else if (v.extract && typeof v.extract === "object") {
-    extractWasObject = true;
-    v.extract = Object.entries(v.extract)
-      .filter(([variable]) => variable !== "__draft__") // 草稿行不进入编辑视图计数之外——以原始顺序保留
-      .map(([variable, path]) => ({ variable: variable === "__draft__" ? "" : variable, path: String(path ?? "") }));
-  } else {
-    v.extract = [];
-  }
-  for (const key of ["headers", "params", "pathParams", "validators", "setupHooks", "teardownHooks", "fileIds"] as const) {
-    if (!Array.isArray(v[key])) v[key] = [];
-  }
-  if (!v.variables || typeof v.variables !== "object" || Array.isArray(v.variables)) v.variables = {};
-  v.body = v.body ?? {};
-  return { snapshot: v as InterfaceData, extractWasObject };
-}
-
-/** interface_data 快照编辑器：method/url/headers/params/body/extract/variables/validators/hooks */
 export default function InterfaceDataEditor({ value, onChange }: EditorProps) {
-  const { snapshot, extractWasObject } = useMemo(() => normalizeSnapshot(value), [value]);
+  const snapshot = normalizeSnapshot(value);
+
+  // extract 本地行状态：初始化自 value（双格式归一），此后编辑期间由本地驱动
+  const [extractRows, setExtractRowsLocal] = useState<Array<{ variable: string; path: string }>>(() => {
+    const raw = (value as any)?.extract;
+    if (Array.isArray(raw)) return raw.map((e: any) => ({ variable: String(e?.variable ?? ""), path: String(e?.path ?? "") }));
+    if (raw && typeof raw === "object") return Object.entries(raw).map(([variable, path]) => ({ variable, path: String(path ?? "") }));
+    return [];
+  });
+  const extractWasObject = !Array.isArray((value as any)?.extract) && (value as any)?.extract && typeof (value as any)?.extract === "object";
+
+  // 外部 value 显式换成另一个快照时（如切换编辑对象）重置本地行
+  useEffect(() => {
+    const raw = (value as any)?.extract;
+    if (Array.isArray(raw)) setExtractRowsLocal(raw.map((e: any) => ({ variable: String(e?.variable ?? ""), path: String(e?.path ?? "") })));
+    else if (raw && typeof raw === "object") setExtractRowsLocal(Object.entries(raw).map(([variable, path]) => ({ variable, path: String(path ?? "") })));
+    else setExtractRowsLocal([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+
   const patch = (p: Partial<InterfaceData>) => onChange({ ...snapshot, ...p });
-  const extractRows = snapshot.extract;
-  // 输出保持输入格式：对象输入回写对象（运行链 Object.entries(extract) 依赖对象形状），数组输入回写数组。
-  // 对象格式下保留空 variable 行（草稿态）：否则「添加提取」的新空行会被 fromEntries 前置过滤立即吞掉，
-  // 表现为「点了没反应」。空行仅在序列化时丢弃（对象键不允许空名）。
-  const setExtractRows = (rows: Array<{ variable: string; path: string }>) => {
+
+  // extract 变更：本地立即更新（保草稿行），回传 value 时序列化回原格式（空草稿行丢弃）
+  const setExtractRows = (updater: (rows: Array<{ variable: string; path: string }>) => Array<{ variable: string; path: string }>) => {
+    const next = updater(extractRows);
+    setExtractRowsLocal(next);
+    const named = next.filter((r) => r.variable.trim());
     if (!extractWasObject) {
-      patch({ extract: rows } as any);
+      patch({ extract: named } as any);
       return;
     }
-    const draftKey = "__draft__";
-    const named = rows.filter((r) => r.variable.trim());
-    const draft = rows.filter((r) => !r.variable.trim() && (r.path.trim() || true)).slice(-1); // 最多保留一行草稿
     const obj: Record<string, string> = {};
     for (const r of named) obj[r.variable.trim()] = r.path;
-    if (draft.length) obj[draftKey] = draft[0].path;
     patch({ extract: obj } as any);
   };
+
   const bodyText = typeof snapshot.body === "string" ? snapshot.body : snapshot.body ? JSON.stringify(snapshot.body, null, 2) : "";
   const varsText = JSON.stringify(snapshot.variables || {}, null, 2);
   const hooksText = (hooks: string[]) => hooks.join("\n");
@@ -123,12 +130,12 @@ export default function InterfaceDataEditor({ value, onChange }: EditorProps) {
         <div className="px-3 pb-3">
           {extractRows.map((ex, i) => (
             <div key={i} className="flex gap-2 mb-1.5">
-              <TextInput value={ex.variable} onChange={(e) => setExtractRows(extractRows.map((x, j) => j === i ? { ...x, variable: e.target.value } : x))} placeholder="变量名" className="!py-1.5" />
-              <TextInput value={ex.path} onChange={(e) => setExtractRows(extractRows.map((x, j) => j === i ? { ...x, path: e.target.value } : x))} placeholder="JSON 路径如 data.token" className="font-mono !py-1.5" />
-              <button onClick={() => setExtractRows(extractRows.filter((_, j) => j !== i))} className="p-1.5 text-text-tertiary hover:text-danger"><Trash2 className="w-3.5 h-3.5" /></button>
+              <TextInput value={ex.variable} onChange={(e) => setExtractRows((rows) => rows.map((x, j) => j === i ? { ...x, variable: e.target.value } : x))} placeholder="变量名" className="!py-1.5" />
+              <TextInput value={ex.path} onChange={(e) => setExtractRows((rows) => rows.map((x, j) => j === i ? { ...x, path: e.target.value } : x))} placeholder="JSON 路径如 data.token" className="font-mono !py-1.5" />
+              <button onClick={() => setExtractRows((rows) => rows.filter((_, j) => j !== i))} className="p-1.5 text-text-tertiary hover:text-danger"><Trash2 className="w-3.5 h-3.5" /></button>
             </div>
           ))}
-          <button onClick={() => setExtractRows([...extractRows, { variable: "", path: "" }])} className="flex items-center gap-1 text-[11px] text-text-tertiary hover:text-accent"><Plus className="w-3 h-3" /> 添加提取</button>
+          <button onClick={() => setExtractRows((rows) => [...rows, { variable: "", path: "" }])} className="flex items-center gap-1 text-[11px] text-text-tertiary hover:text-accent"><Plus className="w-3 h-3" /> 添加提取</button>
         </div>
       </details>
       <details className="rounded-lg border border-border/60">
