@@ -1,8 +1,12 @@
 /**
  * 知识库页 — 知识库管理 + 文档入库（粘贴/URL 抓取/文件上传：Word/PDF/Markdown/TXT 等）+ BM25 检索问答
+ * FIX-D11: 列表接口默认不返回 documents 的 content 全文（仅 ?include=content 时返回）——
+ * 列表渲染不依赖全文；需要全文的「预览」按 id 单独拉取单个文档；检索结果用后端返回的 snippet 字段。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Plus, Trash2, RefreshCw, Search, Database, Upload } from "lucide-react";
+import { Plus, Trash2, RefreshCw, Search, Database, Upload, FileText } from "lucide-react";
+import { get } from "@/api/client";
+import { API } from "@/api/endpoints";
 import { knowledgeService } from "@/api/services";
 import { confirmAction } from "@/components/ConfirmDialog";
 import { toast } from "@/components/ui/Toast";
@@ -10,6 +14,19 @@ import Modal from "@/components/ui/Modal";
 import DataTable, { Tag, TextAction, type Column } from "@/components/ui/DataTable";
 import { Field, Button, PageHeader, TextInput, Select } from "@/components/ui/Form";
 import type { KnowledgeBase, KnowledgeDocument, SearchHit } from "@/types/p3";
+
+// FIX-D11: 预览全文按 id 拉取单个文档（带 include=content），不依赖列表返回的 content
+async function fetchDocContentById(projectId: string, doc: KnowledgeDocument): Promise<KnowledgeDocument | null> {
+  // 优先走单文档详情接口 GET /api/knowledge/documents/:id（后端主控实现，支持 include=content + projectId 校验）
+  const single = await get<KnowledgeDocument>(API.knowledge.document(doc.id), { params: { projectId, include: "content" } });
+  if (single.ok && single.data?.id) return single.data;
+  // 兜底：单文档接口不可用时，走列表接口 include=content 后按 id 过滤
+  const kbId = doc.kbId || "";
+  if (!kbId) return null;
+  const listed = await get<{ items: KnowledgeDocument[] }>(API.knowledge.documents(kbId), { params: { projectId, include: "content" } });
+  if (!listed.ok) return null;
+  return (listed.data.items || []).find((d) => d.id === doc.id) || null;
+}
 
 export default function KnowledgePage({ projectId }: { projectId: string }) {
   const [bases, setBases] = useState<KnowledgeBase[]>([]);
@@ -179,6 +196,20 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
     }
   };
 
+  // FIX-D11: 文档预览——全文按 id 单独拉取，列表接口不再依赖 content 字段
+  const [previewDoc, setPreviewDoc] = useState<KnowledgeDocument | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const openPreview = async (doc: KnowledgeDocument) => {
+    setPreviewLoading(true);
+    try {
+      const fetched = await fetchDocContentById(projectId, doc);
+      if (!fetched) { toast.error("加载文档内容失败"); return; }
+      setPreviewDoc(fetched);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
   const docColumns: Column<KnowledgeDocument>[] = [
     { key: "title", title: "文档标题", render: (r) => <span className="font-medium text-text">{r.title}</span> },
     { key: "documentType", title: "类型", align: "center", render: (r) => <Tag color="blue">{r.documentType.toUpperCase()}</Tag> },
@@ -253,6 +284,8 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
             <DataTable columns={docColumns} rows={docs} loading={docsLoading} emptyText="暂无文档" emptyHint="点击「添加文档」粘贴文本或抓取 URL"
               rowActions={(doc) => (
                 <>
+                  {/* FIX-D11: 预览按 id 拉取全文，不读列表返回的 content */}
+                  <TextAction icon={<FileText className="w-3.5 h-3.5" />} label="预览" onClick={() => void openPreview(doc)} />
                   <TextAction label="重新分块" onClick={() => void doRechunk(doc)} />
                   <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => void doDeleteDoc(doc)} />
                 </>
@@ -290,6 +323,16 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
         </div>
       </Modal>
 
+      {/* FIX-D11: 文档预览弹窗——全文来自按 id 拉取的单文档接口 */}
+      <Modal open={!!previewDoc} title={`文档预览：${previewDoc?.title || ""}`} onClose={() => setPreviewDoc(null)} width="max-w-3xl">
+        <div className="space-y-3">
+          <div className="text-xs text-text-tertiary">
+            {previewDoc ? `${previewDoc.documentType.toUpperCase()} · ${previewDoc.wordCount} 字 · ${previewDoc.chunkCount} 块` : ""}
+          </div>
+          <textarea readOnly value={previewDoc?.content || ""} rows={14} className="input w-full font-mono text-xs" placeholder="（无内容）" />
+        </div>
+      </Modal>
+
       {/* 知识检索 */}
       <Modal open={searchOpen} title="知识检索（BM25）" onClose={() => setSearchOpen(false)} width="max-w-2xl">
         <div className="space-y-3">
@@ -304,7 +347,8 @@ export default function KnowledgePage({ projectId }: { projectId: string }) {
                   <Tag color="blue">{h.documentTitle || "未知文档"}</Tag>
                   <span className="text-text-tertiary">相关度 {h.score}</span>
                 </div>
-                <div className="whitespace-pre-wrap text-xs text-text-secondary">{h.snippet}</div>
+                {/* FIX-D11: 检索结果只使用后端返回的 snippet 摘要字段，不假设 content 存在 */}
+                <div className="whitespace-pre-wrap text-xs text-text-secondary">{h.snippet || "（无摘要）"}</div>
               </div>
             ))}
             {!hits.length && <div className="py-6 text-center text-xs text-text-tertiary">输入问题开始检索</div>}

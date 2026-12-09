@@ -104,8 +104,9 @@ interface ExecutionTrendChartProps {
 }
 
 function ExecutionTrendChart({ trends, color, colorLight, colorRed, colorGreen }: ExecutionTrendChartProps) {
+  // FIX-D6: 后端 stats.ts 只返回近 7 天趋势（每日补零），前端不再 slice(-14)，图表与标题统一为 7 天口径
   const data = useMemo(() =>
-    trends.slice(-14).map((item) => ({
+    trends.slice(-7).map((item) => ({
       date: item.date,
       总计: item.total,
       通过: item.passed,
@@ -121,7 +122,8 @@ function ExecutionTrendChart({ trends, color, colorLight, colorRed, colorGreen }
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Activity className="h-4 w-4 text-blue-500" />
-          <h3 className="text-sm font-semibold">执行趋势（近 14 天）</h3>
+          {/* FIX-D6: 标题改为「近 7 天」，与后端实际返回窗口一致 */}
+          <h3 className="text-sm font-semibold">执行趋势（近 7 天）</h3>
         </div>
       </div>
       <ResponsiveContainer width="100%" height={200}>
@@ -331,7 +333,9 @@ function UiDashboard({ stats, caseGroups, environments }: UiDashboardProps) {
     ? Object.values(caseGroups).reduce((total, count) => total + count, 0)
     : stats.totalCases;
   const passRate = stats.totalExecutions > 0 ? stats.passRate : calcTodayPassRate(stats.trends);
-  const latestFailed = [...stats.trends].reverse().find((item) => item.total > 0)?.failed || 0;
+  // FIX-D6: 「今日失败」取趋势数据最后一天（今天，后端对无执行日期补零，当天无数据即 0），
+  // 不再取「最近一个有执行的日期」的失败数
+  const latestFailed = stats.trends.length > 0 ? stats.trends[stats.trends.length - 1].failed || 0 : 0;
   const latest = stats.recentExecutions[0];
   const platformEnvironments = environments.filter((environment) => environment.scope !== "api");
   const latestMetrics: { label: string; value: ReactNode }[] = latest ? [
@@ -346,7 +350,10 @@ function UiDashboard({ stats, caseGroups, environments }: UiDashboardProps) {
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard title="UI 用例" value={totalCases} icon={FileCode} accentColor="accent" />
         <StatCard title="执行记录" value={stats.totalExecutions} icon={PlayCircle} accentColor="warning" />
-        <StatCard title="通过率" value={`${passRate}%`} icon={CheckCircle} accentColor="success" />
+        {/* FIX-D6: 通过率卡片 title 注明后端口径（按最近 20 条执行计算） */}
+        <div title="按最近 20 条执行计算" className="[&>div]:h-full">
+          <StatCard title="通过率" value={`${passRate}%`} icon={CheckCircle} accentColor="success" />
+        </div>
         <StatCard title="今日失败" value={latestFailed} icon={AlertTriangle} accentColor="danger" />
       </div>
 

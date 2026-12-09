@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { autotestService } from "@/api/services";
 import ModuleTree from "@/components/ModuleTree";
 import type { AppModule } from "@/types/autotest";
-import { confirmAction } from "@/components/ConfirmDialog";
-import { promptAction } from "@/components/PromptDialog";
+import { promptAction } from "@/components/PromptDialog"; // FIX-C15: 删除确认移入 ModuleTree，confirmAction 不再使用
 import { toast } from "@/components/ui/Toast";
 import FullscreenButton from "@/components/ui/FullscreenButton";
 import DevicesManage from "./DevicesManage";
@@ -48,7 +47,7 @@ export default function AppAutomationHome({ projectId }: { projectId: string }) 
   };
 
   const deleteModule = async (id: string) => {
-    if (!await confirmAction({ title: "删除模块？", message: "将删除该模块。", confirmLabel: "确认删除" })) return;
+    // FIX-C15: 删除确认已统一在 ModuleTree（hover 垃圾桶与「操作」下拉都会先确认），此处只做删除与失败提示
     const res = await autotestService.appAutomation.modules.remove(id, projectId);
     if (!res.ok) { toast.error(res.error || "删除失败"); return; }
     if (selectedModuleId === id) setSelectedModuleId("");

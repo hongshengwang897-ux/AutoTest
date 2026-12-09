@@ -16,11 +16,16 @@ import type { Browser, BrowserContext, FrameLocator, Locator, Page } from "playw
 import { chromium, firefox, webkit } from "playwright";
 import type { DatabaseSync } from "node:sqlite";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createEntityStore } from "./autotest-api-store.js";
 import { now } from "../data/db-util.js";
 import { renderTemplate } from "../assertion-utils.js";
+// FIX-C16: 批次终态推送执行告警（与 api-collection-runner 同一套通道/模板）
+import { deliverExecutionAlerts } from "../alert-delivery.js";
+// FIX-C18: 复用共享 SSRF 防护（IP 字面量/协议白名单/内网放行开关与录制、识别一致）
+import { isPrivateTarget } from "../url-guard.js";
 import {
   classifyOperation, evaluateCondition, isPageLevelAssertion,
   operationInput, operationTimeout, parseCustomVariables, parseOpeValue,
@@ -228,6 +233,51 @@ function resolveUrl(input: string, baseUrl: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/${input.replace(/^\/+/, "")}`;
 }
 
+// ── FIX-C18: 出站导航 / 本地文件读取安全校验（复用共享 url-guard）──
+
+/** 工作区根目录（本文件位于 api/src/routes → 上三级） */
+const WORKSPACE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+
+/** FIX-C18: 安全校验拒绝——步骤状态记为 error（而非 failed），且不参与重试 */
+class SecurityRejectionError extends Error {}
+
+/**
+ * FIX-C18: 导航目标校验。
+ * - 非 http/https（file:/data:/ftp: 等）一律拒绝：否则 page.goto("file:///C:/Windows/win.ini")
+ *   可读取本机任意文件（截图落盘回显）
+ * - http(s) 走共享 isPrivateTarget：拒绝内网/环回/云元数据（169.254.169.254）等目标，
+ *   内网放行开关（AUTOTEST_ALLOW_PRIVATE_TARGETS / allow-private-targets 标记）与录制、识别保持一致
+ */
+function assertSafeNavigationUrl(target: string): void {
+  if (!/^https?:\/\//i.test(target)) {
+    throw new SecurityRejectionError(`仅允许 http/https 地址，已拒绝导航目标：${target.slice(0, 120)}`);
+  }
+  const reason = isPrivateTarget(target);
+  if (reason) throw new SecurityRejectionError(`目标地址不允许：${reason}`);
+}
+
+/**
+ * FIX-C18: upload 步骤文件路径校验（防止把本机任意文件塞进被测站点外传）。
+ * 代码里没有现成的上传目录约定，采用「工作区 / 系统临时目录内 + 不含 ..」策略：
+ * C:\Windows、/etc 等任意绝对路径一律拒绝；相对路径按工作区根解析。
+ */
+function assertSafeUploadPath(input: string): void {
+  const raw = String(input || "").trim();
+  if (!raw) throw new SecurityRejectionError("上传操作需要文件路径（opeValue.value）");
+  if (raw.includes("..")) {
+    throw new SecurityRejectionError("upload 仅允许 Skill/工作区内的相对路径，禁止包含 .. 的路径");
+  }
+  const candidate = isAbsolute(raw) ? resolve(raw) : resolve(WORKSPACE_ROOT, raw);
+  const allowedRoots = [WORKSPACE_ROOT, resolve(tmpdir())];
+  const allowed = allowedRoots.some((root) => {
+    const rel = relative(root, candidate);
+    return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  });
+  if (!allowed) {
+    throw new SecurityRejectionError(`upload 仅允许 Skill/工作区内的相对路径（或系统临时目录），已拒绝：${raw}`);
+  }
+}
+
 /** 失败/显式截图：保存到 api/data/ui-screenshots/，返回绝对路径 */
 async function captureScreenshot(page: Page, label: string): Promise<string> {
   mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -256,6 +306,8 @@ async function executeElementOperation(
     case "press": await locator.press(input, { timeout }); return `按键: ${input}`;
     case "upload":
       if (!input) throw new Error("上传操作需要文件路径（opeValue.value）");
+      // FIX-C18: 限制可上传文件路径（工作区/临时目录内），防止读取本机任意文件外传
+      assertSafeUploadPath(input);
       await locator.setInputFiles(input, { timeout });
       return `上传文件: ${input}`;
     default: throw new Error(`未知元素操作: ${op}`);
@@ -290,6 +342,8 @@ async function executePageOperation(ctx: UiRunContext, op: string, input: string
   switch (op) {
     case "goto": case "navigate": {
       const target = resolveUrl(input, ctx.baseUrl);
+      // FIX-C18: 导航前校验协议与目标地址（防 file:// 本地文件读取 / 内网 SSRF）
+      assertSafeNavigationUrl(target);
       await page.goto(target, { waitUntil: "domcontentloaded", timeout: 30000 });
       return `导航至 ${target}`;
     }
@@ -441,13 +495,17 @@ async function executeStepDetail(ctx: UiRunContext, plan: StepDetailPlan): Promi
       return { ...base, status: "success", message, duration: Date.now() - startedAt };
     } catch (err) {
       lastError = err;
+      // FIX-C18: 安全校验拒绝重试也没意义（地址/路径不会变），直接收口
+      if (err instanceof SecurityRejectionError) break;
     }
   }
   const message = lastError instanceof Error ? lastError.message : String(lastError);
-  const screenshot = await captureScreenshot(ctx.page, plan.name).catch(() => "");
+  // FIX-C18: 安全拒绝记为 error（与执行失败 failed 区分），错误消息即明确的中文拒绝原因
+  const rejected = lastError instanceof SecurityRejectionError;
+  const screenshot = rejected ? "" : await captureScreenshot(ctx.page, plan.name).catch(() => "");
   if (screenshot) ctx.screenshots.push(screenshot);
   return {
-    ...base, status: "failed", message,
+    ...base, status: rejected ? "error" : "failed", message,
     duration: Date.now() - startedAt, screenshot: screenshot || undefined,
   };
 }
@@ -697,7 +755,6 @@ async function runBatchCases(
   opts: UiCaseRunOptions,
 ): Promise<void> {
   const batchStore = createEntityStore(db, "ui_batch_executions");
-  const env = loadEnvBundle(db, projectId, String(opts.envConfigId || ""), String(opts.baseUrl || ""));
   const startedAt = Date.now();
   const statuses: number[] = [];
   const queue = [...caseIds];
@@ -706,11 +763,15 @@ async function runBatchCases(
     while (queue.length) {
       const cid = queue.shift();
       if (!cid) break;
-      const exists = db.prepare("SELECT id FROM ui_testcases WHERE id=? AND project_id=?").get(cid, projectId);
+      const exists = db.prepare("SELECT id, env_config_id FROM ui_testcases WHERE id=? AND project_id=?").get(cid, projectId) as Record<string, any> | undefined;
       if (!exists) { statuses.push(3); continue; }
       const caseOpts: UiCaseRunOptions = { ...opts, batchId: batch.id };
-      const execution = createRunningRecord(db, projectId, cid, caseOpts, env);
-      const row = await runAndRecord(db, execution, projectId, cid, caseOpts, env);
+      // FIX-C3: 批次未显式指定环境时，回退用例自身 env_config_id（body 传入优先，用例绑定次之），
+      // 否则用例表单里绑定的环境在批量执行时会被忽略
+      if (!caseOpts.envConfigId) caseOpts.envConfigId = String(exists.env_config_id || "");
+      const caseEnv = loadEnvBundle(db, projectId, String(caseOpts.envConfigId || ""), String(opts.baseUrl || ""));
+      const execution = createRunningRecord(db, projectId, cid, caseOpts, caseEnv);
+      const row = await runAndRecord(db, execution, projectId, cid, caseOpts, caseEnv);
       statuses.push(Number(row.status) || 3);
     }
   };
@@ -718,12 +779,41 @@ async function runBatchCases(
   const passed = statuses.filter((s) => s === 2).length;
   const failed = statuses.filter((s) => s !== 2).length;
   const batchStatus = failed === 0 ? 2 : passed === 0 ? 4 : 3;
+  const finishedAt = now();
+  const durationMs = Date.now() - startedAt;
   batchStore.update(projectId, batch.id, {
     status: batchStatus,
     passedCases: passed,
     failedCases: failed,
     totalCases: caseIds.length,
-    endTime: now(),
-    duration: Date.now() - startedAt,
+    endTime: finishedAt,
+    duration: durationMs,
   });
+
+  // FIX-C16: 批次终态推送执行告警（整批汇总一条，参考 api-collection-runner 的用法）
+  try {
+    await deliverExecutionAlerts(
+      "ui",
+      String(batch.name || "UI 批量执行"),
+      batchStatus === 2 ? "success" : "failed",
+      batchStatus === 2 ? "" : `批次 ${caseIds.length} 条用例中 ${failed} 条未通过`,
+      { total: caseIds.length, pass: passed, fail: failed },
+    );
+  } catch (alertError) {
+    // 告警失败不影响批次结果本身
+    console.error("[UI 批量执行] 告警推送失败:", alertError instanceof Error ? alertError.message : alertError);
+  }
+
+  // FIX-C16: 终态回写 task_executions（任务中心按 batch_id 关联；找不到记录则跳过）
+  // 状态映射：批次全部成功 → success，部分失败/全失败 → failed
+  try {
+    const taskRow = db.prepare("SELECT id FROM task_executions WHERE batch_id=?").get(batch.id) as { id?: string } | undefined;
+    if (taskRow) {
+      const taskStatus = batchStatus === 2 ? "success" : "failed";
+      db.prepare("UPDATE task_executions SET status=?, test_status=?, finished_at=?, duration=? WHERE batch_id=?")
+        .run(taskStatus, taskStatus, finishedAt, String(durationMs), batch.id);
+    }
+  } catch (taskError) {
+    console.error("[UI 批量执行] task_executions 回写失败:", taskError instanceof Error ? taskError.message : taskError);
+  }
 }

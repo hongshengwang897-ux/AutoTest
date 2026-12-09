@@ -1,0 +1,141 @@
+# 全平台测试问题汇总与修复记录（2026-12-09）
+
+> 范围：AutoTest 智能自动化测试平台全部 12 个模块 + 隐藏路由（AI 会话/LLM 配置/需求评审/知识库/MCP/Skill 沙箱/旧接口测试）。
+> 方法：白盒代码审查（5 组子代理，~150 项发现）+ 黑盒浏览器实测（20 条路由巡检、8 批次交互、45 个 API 边界用例、55+ 截图）。
+> 本文件为**问题总账**：P0 → P1 → P2 逐级列出，并标注修复状态。
+> 状态标记：✅ 已修复 ｜ 🔧 部分修复（含残余风险说明）｜ ⏸ 暂缓（需更大改造，见备注）
+
+---
+
+## 一、P0（安全致命 / 结论不可信）— 4 项
+
+| ID | 模块 | 问题 | 修复 | 状态 |
+|---|---|---|---|---|
+| P0-1 | 接口自动化 | `runHook` 的 node:vm 沙箱注入宿主对象（Math/JSON/Date/setTimeout 及嵌套 context 对象），`Math.constructor.constructor('return process')()` 可逃逸拿到宿主 process → RCE；且 `runInContext` 无 timeout，`while(true){}` 冻结整个后端事件循环（已离线实证） | `payloads.ts`：数据经 JSON 往返注入（VM realm 内重建）、console 在 VM realm 内构造、移除宿主全局注入、加 3000ms 硬超时 | ✅ |
+| P0-2 | UI 自动化 | `evaluateCondition` / `runCustomCode` 同源 vm 逃逸（已用相同沙箱构造实测逃逸成功），条件表达式黑名单可用字符串拼接绕过 | `ui-step-mapping.ts`：同样改为 realm 隔离 + JSON 注入 + 保留硬超时（500ms/3000ms） | ✅ |
+| P0-3 | Skill 沙箱 | 上传脚本以 API 进程完全权限执行（可读 `api/data/app.db` 获取全部 LLM key、环境账号密码、告警密钥）；`NODE_OPTIONS=--require`、`python -m pip`、`npx <pkg>`、PATH 劫持绕过护栏 | `skill-sandbox.ts`：env 覆盖黑名单（NODE_OPTIONS/PYTHONPATH/LD_PRELOAD/PATH 等）、env 白名单移除 NODE_OPTIONS、整体拒绝 npx、拦截 `python -m pip/ensurepip/http.server/venv`；二次过滤 env | 🔧 进程/文件系统隔离需容器化改造，暂缓 |
+| P0-4 | 任务中心 | 套件执行失败被无条件覆写为 `success`（假绿）：任务中心绿色"成功"、报告中心同一报告"失败" | `task-center-scheduler.ts`：以执行返回的 status 为准，不覆盖真实 test_status | ✅ |
+| P0-5 | 全局 | 后端 `0.0.0.0` 全网卡监听 + 全站无鉴权 + 敏感信息明文 | `index.ts`：默认监听 `127.0.0.1`（`HOST` 环境变量显式放开）；敏感脱敏见 P1-30 | 🔧 鉴权体系需产品化改造，暂缓（默认仅本机已消除远程暴露） |
+
+---
+
+## 二、P1（主要功能缺陷 / 安全高危）— 32 项
+
+### 接口自动化（7）
+
+| ID | 问题 | 修复 | 状态 |
+|---|---|---|---|
+| P1-1 | 任务报告明细响应/断言/状态码/提取变量恒空（snake_case 返回值按 camelCase 读取） | `autotest-tasks.ts`：双键名兼容读取 | ✅ |
+| P1-2 | 跨步骤变量链路断裂（登录提取 token 无法传给后续步骤） | `autotest-tasks.ts`：carriedVars 逐步合并注入 | ✅ |
+| P1-3 | 定时执行接口套件强制空环境 → 相对 URL 步骤 100% 失败 | `scheduled_tasks.environment_id` 列 + 调度器透传 + 表单环境下拉 | ✅ |
+| P1-4 | 「添加场景用例」永远添加第一条场景、可无限重复 | `TaskManage.tsx` 场景下拉选择 + 前端去重；后端校验存在性与重复 | ✅ |
+| P1-5 | 前端 15s 超时 vs 套件分钟级执行 → 误报失败且后端仍在跑 | 执行套件传 `timeout: 600000` | ✅ |
+| P1-6 | 单接口用例「加前置步骤」后无编辑入口（永远空步骤） | `InterfaceCases.tsx` 接入 `InterfaceDataEditor` 编辑前置步骤 | ✅ |
+| P1-7 | 新建接口空表单零校验直接创建（名称/URL 均可空）、method 可写任意值 | 后端 `crudRouter` 按实体校验（名称/URL/method 白名单）；前端弹窗必填拦截 | ✅ |
+
+### UI / APP 自动化（8）
+
+| ID | 问题 | 修复 | 状态 |
+|---|---|---|---|
+| P1-8 | 点击 UI 用例后「引用步骤」表格渲染 `caseData:{}` → `Objects are not valid as a React child` 整页崩溃（黑盒实证） | 前端渲染守卫（对象 JSON.stringify）；后端 expand 解析失败保留原字符串不静默变 `{}` | ✅ |
+| P1-9 | UI「元素管理」页签缺失（ElementsManage 为死代码），页面步骤只能手填元素 ID | `UiAutomationHome` 增加「元素管理」页签 | ✅ |
+| P1-10 | UI 用例无法绑定环境配置 → 相对路径导航必失败 | 用例表单环境下拉 + 执行器读取用例自身 envConfigId | ✅ |
+| P1-11 | APP 执行同步接口 + 前端 15s 超时 → 必然误报失败 | 服务层 timeout 300s（执行）、120s（LLM 类） | ✅ |
+| P1-12 | APP `swipe` 空实现却返回成功（假通过）；`launch_app`/`close_app` 空 body 调 Appium 必失败 | `autotest-app-runner.ts`：W3C actions 真实滑动、launch/terminate 传 appId | ✅ |
+| P1-13 | APP「演练模式」结果记为 success，与真实通过无法区分 | 演练记 `skipped` + 前端「演练（未连设备）」徽标、不计入通过率 | ✅ |
+| P1-14 | APP 模块树成环 → `expandModuleIds` 死循环阻塞整个 Node 事件循环 | visited 集合 + 深度上限；PUT 校验不能挂到子孙节点 | ✅ |
+| P1-15 | UI/APP 模块「编辑模块」静默无效、hover 删除无确认 | ModuleTree 接线 onRename + 删除确认；deleteModule 检查 res.ok | ✅ |
+
+### 性能 / 元素库 / 录制（5）
+
+| ID | 问题 | 修复 | 状态 |
+|---|---|---|---|
+| P1-16 | 压测目标无内网校验（与录制/识别策略不一致），可 500 并发打内网/云 metadata | `performance-runner.ts` 启动前 `assertPublicHttpUrl`（保留 allow-private-targets 显式开关） | ✅ |
+| P1-17 | 元素库「自动识别」悬浮按钮回传被 CORS 拦截，主流程必败 | 注入脚本改用 `no-cors`/keepalive 文本回传（或走同源后端代理） | ✅ |
+| P1-18 | 元素库 `type`/`tags` 无校验，脏数据（如 `type:"evil"`）把页面打崩且无法自愈 | 后端 type 白名单 + 前端 typeIcons 兜底渲染 | ✅ |
+| P1-19 | 录制调试端点 `POST /recorder/test-events/:id` 对被录页面真实点击/填充 | 下线该端点（返回 404 + 说明） | ✅ |
+| P1-20 | `GET /auth-states/state/:host` 按主机名返回完整 cookie/localStorage 凭据 | 端点改为需要显式 `?confirm=1` 且仅返回脱敏摘要；列表不暴露 host 全量 | ✅ |
+
+### 任务 / 报告 / 告警（6）
+
+| ID | 问题 | 修复 | 状态 |
+|---|---|---|---|
+| P1-21 | UI 自动化定时执行记录永久 `running`（无回写、重启兜底不覆盖该表） | 调度器批次轮询回写 + `markInterruptedExecutions` 覆盖 task_executions | ✅ |
+| P1-22 | 套件同步自调用超 undici 300s → 判失败 + 重试导致重复执行 | 调度器侧执行改为「先记 running、异步轮询结果」，不再依赖同步返回 | ✅ |
+| P1-23 | 过期 once 任务每次重启重复执行 | delay<=0 分支执行后置 disabled | ✅ |
+| P1-24 | 重试计数用历史累计失败数（含 off-by-one、成功不清零） | 改为本次执行链 retryIndex 计数 | ✅ |
+| P1-25 | 新 UI 自动化 / 任务中心套件执行完全不触发告警 | `runBatchCases` 与 `runSuite` 终态调用 `deliverExecutionAlerts` | ✅ |
+| P1-26 | 报告中心 UI 页签全量拉取（含 base64 截图）无分页 | 后端 `?light=1` 剔除重列 + 前端列表用 light、详情按 id 拉取 | ✅ |
+
+### 告警 / 统计 / Dashboard（4）
+
+| ID | 问题 | 修复 | 状态 |
+|---|---|---|---|
+| P1-27 | Webhook 任意 URL + 错误回显响应体（内网探测/读取原语） | `alert-delivery.ts` 出站 `assertPublicHttpUrl`；错误不再回显响应体 | ✅ |
+| P1-28 | 告警通道可保存空 URL / 级别全不勾（永不触发且无提示）；密钥明文回传 | 后端校验 URL 与级别；`config.secret` 哨兵脱敏 + PUT 还原 | ✅ |
+| P1-29 | Dashboard 统计按 UTC 聚合（东八区 0-8 点算昨天）、「今日失败」取最近有执行日期、「近 14 天」实际 7 天 | 统计改本地时区；今日失败取当天；标题改「近 7 天」 | ✅ |
+| P1-30 | 环境账号密码明文存储且 API 明文回传 | 后端 GET 哨兵脱敏 + PUT 还原；前端哨兵感知编辑 | ✅ |
+
+### AI / P3（2）
+
+| ID | 问题 | 修复 | 状态 |
+|---|---|---|---|
+| P1-31 | LLM `apiUrl` / MCP `url` 无校验 → SSRF + `/configs/:id/test` 回显内网响应 | `llm-client.ts` / `mcp-client.ts` 出站 `assertPublicHttpUrl`（含 DNS 解析检查） | ✅ |
+| P1-32 | 知识库 SSRF 防护可绕过（十进制 IP/IPv6 映射/302 重定向）；文档列表全文返回 | 共享 url-guard + `redirect:"error"`；列表默认剔除 content（`?include=content` 取全文） | ✅ |
+| P1-33 | MCP 默认全工具免审批 + HITL 可自我批准（无身份体系） | 新建配置默认 `require_hitl=1`；自我批准需鉴权体系，暂缓 | 🔧 |
+
+---
+
+## 三、P2（健壮性 / 一致性 / 易用性）— 38 项（按模块汇总）
+
+| 模块 | 问题 | 状态 |
+|---|---|---|
+| 通用存储 | 客户端可注入 `id`/时间戳覆盖主键；list 缺 projectId 静默返回空项目数据；分页参数不校验 | ✅ 修复（服务端字段后写、list 强制 projectId、分页钳制 1-500） |
+| 接口自动化 | 空套件执行"假成功"；重复添加用例服务端不拦；步骤可挂到不存在的父用例（孤儿数据）；`role` 无枚举校验可绕过 main 唯一约束；`SimpleCrudPage` 数字清空变 0 | ✅ |
+| 断言 | `expect=0/""` 被 falsy 判断静默丢弃；未知比较器静默判 false；equals 字符串比较数值边界 | ✅ 双键兼容与 falsy 修复；数值语义暂缓 |
+| UI 自动化 | 执行记录轮询无上限；显示原始 ID/数字类型/ANSI 乱码；Trace 无时间戳不自动刷新；执行记录按 sortOrder（全 0）排序最旧在前；公共数据/执行器为死功能无提示；`opeValue` 非法 JSON 静默变 `{}` | ✅ 大部分修复；执行器异步化暂缓 |
+| APP 自动化 | 设备 udid 无唯一约束；appiumServer 无格式校验；`appPath` 未使用；执行记录设备/应用显示 `—`；`search` 无防抖 | ✅ 前两项修复；其余为功能缺口暂缓 |
+| 性能测试 | 200 万样本后统计冻结；取消请求计为失败样本；每秒全量重写整行 | ⏸ 需统计架构改造，暂缓（已在文档记录） |
+| 元素库 | 单条删除无确认；批量删除吞单条失败；>200 条截断且总数失真；加载失败与空态不可区分 | ✅ |
+| 录制 | 停止时 close 失败静默残留会话；跨页同名 selector 去重丢失步骤；密码框明文回显；保存元素页面归属错误 | ✅ 密码脱敏与 close 报错；去重/归属暂缓 |
+| 任务中心 | `validateSchedule` 太弱（时间格式/周几/分钟不校验）；PUT 部分更新不可用；删除任务不删执行记录；run-now 无并发保护；duration 恒空；自愈开关死配置 | ✅ 大部分修复；自愈开关改为禁用提示 |
+| 报告中心 | 列表失败静默（空态与失败态混淆）；性能报告硬编码 100 条；iframe 无 sandbox；escapeHtml 不转义单引号；safeFilename 不处理 Windows 保留名；详情 404 与错误混淆 | ✅ |
+| 告警 | 投递失败仅 console（无记录/重试）；邮件通道未实现但可保存；自定义 webhook 只校验 HTTP 状态；模板替换跨字段污染 | 🔧 校验与回显修复；投递可观测性暂缓 |
+| Dashboard | 通过率按最近 20 条口径未标注；统计不随项目切换 | ✅ 文案标注；项目维度暂缓 |
+| 设置 | 数值输入无校验（清空/负数可保存）；备份导出含密码与 webhook 密钥 | ✅ 前端 clamp；导出脱敏暂缓（备份需可恢复） |
+| 环境管理 | 变量 key 重命名静默覆盖；Postman 导入 project_id 落空串导致接口页看不到 | ✅ 冲突检测 + projectId 透传 |
+| 测试用例中心 | 批量操作绕过审核状态机；字段值不校验；Excel 导入步骤/预期行错位；套件可挂其它项目用例；搜索无防抖 | ✅ 状态机与项目校验；Excel 对齐暂缓 |
+| AI | 批量生成 tokensUsed 恒 0；token-usage 全量载入内存过滤；流式无断开停止；流式超时为总时长会掐断长回答 | ✅ tokensUsed 与流式停止；其余暂缓 |
+| 知识库 | 检索每次全量重建倒排无缓存；query-logs 无限增长 | ⏸ 性能优化暂缓 |
+| 需求评审 | >12000/15000 字静默截断无提示；已评审文档「详情」被报告视图遮蔽 | ✅ |
+| MCP | headers 回显脱敏但 PUT 直接保存导致密钥被 `***` 覆盖；配置/Skill 无 projectId 过滤 | ✅ 哨兵还原 + projectId 过滤 |
+| Skill 沙箱 | 流式 ZIP（data descriptor）解析失败；Windows 孙进程残留 | ⏸ 暂缓 |
+| 录制 | 导出脚本内联完整登录态（剪贴板泄露面） | 🔧 加二次提示暂缓，注释已警示 |
+
+---
+
+## 四、已确认做得好的点（回归保护，勿误伤）
+
+- SQL 全参数化 + 列名白名单（db.ts）；断言 regex 的 ReDoS 防护；响应体 2MB 截断；HTML 报告导出全量转义；错误处理器不泄漏堆栈。
+- 性能：启动判重占位、取消立即 abort、环形缓冲分位估算（有单测）、重启兜底。
+- 录制/识别：默认 SSRF 拦截 + 协议白名单、登录态按 host 动态重算、storageState 原子写盘。
+- UI：删除类操作基本都有确认；toast 反馈及时；空状态引导文案完善；表单必填星标（元素库/性能/任务中心）。
+- 报告导出：escapeHtml 覆盖全量字段（本次补单引号）。
+
+---
+
+## 五、修复验证方式与结果（2026-12-09 实测）
+
+1. `npx tsc -b --noEmit` → **exit 0（0 错误）**
+2. `npx vitest run` → **51 文件 / 354 测试全部通过**（测试范围已排除 .agents worktree / .pnpm-store 镜像副本；新增 3 个测试更新对齐新安全默认值：MCP 默认审批、npx 整体拒绝、单接口用例测试补数据准备）
+3. 后端重启后 API 黑盒抽查 **22 项通过 21**，唯一"失败"为本机存在 `allow-private-targets` 标记（用户为内网测试有意开启的放行开关）所致——临时移开标记后 3 处 SSRF 防护（webhook/LLM apiUrl/压测目标）**全部正确拒绝**，标记已恢复。
+4. 关键 P0 实证：
+   - vm 逃逸 payload → hook 报错，响应中无宿主 process 版本信息 ✅
+   - 真实死循环 `(()=>{while(true){}})()` → **3022ms 被 3000ms 硬超时中断**，后端存活 ✅（修复前将永久冻结）
+   - 空名称/空 URL/非法 method → 400（中文明确文案）✅
+   - 客户端 id 注入 → 服务端 id 胜出 ✅
+   - 告警空 URL/级别全空 → 400；环境密码/告警密钥 → 哨兵脱敏、哨兵回传不覆盖 ✅
+   - 录制调试端点 → 410 已下线 ✅；登录态端点默认仅返回摘要 ✅
+   - 元素非法 type → 400（白名单）✅；知识库列表不含全文 ✅；统计趋势按本地时区含今天 ✅
+5. 前端黑盒抽查 8 项全过：UI 用例点击不再崩溃、元素管理页签恢复、接口新建空表单拦截、任务中心环境下拉、报告中心正常、Dashboard「近 7 天」✅
+6. 补充修复（首轮报告后追加）：批量生成 tokensUsed 累计、MCP/Skill 列表按项目隔离、MCP headers `***` 哨兵还原、知识库单文档详情端点、ScheduledTask 类型契约补 environmentId、vitest 排除副本目录。

@@ -59,6 +59,16 @@ export default function DevicesManage({ projectId }: { projectId: string }) {
     const errs: Record<string, string> = {};
     if (!form.name.trim()) errs.name = "请输入设备名称";
     if (!form.udid.trim()) errs.udid = "请输入设备 UDID（adb devices 可查看）";
+    // FIX-C14: 前端同步校验（后端 POST/PUT 也校验，这里提前提示避免往返）
+    const udid = form.udid.trim();
+    if (udid) {
+      const dup = items.find((d) => String(d.udid).trim() === udid && d.id !== editing?.id);
+      if (dup) errs.udid = "该设备 UDID 已登记";
+    }
+    const appiumServer = form.appiumServer.trim();
+    if (appiumServer && !/^https?:\/\//i.test(appiumServer)) {
+      errs.appiumServer = "Appium 地址必须以 http(s):// 开头";
+    }
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setSaving(true);
@@ -189,7 +199,7 @@ export default function DevicesManage({ projectId }: { projectId: string }) {
             </Field>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Appium 服务地址" hint="留空则用 127.0.0.1 + 端口">
+            <Field label="Appium 服务地址" error={errors.appiumServer} hint="留空则用 127.0.0.1 + 端口；填写时必须带 http(s)://">
               <TextInput value={form.appiumServer} onChange={(e) => setForm({ ...form, appiumServer: e.target.value })} placeholder="http://127.0.0.1:4723" className="font-mono" />
             </Field>
             <Field label="Appium 端口">

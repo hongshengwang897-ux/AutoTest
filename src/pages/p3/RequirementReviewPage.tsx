@@ -30,6 +30,10 @@ const ISSUE_TYPE_LABEL: Record<string, string> = {
   consistency: "一致性", feasibility: "可行性", logic: "逻辑性",
 };
 const PRIORITY_COLOR: Record<string, "red" | "orange" | "blue"> = { high: "red", medium: "orange", low: "blue" };
+// FIX-D10: 评审/拆分的截断阈值（沿用后端 requirement-review.ts：评审提示词取前 12000 字、拆分提示词取前 15000 字），
+// 前端按字符数计算，超阈值时在提交按钮旁提示
+const REVIEW_TRUNCATE_CHARS = 12000;
+const SPLIT_TRUNCATE_CHARS = 15000;
 
 export default function RequirementReviewPage({ projectId }: { projectId: string }) {
   const [docs, setDocs] = useState<RequirementDocument[]>([]);
@@ -101,13 +105,12 @@ export default function RequirementReviewPage({ projectId }: { projectId: string
     }
   };
 
+  // FIX-D10: 详情与评审报告状态拆分——openDetail 只设置 detail，不再写入 report，
+  // 避免「详情」弹窗被报告视图（早返回渲染）永久遮蔽；报告视图仅由「六维评审」入口打开
   const openDetail = async (doc: RequirementDocument) => {
     const res = await requirementReviewService.get(doc.id, projectId);
     if (!res.ok) { toast.error(res.error || "加载失败"); return; }
     setDetail(res.data);
-    const latest = (res.data.reports || [])[0];
-    if (latest) { const rr = await requirementReviewService.report(latest.id); if (rr.ok) setReport(rr.data); }
-    else setReport(null);
   };
 
   const doDelete = async (doc: RequirementDocument) => {
@@ -129,6 +132,23 @@ export default function RequirementReviewPage({ projectId }: { projectId: string
     { key: "wordCount", title: "字数", align: "center", render: (r) => r.wordCount },
     { key: "createdAt", title: "创建时间", render: (r) => <span className="text-xs text-text-tertiary">{r.createdAt.slice(0, 16).replace("T", " ")}</span> },
   ];
+
+  // FIX-D10: 详情弹窗独立于报告视图渲染（两个分支都挂载），打开时不受 report 状态影响
+  const detailModal = detail && (
+    <Modal open title={`需求详情：${detail.title}`} onClose={() => setDetail(null)} width="max-w-3xl">
+      <div className="space-y-3">
+        <div className="text-xs text-text-tertiary">模块拆分（{detail.modules?.length || 0}）</div>
+        {(detail.modules || []).map((m) => (
+          <div key={m.id} className="rounded-lg border border-border/60 bg-bg-elevated/40 p-3">
+            <div className="text-sm font-medium text-text">{m.title}</div>
+            <div className="mt-1 whitespace-pre-wrap text-xs text-text-secondary">{m.content.slice(0, 500)}</div>
+          </div>
+        ))}
+        {!detail.modules?.length && <div className="text-xs text-text-tertiary">尚未拆分模块，可在列表点「拆分」</div>}
+        <Field label="需求全文预览"><textarea readOnly value={detail.content} rows={8} className="input w-full font-mono text-xs" /></Field>
+      </div>
+    </Modal>
+  );
 
   // ── 报告详情视图 ──
   if (report) {
@@ -181,6 +201,9 @@ export default function RequirementReviewPage({ projectId }: { projectId: string
             {!report.issues.length && <div className="px-4 py-6 text-center text-xs text-text-tertiary">无问题记录</div>}
           </div>
         </div>
+        {/* FIX-D10: 详情弹窗与报告视图状态拆分——弹窗在报告视图分支同样挂载，不会被遮蔽 */}
+        {detailModal}
+        {polling && <div className="fixed bottom-4 right-4 rounded bg-bg-card border border-accent/30 px-3 py-2 text-xs text-accent shadow">评审进行中…</div>}
       </div>
     );
   }
@@ -198,13 +221,27 @@ export default function RequirementReviewPage({ projectId }: { projectId: string
           rowActions={(row) => (
             <>
               <TextAction icon={<FileText className="w-3.5 h-3.5" />} label="详情" onClick={() => void openDetail(row)} />
-              <TextAction icon={<Sparkles className="w-3.5 h-3.5" />} label="拆分" onClick={() => void doSplit(row)} />
-              <TextAction icon={<Sparkles className="w-3.5 h-3.5" />} label="六维评审" onClick={() => void doReview(row)} />
+              {/* FIX-D10: 长文档截断提示——悬停拆分/评审按钮时说明仅覆盖前 N 字 */}
+              <TextAction icon={<Sparkles className="w-3.5 h-3.5" />} label="拆分" onClick={() => void doSplit(row)}
+                title={row.wordCount > SPLIT_TRUNCATE_CHARS ? `文档较长（${row.wordCount} 字），拆分将只覆盖前 ${SPLIT_TRUNCATE_CHARS} 字` : undefined} />
+              <TextAction icon={<Sparkles className="w-3.5 h-3.5" />} label="六维评审" onClick={() => void doReview(row)}
+                title={row.wordCount > REVIEW_TRUNCATE_CHARS ? `文档较长（${row.wordCount} 字），评审将只覆盖前 ${REVIEW_TRUNCATE_CHARS} 字` : undefined} />
               <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => void doDelete(row)} />
             </>
           )} />
       <Modal open={createOpen} title="新建需求文档" onClose={() => setCreateOpen(false)}
-        footer={<><Button variant="secondary" onClick={() => setCreateOpen(false)}>取消</Button><Button onClick={() => void create()} loading={saving}>创建</Button></>}>
+        footer={
+          <>
+            {/* FIX-D10: 创建（提交）按钮旁的长文档截断提示，N 沿用后端阈值、按前端字符数计算 */}
+            {(content.length > REVIEW_TRUNCATE_CHARS || content.length > SPLIT_TRUNCATE_CHARS) && (
+              <div className="mr-auto text-right text-xs text-warning">
+                {content.length > REVIEW_TRUNCATE_CHARS && <div>文档较长（{content.length} 字），评审将只覆盖前 {REVIEW_TRUNCATE_CHARS} 字</div>}
+                {content.length > SPLIT_TRUNCATE_CHARS && <div>文档较长，拆分将只覆盖前 {SPLIT_TRUNCATE_CHARS} 字</div>}
+              </div>
+            )}
+            <Button variant="secondary" onClick={() => setCreateOpen(false)}>取消</Button><Button onClick={() => void create()} loading={saving}>创建</Button>
+          </>
+        }>
         <div className="space-y-3">
           <Field label="文档标题"><TextInput value={title} onChange={(e) => setTitle(e.target.value)} placeholder="如：设备管理模块需求" /></Field>
           <Field label="需求内容（支持 Markdown）" hint="粘贴 PRD/需求描述，用于 AI 拆分与六维评审">
@@ -212,21 +249,8 @@ export default function RequirementReviewPage({ projectId }: { projectId: string
           </Field>
         </div>
       </Modal>
-      {detail && (
-        <Modal open title={`需求详情：${detail.title}`} onClose={() => { setDetail(null); setReport(null); }} width="max-w-3xl">
-          <div className="space-y-3">
-            <div className="text-xs text-text-tertiary">模块拆分（{detail.modules?.length || 0}）</div>
-            {(detail.modules || []).map((m) => (
-              <div key={m.id} className="rounded-lg border border-border/60 bg-bg-elevated/40 p-3">
-                <div className="text-sm font-medium text-text">{m.title}</div>
-                <div className="mt-1 whitespace-pre-wrap text-xs text-text-secondary">{m.content.slice(0, 500)}</div>
-              </div>
-            ))}
-            {!detail.modules?.length && <div className="text-xs text-text-tertiary">尚未拆分模块，可在列表点「拆分」</div>}
-            <Field label="需求全文预览"><textarea readOnly value={detail.content} rows={8} className="input w-full font-mono text-xs" /></Field>
-          </div>
-        </Modal>
-      )}
+      {/* FIX-D10: 详情弹窗已提取为 detailModal，在报告视图分支与主列表分支统一挂载 */}
+      {detailModal}
       {polling && <div className="fixed bottom-4 right-4 rounded bg-bg-card border border-accent/30 px-3 py-2 text-xs text-accent shadow">评审进行中…</div>}
     </div>
   );

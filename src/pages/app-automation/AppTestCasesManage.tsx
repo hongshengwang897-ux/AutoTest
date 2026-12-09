@@ -188,12 +188,15 @@ export default function AppTestCasesManage({
     setRunning(true);
     setRunLog("");
     try {
+      // FIX-C5: 真实执行要等 Appium 逐步跑完，显式传 300000ms 超时，避免 15s 默认值中断同步等待
       const res = await autotestService.appAutomation.runTestcase(runTarget.id, {
         projectId, deviceId: runDeviceId, appId: runAppId || undefined, dryRun: runDryRun,
-      });
+      }, { timeout: 300000 });
       if (!res.ok) { toast.error(res.error || "执行失败"); setRunLog(res.error || ""); return; }
       setRunLog(res.data.log || "");
-      toast.success(res.data.status === "success" ? "执行成功" : "执行完成（有失败步骤）");
+      // FIX-C8: 演练（dry-run）记录 status=skipped，与真实执行/失败区分提示
+      const st = String(res.data.status);
+      toast.success(st === "success" ? "执行成功" : st === "skipped" ? "演练完成（未真实执行）" : "执行完成（有失败步骤）");
     } finally { setRunning(false); }
   };
 
@@ -361,6 +364,14 @@ export default function AppTestCasesManage({
                     <div className="mt-2">
                       <Field label="输入内容">
                         <TextInput value={step.text} onChange={(e) => setStep(idx, { text: e.target.value })} placeholder="要输入的文本" />
+                      </Field>
+                    </div>
+                  )}
+                  {/* FIX-C6: 滑动步骤的坐标参数（复用步骤 text 字段承载，后端解析 x1,y1,x2,y2 走真实 W3C actions；留空回退屏幕中央竖向滑动） */}
+                  {step.action === "swipe" && (
+                    <div className="mt-2">
+                      <Field label="滑动坐标" hint="格式 x1,y1,x2,y2（可加第 5 个值作时长毫秒）；留空则按屏幕尺寸中央竖向滑动">
+                        <TextInput value={step.text} onChange={(e) => setStep(idx, { text: e.target.value })} placeholder="200,1200,200,400,600" className="font-mono" />
                       </Field>
                     </div>
                   )}

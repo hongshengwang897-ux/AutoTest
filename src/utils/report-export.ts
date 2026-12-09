@@ -6,10 +6,22 @@
  * - 报告中心 → 自动化测试报告页签（Reports）
  */
 
-const escapeHtml = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+// FIX-D4: 补充单引号转义（&#39;）——属性值用单引号包裹时防止提前闭合注入
+const escapeHtml = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+/** FIX-D4: Windows 保留设备名（不区分大小写，含 CON.txt 这类带扩展名形式） */
+const WINDOWS_RESERVED_NAME = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
 
 function safeFilename(name: string): string {
-  return (name || "report").replace(/[\\/:*?"<>|]/g, "_").slice(0, 60);
+  // FIX-D4: 非法字符替换 → 控制字符剔除 → 限长 → 去结尾点/空格（Windows 不允许）→ 保留名加前缀
+  const cleaned = (name || "report")
+    .replace(/[\\/:*?"<>|]/g, "_")
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f]/g, "")
+    .slice(0, 60)
+    .replace(/[. ]+$/, "");
+  const base = cleaned || "report";
+  return WINDOWS_RESERVED_NAME.test(base.split(".")[0]) ? `_${base}` : base;
 }
 
 function downloadText(filename: string, content: string, mime: string) {

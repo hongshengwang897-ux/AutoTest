@@ -22,6 +22,24 @@ const emptyDetail = (pageStepId: string) => ({
   opeKey: "", opeValue: "{}", sqlExecute: "", custom: "", conditionValue: "", func: "", description: "",
 });
 
+// FIX-C1: 字段值渲染/回显守卫——null/undefined → 兜底值，对象（后端 JSON 字段自动展开，如 opeValue）→ JSON.stringify，
+// 其余 → String()；避免对象直接进 React child / textarea value 触发崩溃
+const toFormText = (v: unknown, fallback = ""): string => {
+  if (v === null || v === undefined) return fallback;
+  if (typeof v === "object") {
+    try { return JSON.stringify(v, null, 2); } catch { return fallback; }
+  }
+  if (typeof v === "string" && v === "") return fallback;
+  return String(v);
+};
+const renderScalar = (v: unknown): string => {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "object") {
+    try { return JSON.stringify(v); } catch { return String(v); }
+  }
+  return String(v);
+};
+
 /** 页面步骤管理 — 左侧步骤列表 + 右侧步骤明细编辑（AutoTest 模式） */
 export default function PageStepsManage({ projectId }: { projectId: string }) {
   const [steps, setSteps] = useState<UiPageSteps[]>([]);
@@ -60,11 +78,12 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
   };
   const openEditDetail = (row: any) => {
     setEditing(row);
+    // FIX-C1: opeValue 等字段可能被后端 JSON 展开成对象，回显前统一转字符串
     setForm({
-      pageStepId: row.pageStepId, stepType: Number(row.stepType) || 0, elementId: row.elementId || "",
-      stepSort: Number(row.stepSort) || 0, opeKey: row.opeKey || "", opeValue: row.opeValue || "{}",
-      sqlExecute: row.sqlExecute || "", custom: row.custom || "", conditionValue: row.conditionValue || "",
-      func: row.func || "", description: row.description || "",
+      pageStepId: row.pageStepId, stepType: Number(row.stepType) || 0, elementId: renderScalar(row.elementId) || "",
+      stepSort: Number(row.stepSort) || 0, opeKey: renderScalar(row.opeKey), opeValue: toFormText(row.opeValue, "{}"),
+      sqlExecute: toFormText(row.sqlExecute), custom: toFormText(row.custom), conditionValue: toFormText(row.conditionValue),
+      func: toFormText(row.func), description: toFormText(row.description),
     });
     setShowForm(true);
   };
@@ -136,7 +155,8 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
             { key: "elementId", title: "元素 ID", render: (r) => r.elementId
               ? <span title={r.elementId} className="block max-w-[8rem] truncate font-mono text-accent">{r.elementId}</span>
               : <span className="text-text-tertiary">-</span> },
-            { key: "description", title: "描述", render: (r) => <span className="block max-w-xs truncate">{r.description || "-"}</span> },
+            // FIX-C1: 描述等文本列渲染前守卫（对象 → JSON 字符串），避免 React child 崩溃
+            { key: "description", title: "描述", render: (r) => <span className="block max-w-xs truncate">{renderScalar(r.description) || "-"}</span> },
           ]}
           rows={details}
           loading={false}

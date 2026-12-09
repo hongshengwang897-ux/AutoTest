@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+﻿import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   Search,
   Plus,
@@ -53,6 +53,12 @@ const typeIcons: Record<ElementType, typeof Type> = {
   radio: CheckCircle,
   container: Grid3X3,
 };
+
+/** FIX-P1-TYPE：脏类型兜底——typeIcons[非法type] 为 undefined 时直接渲染会抛
+ *  "Element type is invalid" 并整页崩溃；统一经此取值，未知类型回退通用图标。 */
+const iconFor = (type: string): typeof Type => typeIcons[type as ElementType] ?? Type;
+/** 同上的文案兜底 */
+const labelFor = (type: string): string => elementTypeLabels[type as ElementType] ?? "其他";
 
 type DialogMode = "none" | "manual" | "auto-import" | "page-import";
 
@@ -636,7 +642,7 @@ function ElementCardInfo({ el, srcCfg, copied, onCopy }: {
   copied: boolean;
   onCopy: (el: ElementItem) => void;
 }) {
-  const Icon = typeIcons[el.type];
+  const Icon = iconFor(el.type);
   return (
     <>
       <div className="flex items-start justify-between mb-3">
@@ -649,7 +655,7 @@ function ElementCardInfo({ el, srcCfg, copied, onCopy }: {
               {el.name}
             </div>
             <div className="text-xs text-text-tertiary">
-              {elementTypeLabels[el.type]} · {el.page}
+              {labelFor(el.type)} · {el.page}
             </div>
           </div>
         </div>
@@ -727,7 +733,7 @@ function ElementTableRow({ el, copied, selected, onToggleSelectOne, onSelect, on
   onCopy: (el: ElementItem) => void;
   onDelete: (id: string) => void;
 }) {
-  const Icon = typeIcons[el.type];
+  const Icon = iconFor(el.type);
   const srcCfg = getPageSourceConfig(el);
   return (
     <tr
@@ -774,7 +780,7 @@ function ElementRowCells({ el, Icon, srcCfg, onSelect }: {
         </div>
       </td>
       <td className="px-4 py-3 text-sm text-text-secondary" onClick={() => onSelect(el)}>
-        {elementTypeLabels[el.type]}
+        {labelFor(el.type)}
       </td>
       <td className="px-4 py-3" onClick={() => onSelect(el)}>
         <span className={`text-[10px] px-1.5 py-0.5 rounded border ${srcCfg.color}`}>
@@ -847,12 +853,12 @@ function ElementDetailIdentity({ selected }: { selected: ElementItem }) {
   return (
     <div className="flex items-center gap-3">
       <div className="w-12 h-12 rounded-lg bg-accent/15 flex items-center justify-center">
-        {(() => { const Icon = typeIcons[selected.type]; return <Icon className="w-6 h-6 text-accent" />; })()}
+        {(() => { const Icon = iconFor(selected.type); return <Icon className="w-6 h-6 text-accent" />; })()}
       </div>
       <div>
         <h3 className="text-lg font-semibold">{selected.name}</h3>
         <div className="text-sm text-text-tertiary">
-          {elementTypeLabels[selected.type]} · {selected.page}
+          {labelFor(selected.type)} · {selected.page}
         </div>
         <div className="mt-1">
           <span className={`text-[10px] px-1.5 py-0.5 rounded border ${getSourceBadgeConfig(selected).color}`}>
@@ -1148,7 +1154,7 @@ function ElementTypeFilter({ elements, allTypes, typeFilter, setTypeFilter }: {
         </button>
         {allTypes.map((type) => {
           const count = elements.filter((e) => e.type === type).length;
-          const Icon = typeIcons[type];
+          const Icon = iconFor(type);
           return (
             <button
               key={type}
@@ -2084,7 +2090,7 @@ function AutoResultItem({ d, name, onToggle, onRename }: {
   onToggle: () => void;
   onRename: (id: string, name: string) => void;
 }) {
-  const Icon = typeIcons[d.type];
+  const Icon = iconFor(d.type);
   const selected = d.checked;
   return (
     <div
@@ -2136,7 +2142,7 @@ function AutoResultNameRow({ d, name, onRename }: {
         placeholder="输入元素名称"
       />
       <span className="text-[10px] px-1.5 py-0.5 rounded bg-bg-elevated text-text-tertiary shrink-0">
-        {elementTypeLabels[d.type]}
+        {labelFor(d.type)}
       </span>
       {d.tag && (
         <span className="text-[10px] px-1.5 py-0.5 rounded bg-accent/10 text-accent shrink-0">

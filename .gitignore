@@ -7,6 +7,12 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# pnpm 本地包存储（不应入库）
+.pnpm-store/
+
+# TypeScript 增量构建信息
+*.tsbuildinfo
+
 node_modules
 dist
 dist-ssr

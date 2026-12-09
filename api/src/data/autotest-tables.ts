@@ -78,7 +78,7 @@ const STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS ai_token_usage (${COMMON}, config_id TEXT DEFAULT '', session_id TEXT DEFAULT '', module_key TEXT DEFAULT '', input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0, total_tokens INTEGER DEFAULT 0)`,
 
   // ── 任务中心（定时任务配置 + 执行记录）──
-  `CREATE TABLE IF NOT EXISTS scheduled_tasks (${COMMON}, name TEXT NOT NULL, description TEXT DEFAULT '', module TEXT DEFAULT 'ui_automation', execution_target TEXT DEFAULT 'actuator', test_suite_id TEXT DEFAULT '', ui_testcase_ids TEXT DEFAULT '[]', actuator_id TEXT DEFAULT '', schedule_type TEXT DEFAULT 'daily', once_datetime TEXT DEFAULT '', daily_time TEXT DEFAULT '', weekly_days TEXT DEFAULT '[]', weekly_time TEXT DEFAULT '', hourly_minute INTEGER DEFAULT 0, retry_enabled INTEGER DEFAULT 0, retry_count INTEGER DEFAULT 3, retry_interval INTEGER DEFAULT 2, auto_heal_enabled INTEGER DEFAULT 0, heal_case_limit INTEGER DEFAULT 5, status TEXT DEFAULT 'disabled', last_run_at TEXT DEFAULT '', next_run_at TEXT DEFAULT '')`,
+  `CREATE TABLE IF NOT EXISTS scheduled_tasks (${COMMON}, name TEXT NOT NULL, description TEXT DEFAULT '', module TEXT DEFAULT 'ui_automation', execution_target TEXT DEFAULT 'actuator', test_suite_id TEXT DEFAULT '', ui_testcase_ids TEXT DEFAULT '[]', actuator_id TEXT DEFAULT '', environment_id TEXT DEFAULT '', schedule_type TEXT DEFAULT 'daily', once_datetime TEXT DEFAULT '', daily_time TEXT DEFAULT '', weekly_days TEXT DEFAULT '[]', weekly_time TEXT DEFAULT '', hourly_minute INTEGER DEFAULT 0, retry_enabled INTEGER DEFAULT 0, retry_count INTEGER DEFAULT 3, retry_interval INTEGER DEFAULT 2, auto_heal_enabled INTEGER DEFAULT 0, heal_case_limit INTEGER DEFAULT 5, status TEXT DEFAULT 'disabled', last_run_at TEXT DEFAULT '', next_run_at TEXT DEFAULT '')`,
   `CREATE TABLE IF NOT EXISTS task_executions (${COMMON}, task_id TEXT DEFAULT '', execution_id TEXT DEFAULT '', trigger_type TEXT DEFAULT 'scheduled', status TEXT DEFAULT 'running', test_status TEXT DEFAULT 'pending', batch_id TEXT DEFAULT '', suite_execution_id TEXT DEFAULT '', report_id TEXT DEFAULT '', started_at TEXT DEFAULT '', finished_at TEXT DEFAULT '', duration TEXT DEFAULT '', log TEXT DEFAULT '', error_message TEXT DEFAULT '')`,
 
   // ── 测试用例管理（功能用例）──
@@ -170,4 +170,6 @@ export function createAutotestTables(db: DatabaseSync): void {
   patchColumn(db, "skills", "entry_script", "TEXT DEFAULT ''");
   // 知识文档分块数（老库幂等补列）
   patchColumn(db, "knowledge_documents", "chunk_count", "INTEGER DEFAULT 0");
+  // FIX-A3：scheduled_tasks 补 environment_id 列（老库幂等迁移），定时执行时把环境传给套件执行
+  patchColumn(db, "scheduled_tasks", "environment_id", "TEXT DEFAULT ''");
 }

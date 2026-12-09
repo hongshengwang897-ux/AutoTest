@@ -81,8 +81,11 @@ async function createSkill(db: DatabaseSync, projectId: string, body: Row): Prom
 /** Skill CRUD 子路由 */
 function skillRoutes(db: DatabaseSync, pid: (req: any) => string): Router {
   const router = Router();
-  router.get("/", (_req, res) => {
-    const rows = db.prepare("SELECT * FROM skills ORDER BY created_at DESC").all() as Row[];
+  router.get("/", (req, res) => {
+    // FIX-P2-PROJECT：按项目隔离（此前全量返回，项目 B 可见/可删项目 A 的 Skill）
+    const projectId = pid(req);
+    if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+    const rows = db.prepare("SELECT * FROM skills WHERE project_id=? ORDER BY created_at DESC").all(projectId) as Row[];
     res.json({ items: rows.map(skillApi), total: rows.length });
   });
   router.post("/", async (req, res) => {

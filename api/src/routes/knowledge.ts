@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { getDb } from "../data/db.js";
 import { createId, now } from "../data/db-util.js";
 import { bm25Search, chunkText, type ChunkDoc } from "../autotest/bm25.js";
+import { isPrivateTarget, assertPublicHttpUrl as assertPublicHttpUrlDns } from "../url-guard.js"; // FIX-P1-SSRF
 import AdmZip from "adm-zip";
 
 type Row = Record<string, any>;
@@ -73,18 +74,13 @@ const MAX_FETCH_BYTES = 2 * 1024 * 1024;
 
 /**
  * 校验抓取目标为公网 http/https，拒绝内网/环回/链路本地地址（防 SSRF）。
- * 用户输入的 URL 直接 fetch 可触达 127.0.0.1/内网/169.254.169.254 云元数据。
+ * FIX-P1-SSRF：改用共享 url-guard（覆盖十进制/十六进制 IP、IPv6 映射、DNS 解析到内网等绕过手法），
+ * 并在抓取时禁止跟随重定向（防「公网 302 → 内网」跳板）。
  */
 function assertPublicHttpUrl(u: string): URL {
-  let url: URL;
-  try { url = new URL(u); } catch { throw new Error("URL 格式非法"); }
-  if (!["http:", "https:"].includes(url.protocol)) throw new Error("仅允许 http/https 协议");
-  const host = url.hostname.toLowerCase();
-  const blocked = host === "localhost" || host.endsWith(".localhost") || host === "::1"
-    || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)
-    || /^169\.254\./.test(host) || /^0\./.test(host)
-    || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
-  if (blocked) throw new Error("禁止访问内网/环回/链路本地地址");
+  const url = new URL(u); // 格式非法会抛错，由调用方 catch
+  const reason = isPrivateTarget(u);
+  if (reason) throw new Error(reason);
   return url;
 }
 
@@ -92,7 +88,9 @@ function assertPublicHttpUrl(u: string): URL {
 async function fetchUrlContent(sourceUrl: string): Promise<string> {
   try {
     assertPublicHttpUrl(sourceUrl);
-    const fetched = await fetch(sourceUrl, { signal: AbortSignal.timeout(15000) });
+    // FIX-P1-SSRF：DNS 解析级校验 + 禁止跟随重定向（防解析重绑定 / 302 跳板）
+    await assertPublicHttpUrlDns(sourceUrl, "抓取地址");
+    const fetched = await fetch(sourceUrl, { signal: AbortSignal.timeout(15000), redirect: "error" });
     if (!fetched.ok) throw new Error(`HTTP ${fetched.status}`);
     const raw = await fetched.text();
     // 响应体上限（text() 已读入内存，此处再截断，防超大响应）
@@ -228,8 +226,12 @@ function baseRoutes(db: DatabaseSync, pid: Pid): Router {
 function documentRoutes(db: DatabaseSync, pid: Pid): Router {
   const router = Router();
   router.get("/bases/:id/documents", (req, res) => {
+    // FIX-P1-LIST：列表默认不返回 content 全文（此前每个文档全文一起返回，100 篇 1MB 文档列表响应 >100MB）；
+    // 需要全文时显式传 ?include=content（详情/预览场景）
+    const includeContent = String(req.query.include || "") === "content";
     const rows = db.prepare(
-      `SELECT d.*, (SELECT COUNT(*) FROM knowledge_chunks c WHERE c.document_id=d.id) AS chunk_count
+      `SELECT ${includeContent ? "d.*" : "d.id, d.project_id, d.created_at, d.updated_at, d.kb_id, d.title, d.document_type, d.url, d.status, d.file_size, d.word_count, d.error_message"},
+              (SELECT COUNT(*) FROM knowledge_chunks c WHERE c.document_id=d.id) AS chunk_count
        FROM knowledge_documents d WHERE d.kb_id=? AND d.project_id=? ORDER BY d.created_at DESC`,
     ).all(req.params.id, pid(req)) as Row[];
     res.json({ items: rows.map(docApi), total: rows.length });
@@ -250,8 +252,19 @@ function documentRoutes(db: DatabaseSync, pid: Pid): Router {
     res.status(201).json(ingestAndChunk(db, projectId, kb, { title, documentType, content, url: sourceUrl }, "文档内容为空或无法解析"));
   });
 
-  router.post("/documents/:id/rechunk", (req, res) => {
-    const projectId = pid(req);
+  // FIX-P1-LIST：单文档详情（配合列表不返回全文的契约）——
+  // 默认不返回 content 全文；需要全文时显式 ?include=content
+  router.get("/documents/:id", (req, res) => {
+    const doc = db.prepare("SELECT * FROM knowledge_documents WHERE id=? AND project_id=?")
+      .get(req.params.id, pid(req)) as Row | undefined;
+    if (!doc) { res.status(404).json({ error: "文档不存在" }); return; }
+    const includeContent = String(req.query.include || "") === "content";
+    const payload = docApi(doc);
+    if (!includeContent) payload.content = "";
+    res.json(payload);
+  });
+
+  router.post("/documents/:id/rechunk", (req, res) => {    const projectId = pid(req);
     const doc = db.prepare("SELECT * FROM knowledge_documents WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
     if (!doc) { res.status(404).json({ error: "not found" }); return; }
     const kb = db.prepare("SELECT * FROM knowledge_bases WHERE id=?").get(String(doc.kb_id)) as Row | undefined;

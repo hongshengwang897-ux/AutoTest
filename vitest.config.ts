@@ -10,7 +10,9 @@ export default defineConfig({
     environmentMatchGlobs: [
       ['src/**', 'jsdom'],
     ],
-    exclude: ['**/node_modules/**', '**/dist/**', '**/.git/**', '**/.tmp-build/**'],
+    // FIX-TEST-SCOPE：排除 git worktree 副本（.agents/worktrees）与 pnpm store 内的镜像源码，
+    // 否则 vitest 会把旧副本的测试也跑一遍，产生与主仓库无关的失败噪音
+    exclude: ['**/node_modules/**', '**/dist/**', '**/.git/**', '**/.tmp-build/**', '**/.agents/**', '**/.pnpm-store/**', '**/.zcode/**'],
     setupFiles: [],
     globals: true,
   },

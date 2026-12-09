@@ -7,6 +7,30 @@ import StatusBadge from "@/components/StatusBadge";
 import { confirmAction } from "@/components/ConfirmDialog";
 import { environmentsService, type EnvironmentItem } from "@/api/services";
 
+// FIX-D8: 与后端约定的敏感字段哨兵——GET 返回的敏感值会被替换为该标记；
+// 提交时未修改的敏感字段不回传（后端保持原值），表单/展示层不把哨兵明文渲染出来
+const MASKED_SENTINEL = "__AUTOTEST_MASKED__";
+const MASKED_PLACEHOLDER = "已存储，输入新值以修改";
+
+/** FIX-D8: 构造保存载荷（JSON 语义）——accounts 中哨兵密码的账号对象省略 password 键（后端保持原密码）；
+ * variables 中哨兵值原样回传（后端按「遇哨兵保持原值」还原，避免整对象替换时变量丢失/误改）。
+ * 服务层入参类型声明 password 必填，而本契约允许省略该键，故以 JSON 载荷直传（调用处显式转换） */
+function buildSavePayload(form: EnvironmentItem): Record<string, unknown> {
+  return {
+    name: form.name,
+    url: form.url,
+    type: form.type,
+    scope: form.scope,
+    variables: { ...form.variables },
+    accounts: form.accounts.map((acc) =>
+      acc.password === MASKED_SENTINEL
+        ? { username: acc.username, role: acc.role } // 哨兵密码不传该字段，保持原值
+        : acc,
+    ),
+    status: form.status,
+  };
+}
+
 /** 空环境模板 */
 type EnvironmentScope = EnvironmentItem["scope"];
 
@@ -80,16 +104,9 @@ export default function Environments() {
     if (!editForm.name.trim()) return;
     setSaving(true);
     setMessage(null);
+    const payload = buildSavePayload(editForm); // FIX-D8: 提交前剔除哨兵值字段（JSON 载荷，password 键按契约可省略）
       if (isNew) {
-        const created = await environmentsService.create({
-          name: editForm.name,
-          url: editForm.url,
-          type: editForm.type,
-          scope: editForm.scope,
-          variables: editForm.variables,
-          accounts: editForm.accounts,
-          status: editForm.status,
-        });
+        const created = await environmentsService.create(payload as Partial<EnvironmentItem>);
         if (!created.ok) {
           setMessage({ type: "error", text: created.error || "保存失败" });
           setSaving(false);
@@ -97,15 +114,7 @@ export default function Environments() {
         }
         setEnvironments(prev => [created.data, ...prev]);
       } else {
-        const updated = await environmentsService.update(editForm.id, {
-          name: editForm.name,
-          url: editForm.url,
-          type: editForm.type,
-          scope: editForm.scope,
-          variables: editForm.variables,
-          accounts: editForm.accounts,
-          status: editForm.status,
-        });
+        const updated = await environmentsService.update(editForm.id, payload as Partial<EnvironmentItem>);
         if (!updated.ok) {
           setMessage({ type: "error", text: updated.error || "保存失败" });
           setSaving(false);
@@ -384,10 +393,10 @@ export default function Environments() {
                 <span className="text-text-tertiary">=</span>
                 <input
                   type="text"
-                  value={value}
+                  value={value === MASKED_SENTINEL ? "" : value}
                   onChange={e => updateVarValue(key, e.target.value)}
                   className="flex-1 px-3 py-1.5 bg-bg-elevated border border-border/60 rounded-lg text-sm"
-                  placeholder="值"
+                  placeholder={value === MASKED_SENTINEL ? MASKED_PLACEHOLDER : "值"}
                 />
                 <button onClick={() => removeVar(key)} className="p-1 text-text-tertiary hover:text-danger"><X className="w-3.5 h-3.5" /></button>
               </div>
@@ -416,10 +425,10 @@ export default function Environments() {
                 <div className="relative flex-1">
                   <input
                     type={showPassword[i] ? "text" : "password"}
-                    value={acc.password}
+                    value={acc.password === MASKED_SENTINEL ? "" : acc.password}
                     onChange={e => updateAccount(i, "password", e.target.value)}
                     className="w-full px-2 py-1.5 bg-bg-elevated border border-border/60 rounded text-sm pr-8"
-                    placeholder="密码"
+                    placeholder={acc.password === MASKED_SENTINEL ? MASKED_PLACEHOLDER : "密码"}
                   />
                   <button
                     onClick={() => setShowPassword(prev => ({ ...prev, [i]: !prev[i] }))}
@@ -610,7 +619,8 @@ function EnvVariablesBlock({ env }: { env: EnvironmentItem }) {
             <div key={k} className="grid grid-cols-[minmax(0,auto)_auto_minmax(0,1fr)] items-start gap-2 text-sm">
               <code className="max-w-full break-all rounded bg-bg-elevated px-2 py-0.5 font-mono text-xs text-accent">{k}</code>
               <span className="text-text-tertiary">=</span>
-              <code className="min-w-0 whitespace-pre-wrap break-all rounded bg-bg-elevated px-2 py-0.5 font-mono text-xs">{v}</code>
+              {/* FIX-D8: 哨兵值不回显明文 */}
+              <code className="min-w-0 whitespace-pre-wrap break-all rounded bg-bg-elevated px-2 py-0.5 font-mono text-xs">{v === MASKED_SENTINEL ? "已存储（不回显）" : v}</code>
             </div>
           ))}
         </div>
@@ -649,7 +659,8 @@ function EnvAccountsBlock({ env, showPassword, setShowPassword }: {
                 <span className="font-medium">{acc.username}</span>
                 <span className="text-text-tertiary">/</span>
                 <span className="text-text-secondary">
-                  {showPassword[`${env.id}-${i}`] ? acc.password : "••••••••"} // dsh-skip-sensitive
+                  {/* FIX-D8: 哨兵值不回显明文 */} // dsh-skip-sensitive
+                  {showPassword[`${env.id}-${i}`] ? (acc.password === MASKED_SENTINEL ? "已存储（不回显）" : acc.password) : "••••••••"}
                 </span>
               </div>
             </div>

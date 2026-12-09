@@ -144,10 +144,20 @@ const INLINE_CODE_FLAGS: Record<string, Set<string>> = {
 };
 // 运行期装包 = 供应链风险，拒绝
 const BLOCKED_NPM_SUBCOMMANDS = new Set(["install", "i", "add", "ci", "link", "publish", "exec", "x", "pack", "update"]);
+// FIX-P1-B5：python -m 危险模块——pip/ensurepip 可联网装包执行任意 setup.py，http.server 可把
+// 任意目录挂成 HTTP 文件服务（远程任意文件读取），一并拒绝
+const BLOCKED_PY_MODULES = new Set(["pip", "pip3", "ensurepip", "easy_install", "http.server", "venv"]);
+// FIX-P1-B6：env 覆盖黑名单——NODE_OPTIONS 等价于被禁的 -r/--require 内联注入，
+// PATH/LD_PRELOAD 可劫持动态链接与可执行文件解析，均不得由用户覆盖
+const BLOCKED_ENV_KEYS = new Set([
+  "NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME",
+  "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PATH", "HOME", "BASH_ENV", "ENV",
+]);
 const MAX_COMMAND_LENGTH = 100000;
 const MAX_OUTPUT_BYTES = 256 * 1024;
-// env 白名单：仅透传执行所需最小集合，剥离平台机密
-const ENV_ALLOWLIST = ["PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "PYTHONIOENCODING", "PYTHONUNBUFFERED", "NODE_OPTIONS"];
+// env 白名单：仅透传执行所需最小集合，剥离平台机密（FIX-P1-B6：移除 NODE_OPTIONS——它是被禁
+// 内联注入的等价通道，保留即旁路）
+const ENV_ALLOWLIST = ["PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "PYTHONIOENCODING", "PYTHONUNBUFFERED"];
 
 export interface ParsedCommand {
   argv: string[];
@@ -186,7 +196,12 @@ export function parseSkillCommand(command: string): ParsedCommand {
   let idx = 0;
   while (idx < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[idx])) {
     const eq = tokens[idx].indexOf("=");
-    envOverrides[tokens[idx].slice(0, eq)] = tokens[idx].slice(eq + 1);
+    const key = tokens[idx].slice(0, eq);
+    // FIX-P1-B6：危险环境变量一律拒绝（NODE_OPTIONS 等价内联注入、PATH/LD_PRELOAD 可劫持执行）
+    if (BLOCKED_ENV_KEYS.has(key)) {
+      throw new SkillGuardError(`禁止覆盖环境变量 ${key}（可被用于绕过护栏或劫持执行）`);
+    }
+    envOverrides[key] = tokens[idx].slice(eq + 1);
     idx++;
   }
   return { argv: tokens.slice(idx), envOverrides };
@@ -203,7 +218,15 @@ export function validateSkillCommand(argv: string[]): void {
   const inline = INLINE_CODE_FLAGS[launcher];
   if (inline && rest.some((a) => inline.has(a))) throw new SkillGuardError("拒绝内联代码执行（-c/-e 等任意代码入口）");
   if (launcher === "npx") {
-    if (rest.length && BLOCKED_NPM_SUBCOMMANDS.has(rest[0])) throw new SkillGuardError("拒绝运行期装包（供应链风险）");
+    // FIX-P1-B5：npx 任意包都会联网下载并执行，等价于运行期装包，整体拒绝
+    throw new SkillGuardError("拒绝 npx（会联网下载并执行任意包，属供应链风险）；请将依赖打包进 Skill ZIP 后本地引用");
+  }
+  if ((launcher === "python" || launcher === "python3") && rest[0] === "-m") {
+    // FIX-P1-B5：python -m pip/http.server 等危险模块
+    const mod = String(rest[1] || "");
+    if (BLOCKED_PY_MODULES.has(mod)) {
+      throw new SkillGuardError(`拒绝 python -m ${mod}（可联网装包或对外暴露文件服务，属高危操作）`);
+    }
   }
 }
 
@@ -221,7 +244,10 @@ export function runSkillCommand(argv: string[], opts: { cwd: string; envOverride
   const launcher = path.basename(argv[0]).toLowerCase();
   const env: Record<string, string> = {};
   for (const k of ENV_ALLOWLIST) if (process.env[k] !== undefined) env[k] = String(process.env[k]);
-  Object.assign(env, opts.envOverrides || {});
+  // FIX-P1-B6：二次过滤 env 覆盖（纵深防御，parseSkillCommand 已拒绝，这里兜底）
+  for (const [k, v] of Object.entries(opts.envOverrides || {})) {
+    if (!BLOCKED_ENV_KEYS.has(k)) env[k] = v;
+  }
 
   const startedAt = Date.now();
   const timeoutMs = opts.timeoutMs || 120000;

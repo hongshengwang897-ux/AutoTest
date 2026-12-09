@@ -4,6 +4,25 @@ import { readPaging } from "./shared.js";
 
 const router = Router();
 
+/** FIX-P1-TYPE：元素类型白名单（与注入扫描脚本 getType / 前端 typeIcons 的键集合一致）。
+ *  此前 type 任意字符串可入库（如 "evil"），前端 `typeIcons[el.type]` 取到 undefined 后渲染崩溃且无法自愈。 */
+const ELEMENT_TYPES = new Set(["button", "input", "text", "link", "image", "select", "checkbox", "radio", "container"]);
+
+/** 校验元素类型与 tags 结构；返回错误消息或 null */
+function validateElement(body: Record<string, unknown>): string | null {
+  if (body.type !== undefined && body.type !== "") {
+    if (!ELEMENT_TYPES.has(String(body.type))) {
+      return `不支持的元素类型「${String(body.type)}」（允许：${[...ELEMENT_TYPES].join(", ")}）`;
+    }
+  }
+  if (body.tags !== undefined && body.tags !== null) {
+    if (!Array.isArray(body.tags) || body.tags.some((t) => typeof t !== "string")) {
+      return "tags 必须是字符串数组";
+    }
+  }
+  return null;
+}
+
 function toApi(row: Record<string, unknown>) {
   return {
     ...row,
@@ -60,6 +79,8 @@ router.get("/", (req, res) => {
 router.post("/", (req, res) => {
   const { name } = req.body;
   if (!name) { res.status(400).json({ error: "name is required" }); return; }
+  const invalid = validateElement(req.body || {});
+  if (invalid) { res.status(400).json({ error: invalid }); return; }
   const row = toDb(req.body);
   insert("elements", row);
   res.status(201).json(toApi(row));
@@ -73,6 +94,11 @@ router.post("/batch", (req, res) => {
     return;
   }
   const created: Record<string, unknown>[] = [];
+  // FIX-P1-TYPE：批量导入逐条校验类型，任何一条非法即整体 400（事务内不落库）
+  for (let i = 0; i < batch.length; i++) {
+    const invalid = validateElement(batch[i] || {});
+    if (invalid) { res.status(400).json({ error: `第 ${i + 1} 条：${invalid}` }); return; }
+  }
   exec("BEGIN");
   try {
     for (const el of batch) {
@@ -99,6 +125,8 @@ router.get("/:id", (req, res) => {
 router.put("/:id", (req, res) => {
   const existing = get("elements", req.params.id);
   if (!existing) { res.status(404).json({ error: "not found" }); return; }
+  const invalid = validateElement(req.body || {});
+  if (invalid) { res.status(400).json({ error: invalid }); return; }
   const data: Record<string, unknown> = {};
   if (req.body.name !== undefined) data.name = req.body.name;
   if (req.body.type !== undefined) data.type = req.body.type;

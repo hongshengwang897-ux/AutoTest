@@ -173,50 +173,12 @@ router.post("/close/:sessionId", async (req, res) => {
   }
 });
 
-/** POST /api/recorder/test-events/:sessionId — 在页面内触发真实 DOM 事件 */
-router.post("/test-events/:sessionId", async (req, res) => {
-  try {
-    const mod = await import("../recorder.js");
-    const pageRefs = (mod as any)._pageRefs;
-    const ref = pageRefs?.get(req.params.sessionId);
-    if (!ref) { res.status(404).json({ error: "no page ref" }); return; }
-
-    // 通过 page.evaluate 在页面内部触发真实 DOM 事件
-    const result = await ref.page.evaluate(() => {
-      const results: any[] = [];
-
-      // 找第一个有 id 的元素（跳过 body/html/document）
-      const allWithId = Array.from(document.querySelectorAll('[id]')).filter(
-        (el: any) => !['body','html','document'].includes(el.tagName.toLowerCase())
-      );
-
-      if (allWithId.length > 0) {
-        // 派发 click 到第一个有 id 的元素
-        const target = allWithId[0] as HTMLElement;
-        target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-        results.push({ action: "click", ok: true, tag: target.tagName, id: target.id });
-      } else {
-        document.body.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-        results.push({ action: "click", ok: true, tag: "body", id: "(none)" });
-      }
-
-      // 找第一个 input 进行 fill
-      const input: any = document.querySelector('input, textarea');
-      if (input) {
-        input.value = "test@example.com";
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.dispatchEvent(new Event('change', { bubbles: true }));
-        results.push({ action: "fill", ok: true, tag: input.tagName, id: input.id || "(none)" });
-      } else {
-        results.push({ action: "fill", ok: false, reason: "no input found" });
-      }
-
-      return { results };
-    });
-    res.json(result);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
+/** POST /api/recorder/test-events/:sessionId — 已下线（FIX-P1-DEBUG）
+ *  该端点是开发期调试代码：会对被录页面真实点击第一个元素、把第一个输入框填成 test@example.com，
+ *  可能误触「删除/提交/支付」等真实操作。生产路由不再提供该能力。
+ */
+router.post("/test-events/:sessionId", (_req, res) => {
+  res.status(410).json({ error: "该调试端点已下线（会对被录页面执行真实点击/填表，存在误操作风险）" });
 });
 
 export default router;

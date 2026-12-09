@@ -58,15 +58,22 @@ export default function AppExecutionsManage({ projectId }: { projectId: string }
     },
     {
       key: "status", title: "结果", align: "center",
-      render: (r) => <Tag color={r.status === "success" ? "green" : r.status === "failed" ? "red" : "gray"}>
-        {r.status === "success" ? "成功" : r.status === "failed" ? "失败" : "进行中"}
-      </Tag>,
+      render: (r) => {
+        // FIX-C8: 演练（dry-run）记录 status=skipped → 灰色「演练（未连设备）」徽标，与成功/失败区分
+        const st = String(r.status);
+        if (st === "skipped") return <Tag color="gray">演练（未连设备）</Tag>;
+        return <Tag color={st === "success" ? "green" : st === "failed" ? "red" : "gray"}>
+          {st === "success" ? "成功" : st === "failed" ? "失败" : "进行中"}
+        </Tag>;
+      },
     },
     {
       key: "steps", title: "步骤", align: "center",
       render: (r) => {
-        const total = r.stepResults?.length || 0;
-        const failed = r.stepResults?.filter((s) => s.status === "failed" || s.status === "error").length || 0;
+        // FIX-C8: 通过数统计排除 skipped（演练断言步骤），避免演练记录虚增通过率
+        const all = r.stepResults || [];
+        const total = all.filter((s) => s.status !== "skipped").length;
+        const failed = all.filter((s) => s.status === "failed" || s.status === "error").length || 0;
         return <span className="text-xs tabular-nums">{total - failed}/{total}</span>;
       },
     },
@@ -127,7 +134,8 @@ export default function AppExecutionsManage({ projectId }: { projectId: string }
               <div>
                 <div className="text-text-tertiary">结果</div>
                 <div className="mt-0.5 font-medium">
-                  {detail.status === "success" ? "成功" : detail.status === "failed" ? "失败" : "进行中"}
+                  {/* FIX-C8: 详情同样区分演练（skipped）记录 */}
+                  {String(detail.status) === "skipped" ? "演练（未连设备）" : String(detail.status) === "success" ? "成功" : String(detail.status) === "failed" ? "失败" : "进行中"}
                 </div>
               </div>
               <div>

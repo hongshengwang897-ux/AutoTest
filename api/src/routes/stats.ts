@@ -31,14 +31,22 @@ router.get("/", (_req, res) => {
   const trends: { date: string; total: number; passed: number; failed: number }[] = [];
   const windowStart = new Date();
   windowStart.setDate(windowStart.getDate() - 6);
-  const windowStartDay = windowStart.toISOString().slice(0, 10);
+  // FIX-P2-TZ：start_time 存 UTC ISO，此前按 toISOString() 的 UTC 日界聚合——东八区 0:00-8:00
+  // 本地执行的记录会被算到「昨天」，「今日执行」恒为 0。改为按本地日聚合（SQLite localtime）。
+  const localDay = (d: Date): string => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${dd}`;
+  };
+  const windowStartDay = localDay(windowStart);
   const dayRows = query(
-    `SELECT substr(start_time, 1, 10) as day,
+    `SELECT date(start_time, 'localtime') as day,
             COUNT(*) as total,
             SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as passed,
             SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed
      FROM executions
-     WHERE start_time >= ?
+     WHERE date(start_time, 'localtime') >= ?
      GROUP BY day`,
     windowStartDay,
   );
@@ -53,13 +61,13 @@ router.get("/", (_req, res) => {
   for (let i = 6; i >= 0; i--) {
     const d = new Date();
     d.setDate(d.getDate() - i);
-    const ds = d.toISOString().slice(0, 10);
+    const ds = localDay(d);
     const day = dayMap.get(ds) || { total: 0, passed: 0, failed: 0 };
     trends.push({ date: ds.slice(5), total: day.total, passed: day.passed, failed: day.failed });
   }
 
   // 今日执行数复用趋势数据（今日记录必然落在近 7 天窗口内）
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay(new Date());
   const todayExecutions = dayMap.get(today)?.total ?? 0;
 
   res.json({

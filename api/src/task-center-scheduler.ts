@@ -24,6 +24,9 @@ function parseJson<T>(raw: any, fallback: T): T {
   try { return JSON.parse(raw) as T; } catch { return fallback; }
 }
 
+/** 日志时间戳前缀（提升到模块级，供批次轮询回写复用） */
+const stamp = () => `[${now()}]`;
+
 /** 把调度策略转成 cron 表达式（once 除外，once 用 setTimeout） */
 export function scheduleToCron(task: Row): string | null {
   const type = String(task.schedule_type || "daily");
@@ -90,16 +93,30 @@ export function registerScheduledTask(task: Row): void {
     if (delay <= 0) {
       // 已过期：立即触发一次
       void executeScheduledTask(String(task.id), "scheduled");
+      // FIX-A4：过期 once 任务补触发后同样禁用（与正常 timer 路径一致），避免服务重启后重复执行
+      getDb().prepare("UPDATE scheduled_tasks SET status='disabled', next_run_at='' WHERE id=?").run(String(task.id));
       saveNextRunAt(String(task.id), "");
       return;
     }
-    const timer = setTimeout(() => {
-      void executeScheduledTask(String(task.id), "scheduled");
-      onceTimers.delete(String(task.id));
-      // 一次性任务执行后自动禁用
-      getDb().prepare("UPDATE scheduled_tasks SET status='disabled', next_run_at='' WHERE id=?").run(String(task.id));
-    }, delay);
-    onceTimers.set(String(task.id), timer);
+    // FIX-A5：Node setTimeout 上限约 24.8 天（2147483647ms），超限会被强制截断成「立即执行」。
+    // 选实现最小的「分段续期」方案：每段最多 2147483000ms，逐段递减到最后一段才真正执行任务。
+    const MAX_TIMEOUT_MS = 2147483000;
+    const onceTaskId = String(task.id);
+    const armOnceTimer = (remaining: number) => {
+      const timer = setTimeout(() => {
+        if (remaining > MAX_TIMEOUT_MS) {
+          // 中间分段：期间任务被注销/停用（onceTimers 里已不是本 timer）则放弃续期
+          if (onceTimers.get(onceTaskId) === timer) armOnceTimer(remaining - MAX_TIMEOUT_MS);
+          return;
+        }
+        onceTimers.delete(onceTaskId);
+        void executeScheduledTask(onceTaskId, "scheduled");
+        // 一次性任务执行后自动禁用
+        getDb().prepare("UPDATE scheduled_tasks SET status='disabled', next_run_at='' WHERE id=?").run(onceTaskId);
+      }, Math.min(remaining, MAX_TIMEOUT_MS));
+      onceTimers.set(onceTaskId, timer);
+    };
+    armOnceTimer(delay);
     saveNextRunAt(String(task.id), new Date(target).toISOString());
     return;
   }
@@ -138,15 +155,58 @@ export function shutdownTaskCenterScheduler(): void {
 function createExecution(db: DatabaseSync, task: Row, triggerType: string) {
   const executionId = `run_${Date.now().toString().slice(0, 14)}_${createId().slice(-6)}`;
   const id = createId();
+  const startedAt = now();
   db.prepare(
     `INSERT INTO task_executions (id, project_id, created_at, updated_at, task_id, execution_id, trigger_type, status, test_status, started_at)
      VALUES (?,?,?,?,?,?,?,?,?,?)`
-  ).run(id, String(task.project_id || ""), now(), now(), String(task.id), executionId, triggerType, "running", "pending", now());
-  return { id, executionId };
+  ).run(id, String(task.project_id || ""), now(), now(), String(task.id), executionId, triggerType, "running", "pending", startedAt);
+  return { id, executionId, startedAt };
 }
 
-/** 真实执行：按 module 分派，写执行记录 */
-export async function executeScheduledTask(taskId: string, triggerType: string): Promise<{ status: string; executionId?: string }> {
+// ── FIX-A2：UI 批次结果轮询回写 ──
+// 批次是异步执行的（调度器只拿到 batchId，没有完成回调），不轮询的话 task_executions 会永远停在
+// running（僵尸记录）。这里用 setTimeout 链每 3s 查一次 ui_batch_executions 的状态
+// （终态：2=全部通过 / 3=部分失败 / 4=全部失败），终态后回写执行记录；
+// 轮询上限 30 分钟，超时按失败「批次超时未回写」处理。定时器 unref，不阻塞进程退出。
+const BATCH_POLL_INTERVAL_MS = 3000;
+const BATCH_POLL_TIMEOUT_MS = 30 * 60 * 1000;
+
+function startBatchResultPoll(executionRowId: string, batchId: string, startedAt: string): void {
+  if (!batchId) return;
+  const deadline = Date.now() + BATCH_POLL_TIMEOUT_MS;
+  const poll = () => {
+    const timer = setTimeout(() => {
+      try {
+        const db = getDb();
+        const batch = db.prepare("SELECT status FROM ui_batch_executions WHERE id=?").get(batchId) as Row | undefined;
+        const statusNum = Number(batch?.status ?? 0);
+        const finished = statusNum === 2 || statusNum === 3 || statusNum === 4;
+        if (!finished && Date.now() < deadline) { poll(); return; }
+        const timedOut = !finished;
+        const finalStatus = !timedOut && statusNum === 2 ? "success" : "failed";
+        const finishedAt = now();
+        // FIX-A8：回写终态时补 duration = finished_at - started_at（毫秒）
+        const durationMs = Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt));
+        const row = db.prepare("SELECT log FROM task_executions WHERE id=?").get(executionRowId) as Row | undefined;
+        const extra = timedOut
+          ? `${stamp()} 批次超时未回写（轮询超过 30 分钟）`
+          : `${stamp()} 批次执行完成: batch_status=${statusNum}`;
+        db.prepare("UPDATE task_executions SET status=?, test_status=?, finished_at=?, duration=?, log=?, error_message=? WHERE id=?")
+          .run(
+            finalStatus, finalStatus, finishedAt, String(durationMs),
+            [String(row?.log || ""), extra].filter(Boolean).join("\n"),
+            timedOut ? "批次超时未回写" : "",
+            executionRowId,
+          );
+      } catch { /* 单次轮询异常忽略，下一轮重试 */ }
+    }, BATCH_POLL_INTERVAL_MS);
+    timer.unref?.();
+  };
+  poll();
+}
+
+/** 真实执行：按 module 分派，写执行记录；retryIndex 为本次执行链内的重试序号（FIX-A6） */
+export async function executeScheduledTask(taskId: string, triggerType: string, retryIndex = 0): Promise<{ status: string; executionId?: string }> {
   const db = getDb();
   const task = db.prepare("SELECT * FROM scheduled_tasks WHERE id=?").get(taskId) as Row | undefined;
   if (!task) return { status: "error" };
@@ -154,12 +214,12 @@ export async function executeScheduledTask(taskId: string, triggerType: string):
   const execution = createExecution(db, task, triggerType);
   db.prepare("UPDATE scheduled_tasks SET last_run_at=? WHERE id=?").run(now(), taskId);
   const logLines: string[] = [];
-  const stamp = () => `[${now()}]`;
   logLines.push(`${stamp()} 开始执行任务: ${task.name}`);
   logLines.push(`${stamp()} 模块: ${task.module === "ui_automation" ? "UI 自动化" : "接口任务套件"}`);
 
   try {
     let pendingResult = false;
+    let suiteFailed = false;
     if (String(task.module) === "ui_automation") {
       const caseIds = parseJson<string[]>(task.ui_testcase_ids, []);
       if (!caseIds.length) throw new Error("未关联任何 UI 自动化用例");
@@ -173,8 +233,14 @@ export async function executeScheduledTask(taskId: string, triggerType: string):
       });
       const body = await resp.json() as any;
       if (!resp.ok) throw new Error(body?.error || "触发批量执行失败");
-      db.prepare("UPDATE task_executions SET batch_id=? WHERE id=?").run(String(body.batchId || ""), execution.id);
-      logLines.push(`${stamp()} 批量执行已触发: batch_id=${body.batchId}`);
+      const batchId = String(body?.batchId || "");
+      // FIX-A2：没有 batchId 就无法轮询回写，直接按失败处理，避免留下永久 running 的僵尸记录
+      if (!batchId) throw new Error("触发批量执行未返回 batchId");
+      db.prepare("UPDATE task_executions SET batch_id=? WHERE id=?").run(batchId, execution.id);
+      logLines.push(`${stamp()} 批量执行已触发: batch_id=${batchId}`);
+      // FIX-A2：批次异步执行、无完成回调，启动轮询在批次终态（成功/失败/超时）后回写执行记录，
+      // 避免 task_executions 永远停留在 running
+      startBatchResultPoll(execution.id, batchId, execution.startedAt);
       pendingResult = true;
     } else {
       const suiteId = String(task.test_suite_id || "");
@@ -184,38 +250,46 @@ export async function executeScheduledTask(taskId: string, triggerType: string):
       const port = process.env.PORT || "3001";
       const resp = await fetch(`http://127.0.0.1:${port}/api/autotest/api/task-suites/${suiteId}/run`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId: task.project_id, environmentId: "" }),
+        // FIX-A3：定时执行带上任务配置的执行环境（environment_id 列），不再恒为空
+        body: JSON.stringify({ projectId: task.project_id, environmentId: String(task.environment_id || "") }),
       });
       const body = await resp.json() as any;
       if (!resp.ok) throw new Error(body?.error || "触发套件执行失败");
+      // FIX-A1：以接口返回的 body.status 为准写 test_status，不再无条件按成功处理
+      suiteFailed = String(body.status) === "failed";
       db.prepare("UPDATE task_executions SET suite_execution_id=?, report_id=?, test_status=? WHERE id=?")
-        .run(String(body.executionId || ""), String(body.reportId || ""), body.status === "failed" ? "failed" : "success", execution.id);
+        .run(String(body.executionId || ""), String(body.reportId || ""), suiteFailed ? "failed" : "success", execution.id);
       logLines.push(`${stamp()} 套件执行完成: status=${body.status}`);
       pendingResult = false;
     }
 
-    const finalStatus = pendingResult ? "running" : "success";
-    const testStatus = pendingResult ? "pending" : "success";
-    db.prepare("UPDATE task_executions SET status=?, test_status=?, log=?, finished_at=? WHERE id=?")
-      .run(finalStatus, testStatus, logLines.join("\n"), pendingResult ? "" : now(), execution.id);
+    const finalStatus = pendingResult ? "running" : suiteFailed ? "failed" : "success";
+    const testStatus = pendingResult ? "pending" : suiteFailed ? "failed" : "success";
+    const finishedAt = now();
+    // FIX-A8：写终态时补 duration = finished_at - started_at（毫秒；started_at 为 ISO 字符串）
+    const durationMs = Math.max(0, Date.parse(finishedAt) - Date.parse(execution.startedAt));
+    db.prepare("UPDATE task_executions SET status=?, test_status=?, log=?, finished_at=?, duration=? WHERE id=?")
+      .run(finalStatus, testStatus, logLines.join("\n"), pendingResult ? "" : finishedAt, pendingResult ? "" : String(durationMs), execution.id);
     return { status: "success", executionId: execution.executionId };
   } catch (err: any) {
     const message = err?.message || String(err);
     logLines.push(`${stamp()} 执行失败: ${message}`);
-    db.prepare("UPDATE task_executions SET status='failed', test_status='failed', log=?, error_message=?, finished_at=? WHERE id=?")
-      .run(logLines.join("\n"), message, now(), execution.id);
-    // 失败重试
-    if (task.retry_enabled) {
-      const retries = Number(task.retry_count) || 3;
+    // FIX-A6：重试判定改为「本次执行链内的重试序号 retryIndex」（历史失败数统计已删除，成功即天然停止）；
+    // 手动 run-now（triggerType=manual）不自动重试
+    const retries = Number(task.retry_count) || 3;
+    const willRetry = !!task.retry_enabled && triggerType !== "manual" && retryIndex < retries;
+    if (willRetry) {
       const interval = Number(task.retry_interval) || 2;
-      const attempt = Number(db.prepare("SELECT COUNT(*) AS n FROM task_executions WHERE task_id=? AND trigger_type=? AND status='failed'").get(taskId, triggerType)?.n || 0);
-      if (attempt < retries) {
-        const delay = interval * 60 * 1000;
-        const timer = setTimeout(() => { void executeScheduledTask(taskId, triggerType); }, delay);
-        timer.unref?.();
-        logLines.push(`${stamp()} 将在 ${interval} 分钟后重试（第 ${attempt + 1}/${retries} 次）`);
-      }
+      // FIX-A7：重试日志先入 logLines 再写库，保证「将在 X 分钟后重试」落到执行日志里
+      logLines.push(`${stamp()} 将在 ${interval} 分钟后重试（第 ${retryIndex + 1}/${retries} 次）`);
+      const timer = setTimeout(() => { void executeScheduledTask(taskId, triggerType, retryIndex + 1); }, interval * 60 * 1000);
+      timer.unref?.();
     }
+    const finishedAt = now();
+    // FIX-A8：失败终态同样补 duration（毫秒）
+    const durationMs = Math.max(0, Date.parse(finishedAt) - Date.parse(execution.startedAt));
+    db.prepare("UPDATE task_executions SET status='failed', test_status='failed', log=?, error_message=?, finished_at=?, duration=? WHERE id=?")
+      .run(logLines.join("\n"), message, finishedAt, String(durationMs), execution.id);
     return { status: "failed", executionId: execution.executionId };
   }
 }

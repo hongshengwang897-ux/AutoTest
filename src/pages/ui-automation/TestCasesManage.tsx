@@ -1,17 +1,41 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Pencil, Trash2, RefreshCw, Play } from "lucide-react";
 import { autotestService } from "@/api/services";
-import type { UiTestcase, UiPageSteps } from "@/types/autotest";
+import type { UiTestcase, UiPageSteps, UiEnvConfig } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
 import { toast } from "@/components/ui/Toast";
 import { Field, TextInput, TextArea, Select, Button, PageHeader } from "@/components/ui/Form";
 
+// FIX-C1: 任意字段值渲染进表格/文本前的守卫——null/undefined → 空串，对象 → JSON.stringify，
+// 其余 → String()，避免后端把 detail 透传成对象时触发「Objects are not valid as a React child」整页崩溃
+const renderScalar = (v: unknown): string => {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "object") {
+    try { return JSON.stringify(v); } catch { return String(v); }
+  }
+  return String(v);
+};
+
+// FIX-C1: 表单回显用——对象字段（如 caseData 被 JSON 展开后是对象）转成可编辑的 JSON 字符串
+const toFormText = (v: unknown, fallback = ""): string => {
+  if (v === null || v === undefined || v === "") return fallback;
+  if (typeof v === "object") {
+    try { return JSON.stringify(v, null, 2); } catch { return fallback; }
+  }
+  return String(v);
+};
+
 /** 测试用例管理 — 用例列表 + 引用步骤（case step）+ 运行（AutoTest 模式） */
-export default function TestCasesManage({ projectId }: { projectId: string }) {
+export default function TestCasesManage({ projectId, onGoExecutions }: {
+  projectId: string;
+  /** FIX-C4: 运行提交成功后由父组件切到「执行记录」页签 */
+  onGoExecutions?: () => void;
+}) {
   const [cases, setCases] = useState<UiTestcase[]>([]);
   const [pageSteps, setPageSteps] = useState<UiPageSteps[]>([]);
+  const [envConfigs, setEnvConfigs] = useState<UiEnvConfig[]>([]); // FIX-C3: 环境配置下拉数据源
   const [selectedId, setSelectedId] = useState("");
   const [steps, setSteps] = useState<any[]>([]);
   const [editing, setEditing] = useState<any | null>(null);
@@ -29,25 +53,32 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     const res = await autotestService.uiPageSteps.list({ projectId });
     if (res.ok) setPageSteps(res.data?.items || []);
   };
+  // FIX-C3: 加载环境配置列表，供用例表单「环境配置」下拉选择
+  const loadEnvConfigs = async () => {
+    const res = await autotestService.uiEnvConfigs.list({ projectId });
+    if (res.ok) setEnvConfigs(res.data?.items || []);
+  };
   const loadSteps = useCallback(async () => {
     if (!selectedId) { setSteps([]); return; }
     const res = await autotestService.uiCaseStepDetails.list({ projectId, testCaseId: selectedId });
     if (res.ok) setSteps(res.data?.items || []);
   }, [projectId, selectedId]);
 
-  useEffect(() => { void loadCases(); void loadPageSteps(); }, [projectId]);
+  useEffect(() => { void loadCases(); void loadPageSteps(); void loadEnvConfigs(); }, [projectId]); // FIX-C3: 一并加载环境配置
   useEffect(() => { void loadSteps(); }, [loadSteps]);
 
   const openNew = () => {
     setEditing(null);
     setFormKind("case");
-    setForm({ name: "", description: "", level: "P2", status: "draft", moduleId: "" });
+    // FIX-C3: 表单带上 envConfigId（默认空 = 不绑定环境）
+    setForm({ name: "", description: "", level: "P2", status: "draft", moduleId: "", envConfigId: "" });
     setShowForm(true);
   };
   const openEdit = (row: UiTestcase) => {
     setEditing(row);
     setFormKind("case");
-    setForm({ name: row.name, description: row.description || "", level: row.level || "P2", status: row.status || "draft", moduleId: row.moduleId || "" });
+    // FIX-C3: 编辑回显 envConfigId；FIX-C1: 描述字段做对象守卫
+    setForm({ name: row.name, description: toFormText(row.description), level: row.level || "P2", status: row.status || "draft", moduleId: row.moduleId || "", envConfigId: row.envConfigId || "" });
     setShowForm(true);
   };
   const saveCase = async () => {
@@ -81,7 +112,8 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
   const openEditStep = (row: any) => {
     setEditing(row);
     setFormKind("step");
-    setForm({ pageStepId: row.pageStepId || "", caseData: row.caseData || "{}", errorRetry: Number(row.errorRetry) || 0, caseSort: Number(row.caseSort) || 0 });
+    // FIX-C1: caseData 可能被后端 JSON 展开成对象，回显前统一转字符串，避免 textarea 值为对象
+    setForm({ pageStepId: row.pageStepId || "", caseData: toFormText(row.caseData, "{}"), errorRetry: Number(row.errorRetry) || 0, caseSort: Number(row.caseSort) || 0 });
     setShowForm(true);
   };
   const saveStep = async () => {
@@ -108,7 +140,11 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
     try {
       const selectedCase = cases.find((c) => c.id === selectedId);
       const res = await autotestService.runUiTestcase(selectedId, projectId, selectedCase?.envConfigId || undefined);
-      if (res.ok) toast.success(`已提交执行，executionId=${res.data?.executionId}`);
+      // FIX-C4: 执行为后台异步，只给「已提交」的反馈并自动跳到执行记录页签，避免用户盯着 executionId 以为已跑完
+      if (res.ok) {
+        toast.success("已提交执行，可在执行记录页查看");
+        onGoExecutions?.();
+      }
       else toast.error(res.error || "运行失败");
     } finally {
       setRunning(false);
@@ -160,9 +196,14 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
             { key: "caseSort", title: "排序", render: (r) => Number(r.caseSort) || 0 },
             { key: "pageStepId", title: "页面步骤", render: (r) => <Tag color="blue">{pageStepName(r.pageStepId)}</Tag> },
             { key: "errorRetry", title: "errorRetry", render: (r) => <Tag color="orange">{Number(r.errorRetry) || 0}</Tag> },
-            { key: "caseData", title: "caseData", render: (r) => r.caseData
-              ? <span title={r.caseData} className="block max-w-xs truncate font-mono text-accent">{r.caseData}</span>
-              : <span className="text-text-tertiary">-</span> },
+            { key: "caseData", title: "caseData", render: (r) => {
+              // FIX-C1: caseData 可能是对象（后端 JSON 字段自动展开），一律先守卫成字符串再渲染，
+              // 否则 React 收到 object child 直接崩溃（ErrorBoundary 白屏）
+              const text = renderScalar(r.caseData);
+              return text
+                ? <span title={text} className="block max-w-xs truncate font-mono text-accent">{text}</span>
+                : <span className="text-text-tertiary">-</span>;
+            } },
           ]}
           rows={steps}
           loading={false}
@@ -203,6 +244,13 @@ export default function TestCasesManage({ projectId }: { projectId: string }) {
               </Field>
               <Field label="状态"><TextInput value={form.status || ""} onChange={(e) => setForm({ ...form, status: e.target.value })} /></Field>
             </div>
+            {/* FIX-C3: 用例绑定环境配置（选填，写入 env_config_id；执行时用例自身 envConfigId 生效） */}
+            <Field label="环境配置" hint="执行时使用的环境（baseUrl/登录态），留空则不绑定">
+              <Select value={form.envConfigId || ""} onChange={(e) => setForm({ ...form, envConfigId: e.target.value })}>
+                <option value="">（不绑定）</option>
+                {envConfigs.map((e) => <option key={e.id} value={e.id}>{e.name}{e.baseUrl ? `（${e.baseUrl}）` : ""}</option>)}
+              </Select>
+            </Field>
             <Field label="描述"><TextArea rows={3} value={form.description || ""} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
           </div>
         ) : (

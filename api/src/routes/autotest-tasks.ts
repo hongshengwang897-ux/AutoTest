@@ -5,7 +5,16 @@
 import type { DatabaseSync } from "node:sqlite";
 import { createId, now } from "../data/db-util.js";
 import { runApiTest, type ApiTestDefinition, type ApiAssertion } from "../api-test-runner.js";
+// FIX-B10 套件执行终态推送告警：复用 alert-delivery（与 api-collection-runner 同一通道/签名）
+import { deliverExecutionAlerts } from "../alert-delivery.js";
 import { createCaseStore } from "./autotest-cases.js";
+
+/** 安全触发 fire-and-forget 异步任务：任何异常只记日志，避免 unhandledRejection 崩溃进程（与 api-collection-runner 同模式） */
+function safeVoid(promise: Promise<unknown>, label: string): void {
+  promise.catch((error) => {
+    console.error(`[${label}]`, error instanceof Error ? (error.stack || error.message) : error);
+  });
+}
 
 /** 把 AutoTest 步骤快照 interface_data 转为既有 runner 的 ApiTestDefinition */
 export function toApiTestDefinition(step: { name?: string; interfaceData?: any }): ApiTestDefinition {
@@ -121,6 +130,25 @@ function listSuites(db: DatabaseSync, projectId: string) {
 }
 
 function addSuiteCase(db: DatabaseSync, projectId: string, suiteId: string, caseType: "scenario" | "interface", caseId: string) {
+  // FIX-B11 服务端拦截：用例必须存在且属于同项目。
+  // 抛出的错误带 status=400，由 Express 全局错误中间件（index.ts）按 400 + { error: message } 返回
+  const caseTable = caseType === "scenario" ? "api_testcases" : "api_interface_cases";
+  const exists = db.prepare(`SELECT id FROM ${caseTable} WHERE id=? AND project_id=?`).get(caseId, projectId);
+  if (!exists) {
+    const err = new Error("用例不存在") as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
+  // FIX-B11 防重复：同套件下同类型同 caseId 只允许一条关联，重复添加返回 400「该用例已在套件中」
+  const caseColumn = caseType === "scenario" ? "testcase_id" : "interface_case_id";
+  const dup = db.prepare(
+    `SELECT COUNT(*) AS n FROM api_task_suite_cases WHERE suite_id=? AND project_id=? AND case_type=? AND ${caseColumn}=?`,
+  ).get(suiteId, projectId, caseType, caseId) as { n: number };
+  if (dup.n > 0) {
+    const err = new Error("该用例已在套件中") as Error & { status?: number };
+    err.status = 400;
+    throw err;
+  }
   const count = (db.prepare("SELECT COUNT(*) AS n FROM api_task_suite_cases WHERE suite_id=?").get(suiteId) as { n: number }).n;
   const id = insert(db, "api_task_suite_cases", {
     project_id: projectId, suite_id: suiteId, case_type: caseType,
@@ -149,14 +177,28 @@ async function runSuite(db: DatabaseSync, projectId: string, suiteId: string, en
   });
   let passed = 0, failed = 0, errored = 0;
   const details: any[] = [];
+  // FIX-B9 组装出的可执行步骤总数：全部用例步骤为空（无任何可执行步骤）时终态不记 success
+  let assembledSteps = 0;
+  // FIX-B2 跨步骤变量池：上一步提取的变量带入下一步（步骤自带变量优先级更高）
+  let carriedVars: Record<string, string> = {};
 
   for (const sc of suiteCases) {
     const steps = sc.caseType === "scenario"
       ? caseStore.listScenarioSteps(projectId, sc.testcaseId)
       : caseStore.listInterfaceSteps(projectId, sc.interfaceCaseId);
+    assembledSteps += steps.length;
     for (const step of steps) {
       const def = toApiTestDefinition(step);
-      def.environmentId = environmentId;
+      // FIX-B2 非空 id 选择说明：已读 api-test-runner.ts runExtractions（约 325-328 行）确认，
+      // case 作用域写回会先 get("api_cases", caseId)，查不到该行就 continue——
+      // "suite-step-*" 不会命中 api_cases 行，写回安全跳过、不会产生额外落库污染；
+      // 因此按方案一设置非空 id（同时让 api_executions 的 case_id 可溯源到具体步骤）。
+      // 跨步骤变量实际传递不依赖写回，由下方 carriedVars 直接消费返回的提取结果完成。
+      def.id = `suite-step-${step.id}`;
+      // FIX-B2 下一步构造 def 时：步骤自带变量优先，其次上一步提取的变量
+      def.variables = { ...carriedVars, ...(def.variables || {}) };
+      // FIX-B3 套件绑定环境只作兜底：不再无条件覆盖步骤自带环境
+      def.environmentId = environmentId || def.environmentId || "";
       let result: any;
       try {
         result = await runApiTest(def);
@@ -168,15 +210,20 @@ async function runSuite(db: DatabaseSync, projectId: string, suiteId: string, en
       insert(db, "api_task_case_results", {
         project_id: projectId, execution_id: executionId, case_type: sc.caseType,
         case_id: sc.caseType === "scenario" ? sc.testcaseId : sc.interfaceCaseId,
-        status, start_time: now(), end_time: now(), error_message: result.errorMessage || "",
+        status, start_time: now(), end_time: now(),
+        error_message: result.errorMessage ?? result.error_message ?? "", // FIX-B1 两种键名兼容读取
       });
+      // FIX-B1 runApiTest 返回 snake_case（response_body/status_code/assertion_results/extracted_variables/
+      // error_message），组装明细按两种键名兼容读取，否则全部 undefined 导致报告明细恒空
       details.push({
         stepId: step.id, stepName: step.name, status,
         request: { method: def.method, url: def.url, headers: def.headers, body: def.body },
-        response: { body: result.responseBody || "", statusCode: result.statusCode ?? null },
-        validators: result.assertionResults || [],
-        extractedVariables: result.extractedVariables || {},
+        response: { body: result.response_body ?? "", statusCode: result.statusCode ?? result.status_code ?? null },
+        validators: result.assertionResults ?? result.assertion_results ?? [],
+        extractedVariables: result.extractedVariables ?? result.extracted_variables ?? {},
       });
+      // FIX-B2 每步执行后把提取到的变量并入变量池，供下一步渲染请求/断言
+      carriedVars = { ...carriedVars, ...(result.extractedVariables ?? result.extracted_variables ?? {}) };
       if (shouldStop(!!suite.fail_fast, status)) break;
     }
     if (suite.fail_fast && (failed > 0 || errored > 0)) break;
@@ -185,12 +232,18 @@ async function runSuite(db: DatabaseSync, projectId: string, suiteId: string, en
   const endedAt = now();
   const startedAt = db.prepare("SELECT start_time FROM api_task_executions WHERE id=?").get(executionId) as { start_time?: string } | undefined;
   const duration = startedAt?.start_time ? Math.max(0, Date.parse(endedAt) - Date.parse(String(startedAt.start_time))) : 0;
+  // FIX-B9 空套件（全部用例步骤为空）时终态记 failed，不再记 success，并写明原因
+  const emptySuite = assembledSteps === 0;
+  const emptyMessage = "套件内没有可执行步骤（用例可能已被删除）";
+  const finalStatus = failed + errored > 0 || emptySuite ? "failed" : "success";
   db.prepare("UPDATE api_task_executions SET status=?, success_count=?, fail_count=?, error_count=?, end_time=? WHERE id=?")
-    .run(failed + errored > 0 ? "failed" : "success", passed, failed, errored, endedAt, executionId);
+    .run(finalStatus, passed, failed, errored, endedAt, executionId);
+  const summary: Record<string, unknown> = { executionId, suiteId };
+  if (emptySuite) summary.message = emptyMessage; // FIX-B9 空套件原因写入报告汇总
   const reportId = insert(db, "api_reports", {
-    project_id: projectId, name: suite.name, status: failed + errored > 0 ? "failed" : "success",
+    project_id: projectId, name: suite.name, status: finalStatus,
     total_count: passed + failed + errored, passed_count: passed, failed_count: failed + errored,
-    duration, start_time: String(startedAt?.start_time || endedAt), summary: JSON.stringify({ executionId, suiteId }),
+    duration, start_time: String(startedAt?.start_time || endedAt), summary: JSON.stringify(summary),
   });
   for (const d of details) {
     insert(db, "api_report_details", {
@@ -199,7 +252,25 @@ async function runSuite(db: DatabaseSync, projectId: string, suiteId: string, en
       validators: JSON.stringify(d.validators), extracted_variables: JSON.stringify(d.extractedVariables),
     });
   }
-  return { executionId, reportId, status: failed + errored > 0 ? "failed" : "success", total: passed + failed + errored, passed, failed: failed + errored };
+  // FIX-B10 套件终态推送执行告警（module=api）：counts 传总用例/通过/失败，耗时与报告 id 放入说明文案；
+  // 无失败且用户未勾选 completed 级别时由 deliverExecutionAlerts 内部自然过滤，照实传即可
+  safeVoid(deliverExecutionAlerts(
+    "api",
+    suite.name,
+    finalStatus,
+    emptySuite
+      ? emptyMessage
+      : finalStatus === "failed"
+        ? `失败 ${failed + errored} 步，耗时 ${duration}ms，报告 ${reportId}`
+        : `耗时 ${duration}ms，报告 ${reportId}`,
+    { total: passed + failed + errored, pass: passed, fail: failed + errored },
+  ), "Alert");
+  return {
+    executionId, reportId, status: finalStatus,
+    total: passed + failed + errored, passed, failed: failed + errored,
+    // FIX-B9 空套件时随返回值带出 message/error 说明，供前端提示
+    ...(emptySuite ? { message: emptyMessage, error: emptyMessage } : {}),
+  };
 }
 
 // ── 报告 ──

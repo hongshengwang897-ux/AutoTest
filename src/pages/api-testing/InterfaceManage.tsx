@@ -132,6 +132,11 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
     setShowForm(true);
   };
   const save = async () => {
+    // FIX-B7 空表单校验：名称、URL 必填（trim 后非空），不满足时提示且不提交；
+    // type=sql 时 URL 可空（SQL 接口用 sql 字段，弹窗中本就不渲染 URL 输入）
+    const name = String(form.name ?? "").trim();
+    const url = String(form.url ?? "").trim();
+    if (!name || (form.type !== "sql" && !url)) { toast.error("名称与 URL 为必填"); return; }
     try {
       const payload = {
         ...form, projectId, moduleId: form.moduleId || selectedModuleId,

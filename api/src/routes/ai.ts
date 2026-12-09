@@ -623,7 +623,7 @@ ${loginNote}${bizNote}
 async function generateCasesForOneInterface(
   projectId: string, iface: any, scopes: string[], loginView: any | null,
   businessDescription: string, config: any, system: string, store: ReturnType<typeof createCaseStore>,
-): Promise<Array<{ id: string; name: string; interfaceName: string }>> {
+): Promise<{ cases: Array<{ id: string; name: string; interfaceName: string }>; tokensUsed: number }> {
   const parseIface = (raw: any, fb: any) => {
     if (raw === undefined || raw === null || raw === "") return fb;
     if (typeof raw !== "string") return raw;
@@ -641,11 +641,14 @@ async function generateCasesForOneInterface(
 
   const completion = await chatComplete(config, buildChatMessages(system, [], userPrompt));
   recordTokenUsage(projectId, config, "", "api_case_batch_gen", { totalTokens: completion.tokensUsed });
+  // FIX-P2-TOKENS：累计 token 用量（此前批量生成响应 tokensUsed 恒为 0）
+  let tokensUsed = completion.tokensUsed || 0;
   // 免费模型对复杂提示偶发输出不可解析，解析失败重试一次
   let parsed = parseModelJson(completion.content);
   if (!parsed || !Array.isArray(parsed?.cases) || !parsed.cases.length) {
     const retry = await chatComplete(config, buildChatMessages(system, [], `${userPrompt}\n\n【重要】上一次输出无法解析。请严格只输出一个 JSON 对象，不要任何其他文字或 markdown 代码块。`));
     tokensUsedRetryRecord(projectId, config, retry.tokensUsed);
+    tokensUsed += retry.tokensUsed || 0;
     parsed = parseModelJson(retry.content);
   }
   const cases = Array.isArray(parsed?.cases) ? parsed.cases : [];
@@ -666,7 +669,7 @@ async function generateCasesForOneInterface(
     });
     createdCases.push({ id: created.id, name: created.name, interfaceName: String(iface.name) });
   }
-  return createdCases;
+  return { cases: createdCases, tokensUsed };
 }
 
 /** 重试请求的 token 记录 */
@@ -716,8 +719,9 @@ router.post("/generate/api-cases-batch", async (req, res) => {
 
     for (const iface of interfaces) {
       try {
-        const created = await generateCasesForOneInterface(projectId, iface, scopes, loginView, businessDescription, config, system, store);
-        createdCases.push(...created);
+        const out = await generateCasesForOneInterface(projectId, iface, scopes, loginView, businessDescription, config, system, store);
+        createdCases.push(...out.cases);
+        tokensUsed += out.tokensUsed;
       } catch (err: any) {
         failures.push({ interfaceName: String(iface.name), error: err?.message || "生成失败" });
       }

@@ -150,9 +150,9 @@ export interface AppiumSessionOptions {
 
 /**
  * 创建 Appium 会话（POST /session）。
- * 返回 sessionId；失败时抛出带响应的错误。
+ * 返回 sessionId 与屏幕尺寸；失败时抛出带响应的错误。
  */
-async function createSession(opts: AppiumSessionOptions): Promise<string> {
+async function createSession(opts: AppiumSessionOptions): Promise<{ sessionId: string; screenWidth: number; screenHeight: number }> {
   const base = opts.serverUrl.replace(/\/+$/, "");
   const caps: Record<string, any> = {
     platformName: opts.platformName || "Android",
@@ -187,7 +187,11 @@ async function createSession(opts: AppiumSessionOptions): Promise<string> {
     }
     const sessionId = body?.value?.sessionId || body?.sessionId || body?.value?.session_id;
     if (!sessionId) throw new Error("Appium 返回中没有 sessionId");
-    return String(sessionId);
+    // FIX-C6: 会话能力里可能带 deviceScreenSize（如 "1080x2400"），作为滑动无坐标时的回退依据
+    const sessionCaps = body?.value?.capabilities || {};
+    const screenSize = String(sessionCaps.deviceScreenSize || sessionCaps.screenSize || "");
+    const [sw, sh] = screenSize.split("x").map((n: string) => Number(n) || 0);
+    return { sessionId: String(sessionId), screenWidth: sw || 0, screenHeight: sh || 0 };
   } finally {
     clearTimeout(timer);
   }
@@ -246,9 +250,52 @@ async function getText(base: string, sessionId: string, elementId: string): Prom
   return String(await appiumRequest(base, sessionId, "GET", `/element/${elementId}/text`, undefined, 15000) ?? "");
 }
 
+/** FIX-C6: 滑动坐标（W3C pointer 序列用） */
+export interface SwipeCoords { x1: number; y1: number; x2: number; y2: number; duration?: number }
+
+/**
+ * FIX-C6: 从步骤参数解析滑动坐标。
+ * 兼容两种载体（步骤表没有独立坐标列）：
+ * - JSON：{"x1":..,"y1":..,"x2":..,"y2":..,"duration":..} 或 startX/startY/endX/endY
+ * - 逗号/分号/空格串："x1,y1,x2,y2[,duration]"
+ * 依次尝试 text、locatorValue；解析不到返回 null（由调用方回退或报错）。
+ */
+export function parseSwipeCoords(step: AppStepDraft): SwipeCoords | null {
+  const sources = [String(step.text || ""), String(step.locatorValue || "")];
+  for (const raw of sources) {
+    const s = raw.trim();
+    if (!s) continue;
+    try {
+      const parsed = JSON.parse(s);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const o = parsed as Record<string, any>;
+        const x1 = Number(o.x1 ?? o.startX), y1 = Number(o.y1 ?? o.startY);
+        const x2 = Number(o.x2 ?? o.endX), y2 = Number(o.y2 ?? o.endY);
+        const duration = Number(o.duration);
+        if ([x1, y1, x2, y2].every(Number.isFinite)) {
+          return { x1, y1, x2, y2, duration: Number.isFinite(duration) && duration > 0 ? duration : undefined };
+        }
+      }
+    } catch { /* 非 JSON：继续按分隔串解析 */ }
+    const nums = s.split(/[,;，；\s]+/).map((t) => Number(t.trim())).filter((n) => Number.isFinite(n));
+    if (nums.length >= 4) {
+      return { x1: nums[0], y1: nums[1], x2: nums[2], y2: nums[3], duration: nums[4] > 0 ? nums[4] : undefined };
+    }
+  }
+  return null;
+}
+
+/** FIX-C7/C6: 步骤执行上下文——应用包名（launch/close）与屏幕尺寸（swipe 回退） */
+interface StepExecContext {
+  appPackage: string;
+  appActivity: string;
+  screenWidth: number;
+  screenHeight: number;
+}
+
 /** 执行单个动作；返回该步骤的结果 */
 async function runStep(
-  base: string, sessionId: string, step: AppStepDraft, order: number, stepId: string
+  base: string, sessionId: string, step: AppStepDraft, order: number, stepId: string, ctx: StepExecContext
 ): Promise<StepResult> {
   const started = Date.now();
   const action = String(step.action || "").trim() as AppAction;
@@ -259,12 +306,23 @@ async function runStep(
   try {
     switch (action) {
       case "launch_app": {
-        await appiumRequest(base, sessionId, "POST", "/appium/device/launch_app", {});
-        return { ...baseResult, status: "success", message: "应用已启动", duration: Date.now() - started };
+        // FIX-C7: 原实现 POST 空 body（Appium 无法据此启动任何应用）；改为带 appId（包名）+ 可选 appActivity。
+        // 应用未加载（用例未绑定 app / app 查询失败）时返回 error，绝不假成功。
+        if (!ctx.appPackage) {
+          return { ...baseResult, status: "error", message: "应用未加载（未绑定被测应用或应用不存在），无法启动应用", duration: Date.now() - started };
+        }
+        const launchBody: Record<string, any> = { appId: ctx.appPackage };
+        if (ctx.appActivity) launchBody.appActivity = ctx.appActivity;
+        await appiumRequest(base, sessionId, "POST", "/appium/device/launch_app", launchBody);
+        return { ...baseResult, status: "success", message: `应用已启动（${ctx.appPackage}）`, duration: Date.now() - started };
       }
       case "close_app": {
-        await appiumRequest(base, sessionId, "POST", "/appium/device/terminate_app", {});
-        return { ...baseResult, status: "success", message: "应用已关闭", duration: Date.now() - started };
+        // FIX-C7: 同上，terminate_app 必须带 appId 才能终止指定应用
+        if (!ctx.appPackage) {
+          return { ...baseResult, status: "error", message: "应用未加载（未绑定被测应用或应用不存在），无法关闭应用", duration: Date.now() - started };
+        }
+        await appiumRequest(base, sessionId, "POST", "/appium/device/terminate_app", { appId: ctx.appPackage });
+        return { ...baseResult, status: "success", message: `应用已关闭（${ctx.appPackage}）`, duration: Date.now() - started };
       }
       case "back": {
         await appiumRequest(base, sessionId, "POST", "/back", {});
@@ -282,12 +340,38 @@ async function runStep(
         };
       }
       case "swipe": {
-        await appiumRequest(base, sessionId, "POST", "/touch/perform", {
+        // FIX-C6: 原实现固定 (0,0) 的假 press，永远“滑动成功”。这里走真实 W3C actions：
+        // pointerMove(viewport) → pointerDown → pointerMove → pointerUp；
+        // 无坐标时按屏幕尺寸做中央竖向滑动，屏幕信息也没有则报错（绝不假成功）。
+        const coords = parseSwipeCoords(step);
+        let { x1, y1, x2, y2 } = { x1: 0, y1: 0, x2: 0, y2: 0 };
+        let duration = 600;
+        if (coords) {
+          ({ x1, y1, x2, y2 } = coords);
+          if (coords.duration) duration = coords.duration;
+        } else if (ctx.screenWidth > 0 && ctx.screenHeight > 0) {
+          const cx = Math.round(ctx.screenWidth / 2);
+          x1 = cx; x2 = cx;
+          y1 = Math.round(ctx.screenHeight * 0.75);
+          y2 = Math.round(ctx.screenHeight * 0.25);
+        } else {
+          return { ...baseResult, status: "error", message: "缺少滑动坐标参数", duration: Date.now() - started };
+        }
+        const actionsBody = {
           actions: [{
-            action: "press", x: 0, y: 0,
+            type: "pointer",
+            id: "finger",
+            parameters: { pointerType: "touch" },
+            actions: [
+              { type: "pointerMove", duration: 0, origin: "viewport", x: x1, y: y1 },
+              { type: "pointerDown", button: 0 },
+              { type: "pointerMove", duration, origin: "viewport", x: x2, y: y2 },
+              { type: "pointerUp", button: 0 },
+            ],
           }],
-        });
-        return { ...baseResult, status: "success", message: "已滑动", duration: Date.now() - started };
+        };
+        await appiumRequest(base, sessionId, "POST", "/actions", actionsBody, 30000);
+        return { ...baseResult, status: "success", message: `已滑动 (${x1},${y1}) → (${x2},${y2})`, duration: Date.now() - started };
       }
       case "click": {
         const el = await findElement(base, sessionId, step.locatorStrategy, step.locatorValue, timeoutSec);
@@ -388,6 +472,13 @@ export async function runAppCase(
   const dryRun = opts.dryRun !== false;
   let sessionId = "";
   let base = "";
+  // FIX-C6/C7: 步骤执行上下文——应用包名/Activity 与屏幕尺寸（设备行优先，会话能力兜底）
+  const execCtx: StepExecContext = {
+    appPackage: app ? String(app.package_name || "") : "",
+    appActivity: app ? String(app.activity_name || "") : "",
+    screenWidth: Number(device?.screen_width) || 0,
+    screenHeight: Number(device?.screen_height) || 0,
+  };
 
   if (!dryRun) {
     if (!device) {
@@ -395,7 +486,7 @@ export async function runAppCase(
     }
     base = String(device.appium_server || "").trim() || `http://127.0.0.1:${Number(device.appium_port) || 4723}`;
     try {
-      sessionId = await createSession({
+      const session = await createSession({
         serverUrl: base,
         platformName: String(device.platform || "Android"),
         udid: String(device.udid || ""),
@@ -403,6 +494,10 @@ export async function runAppCase(
         appPackage: app ? String(app.package_name || "") : "",
         appActivity: app ? String(app.activity_name || "") : "",
       });
+      sessionId = session.sessionId;
+      // FIX-C6: 设备行没填屏幕尺寸时用会话能力里的 deviceScreenSize
+      if (!execCtx.screenWidth) execCtx.screenWidth = session.screenWidth;
+      if (!execCtx.screenHeight) execCtx.screenHeight = session.screenHeight;
       logLines.push(`[${now()}] Appium 会话已建立：${base} (udid=${device.udid || "-"})`);
     } catch (err: any) {
       errorMessage = String(err?.message || "创建 Appium 会话失败");
@@ -412,7 +507,7 @@ export async function runAppCase(
 
   if (sessionId) {
     for (let i = 0; i < rows.length; i++) {
-      const result = await runStep(base, sessionId, steps[i], i + 1, String(rows[i].id));
+      const result = await runStep(base, sessionId, steps[i], i + 1, String(rows[i].id), execCtx);
       stepResults.push(result);
       logLines.push(`[${now()}] 步骤 ${i + 1} ${result.action} -> ${result.status}: ${result.message}`);
       if (result.status === "failed" || result.status === "error") { failedCount++; break; }
@@ -427,7 +522,8 @@ export async function runAppCase(
       const status: StepResult["status"] = errors.length ? "failed" : draft.action === "assert" ? "skipped" : "success";
       const message = errors.length ? errors.join("；") : draft.action === "assert" ? "断言跳过（dry-run）" : "dry-run";
       stepResults.push({ stepId: String(rows[i].id), order: i + 1, action: draft.action, status, message, duration: 0 });
-      logLines.push(`[${now()}] 步骤 ${i + 1} ${draft.action} -> ${status}: ${message}`);
+      // FIX-C8: 每步日志显式标注 dry-run，避免被误读为真实执行
+      logLines.push(`[${now()}] [dry-run] 步骤 ${i + 1} ${draft.action} -> ${status}: ${message}`);
       if (status === "failed") { failedCount++; break; }
     }
   } else {
@@ -441,7 +537,9 @@ export async function runAppCase(
     failedCount = rows.length;
   }
 
-  const overall: StepResult["status"] = failedCount > 0 ? "failed" : "success";
+  // FIX-C8: dry-run 未真实连设备，不能记 success（会污染执行结果/通过率）；
+  // autotest-tables 不可改（无 dry_run 列），因此用 status="skipped" 标记演练记录，前端按「演练（未连设备）」展示
+  const overall: StepResult["status"] = failedCount > 0 ? "failed" : dryRun ? "skipped" : "success";
   const execution = execStore.create({
     projectId,
     batchId: opts.batchId || "",

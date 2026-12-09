@@ -156,6 +156,11 @@ export function markInterruptedExecutions(): void {
     "UPDATE ui_batch_executions SET status = 3, end_time = ?, duration = ? WHERE status = 1",
     ts, 0
   );
+  // FIX-A2：任务中心执行记录同样会因进程重启丢失批次轮询而残留 running，启动时兜底置失败
+  exec(
+    "UPDATE task_executions SET status = 'failed', test_status = 'failed', finished_at = ?, error_message = '服务重启，执行已中断' WHERE status IN ('pending', 'running')",
+    ts
+  );
   exec("UPDATE executions SET runner_token = '' WHERE runner_token IS NOT NULL AND runner_token != ''");
 }
 

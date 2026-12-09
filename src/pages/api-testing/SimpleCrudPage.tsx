@@ -74,6 +74,14 @@ export default function SimpleCrudPage<T extends { id: string }>({
     setSaving(true);
     try {
       const payload = { ...form, projectId };
+      // FIX-B8 数值字段空串按未填处理为 undefined；undefined 字段不提交（后端 compact 忽略 undefined，
+      // 更新时保持原值、新建时用默认值），避免 Number("")=0 覆盖原值
+      for (const f of fields) {
+        if (f.type === "number" && (payload[f.key] === "" || payload[f.key] === undefined)) payload[f.key] = undefined;
+      }
+      for (const k of Object.keys(payload)) {
+        if (payload[k] === undefined) delete payload[k];
+      }
       const res = editing ? await update(editing.id, payload, projectId) : await create(payload);
       if (!res.ok) { toast.error(res.error || "保存失败"); return; }
       toast.success(editing ? "已更新" : "已创建");
@@ -95,6 +103,13 @@ export default function SimpleCrudPage<T extends { id: string }>({
     title: c.label,
     render: c.render ? (row: T) => c.render!(row) : undefined,
   }));
+
+  /** FIX-B8 数值输入解析：空串/非法值返回 undefined（不再被 Number("") 隐式转成 0） */
+  const parseNumberInput = (raw: string): number | undefined => {
+    if (raw === "") return undefined;
+    const n = Number(raw);
+    return Number.isNaN(n) ? undefined : n;
+  };
 
   const renderField = (f: CrudField) => {
     if (f.type === "textarea") {
@@ -125,7 +140,7 @@ export default function SimpleCrudPage<T extends { id: string }>({
         <TextInput
           type={f.type === "number" ? "number" : "text"}
           value={form[f.key] ?? ""}
-          onChange={(e) => setForm({ ...form, [f.key]: f.type === "number" ? Number(e.target.value) : e.target.value })}
+          onChange={(e) => setForm({ ...form, [f.key]: f.type === "number" ? parseNumberInput(e.target.value) : e.target.value })}
           placeholder={f.placeholder}
         />
       </Field>

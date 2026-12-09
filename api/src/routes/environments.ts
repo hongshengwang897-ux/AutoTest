@@ -4,9 +4,41 @@ import { parsePostmanEnvironment } from "../postman-import.js";
 
 const router = Router();
 
+/** FIX-P1-SECRET：账号密码哨兵——GET 回传时替换为哨兵，PUT/POST 收到哨兵表示"保持原值" */
+const MASKED_SENTINEL = "__AUTOTEST_MASKED__";
+
 /** 安全解析 JSON 字符串，失败时回退默认值（DB 脏数据不应导致列表 500） */
 function safeJsonParse(text: string, fallback: unknown): any {
   try { return JSON.parse(text); } catch { return fallback; }
+}
+
+/** 脱敏：账号密码替换为哨兵（FIX-P1-SECRET：此前 GET 明文回传 accounts[].password） */
+function maskAccounts(accounts: any[]): any[] {
+  return (accounts || []).map((acc) => {
+    if (!acc || typeof acc !== "object") return acc;
+    const pwd = String(acc.password ?? "");
+    return { ...acc, password: pwd ? MASKED_SENTINEL : "" };
+  });
+}
+
+/** 还原：入参中的哨兵替换回已存密码（按 username/name 匹配，匹配不到回退同下标）。
+ *  FIX-P1-SECRET：与前端 buildSavePayload 的契约——哨兵值或**缺失 password 键**的账号都保持原密码，
+ *  避免前端"原样回传"或"省略键"把真实密码覆盖成哨兵/空。 */
+function restoreAccounts(incoming: any[], existingAccounts: any[]): any[] {
+  const olds = Array.isArray(existingAccounts) ? existingAccounts : [];
+  return (incoming || []).map((acc, idx) => {
+    if (!acc || typeof acc !== "object") return acc;
+    const hasPwd = acc.password !== undefined && acc.password !== null;
+    const isSentinel = hasPwd && String(acc.password) === MASKED_SENTINEL;
+    if (hasPwd && !isSentinel) return acc; // 新密码，直接用
+    if (!hasPwd) return { ...acc, password: olds[idx]?.password ?? "" }; // 缺失键 → 保持原密码
+    // 哨兵 → 按 username/name 匹配回原值，匹配不到回退同下标
+    const key = acc.username ?? acc.name;
+    const matched = key !== undefined
+      ? olds.find((old) => old && (old.username ?? old.name) === key)
+      : olds[idx];
+    return { ...acc, password: matched?.password ?? "" };
+  });
 }
 
 function toApi(row: Record<string, unknown>) {
@@ -15,7 +47,7 @@ function toApi(row: Record<string, unknown>) {
     ...row,
     scope: r.scope === "api" ? "api" : "platform",
     variables: typeof r.variables === "string" ? safeJsonParse(r.variables, {}) : (r.variables || {}),
-    accounts: typeof r.accounts === "string" ? safeJsonParse(r.accounts, []) : (r.accounts || []),
+    accounts: maskAccounts(typeof r.accounts === "string" ? safeJsonParse(r.accounts, []) : (r.accounts || [])),
   };
 }
 
@@ -146,7 +178,11 @@ router.put("/:id", (req, res) => {
   if (req.body.type !== undefined) data.type = req.body.type;
   if (req.body.scope !== undefined) data.scope = req.body.scope === "api" ? "api" : "platform";
   if (req.body.variables !== undefined) data.variables = JSON.stringify(req.body.variables);
-  if (req.body.accounts !== undefined) data.accounts = JSON.stringify(req.body.accounts);
+  if (req.body.accounts !== undefined) {
+    // FIX-P1-SECRET：入参里的密码哨兵还原为已存密码，避免前端"原样回传"把真实密码覆盖成哨兵
+    const oldAccounts = typeof existing.accounts === "string" ? safeJsonParse(existing.accounts, []) : (existing.accounts || []);
+    data.accounts = JSON.stringify(restoreAccounts(req.body.accounts, oldAccounts));
+  }
   if (req.body.status !== undefined) data.status = req.body.status;
   update("environments", req.params.id, data);
   const updated = get("environments", req.params.id);

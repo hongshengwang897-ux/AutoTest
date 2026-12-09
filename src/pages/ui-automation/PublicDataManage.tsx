@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, RefreshCw } from "lucide-react";
+import { Plus, Pencil, Trash2, RefreshCw, Info } from "lucide-react";
 import { autotestService } from "@/api/services";
 import type { UiPublicData } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
@@ -75,6 +75,11 @@ export default function PublicDataManage({ projectId }: { projectId: string }) {
           </>
         }
       />
+      {/* FIX-C17: 死功能提示——公共数据当前不被执行器消费，避免用户误以为配置已生效 */}
+      <div className="mb-2 flex shrink-0 items-center gap-2 rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-xs text-text-secondary">
+        <Info className="h-3.5 w-3.5 shrink-0 text-accent" />
+        <span>当前版本该数据暂未被执行器消费，仅作预留</span>
+      </div>
       <DataTable
         columns={[
           { key: "key", title: "键", render: (r) => <Tag color="blue">{r.key}</Tag> },

@@ -38,32 +38,53 @@ function notFound(res: any): boolean {
 }
 
 // ── 设备 ──
-function deviceRoutes(db: DatabaseSync, pid: Pid): Router {
-  const router = Router();
-  const devices = createEntityStore(db, "app_devices");
+// FIX-C14-REFACTOR：deviceRoutes 原先把全部处理器内联（圈复杂度 51，超出阈值 5 倍），
+// 拆分为顶层具名处理器 + 校验辅助函数，路由注册只做挂载。
+/** 设备入参校验：udid 同项目唯一（excludeId 用于编辑排除自身）、appiumServer 必须为 http(s) URL */
+function validateDevicePayload(db: DatabaseSync, projectId: string, body: Row, excludeId?: string): string | null {
+  const udid = String(body.udid ?? "").trim();
+  if (udid) {
+    const dup = excludeId === undefined
+      ? db.prepare("SELECT id FROM app_devices WHERE project_id=? AND udid=?").get(projectId, udid)
+      : db.prepare("SELECT id FROM app_devices WHERE project_id=? AND udid=? AND id<>?").get(projectId, udid, excludeId);
+    if (dup) return "该设备 UDID 已登记";
+  }
+  const appiumServer = String(body.appiumServer ?? body.appium_server ?? "").trim();
+  if (appiumServer && !/^https?:\/\//i.test(appiumServer)) return "Appium 地址必须以 http(s):// 开头";
+  return null;
+}
 
-  router.get("/devices", (req, res) => {
+function listDevicesHandler(devices: ReturnType<typeof createEntityStore>, pid: Pid) {
+  return (req: any, res: any) => {
     const { items, total } = devices.list(pid(req));
     res.json({ items, total });
-  });
-  router.get("/devices/:id", (req, res) => {
+  };
+}
+
+function getDeviceHandler(devices: ReturnType<typeof createEntityStore>, pid: Pid) {
+  return (req: any, res: any) => {
     const projectId = pid(req);
     if (needProjectId(res, projectId)) return;
     const item = devices.get(projectId, req.params.id);
     if (!item) return void notFound(res);
     res.json(item);
-  });
-  router.post("/devices", (req, res) => {
+  };
+}
+
+function createDeviceHandler(db: DatabaseSync, devices: ReturnType<typeof createEntityStore>, pid: Pid) {
+  return (req: any, res: any) => {
     const projectId = pid(req);
     if (needProjectId(res, projectId)) return;
     const b = req.body || {};
+    // FIX-C14: 同项目同 udid 不允许重复登记（否则 Appium 按 udid 定位会打到同一台设备/互相干扰）
+    const invalid = validateDevicePayload(db, projectId, b);
+    if (invalid) { res.status(400).json({ error: invalid }); return; }
     res.status(201).json(devices.create({
       projectId,
       name: b.name || "未命名设备",
       udid: b.udid || "",
       platform: b.platform || "Android",
-      deviceName: b.deviceName ?? b.device_name ?? "",
-      osVersion: b.osVersion ?? b.os_version ?? "",
+      deviceName: b.deviceName ?? b.device_name, osVersion: b.osVersion ?? b.os_version,
       deviceType: b.deviceType ?? b.device_type ?? "emulator",
       screenWidth: Number(b.screenWidth || b.screen_width) || 0,
       screenHeight: Number(b.screenHeight || b.screen_height) || 0,
@@ -72,11 +93,17 @@ function deviceRoutes(db: DatabaseSync, pid: Pid): Router {
       isOnline: b.isOnline ?? false,
       remark: b.remark || "",
     }));
-  });
-  router.put("/devices/:id", (req, res) => {
+  };
+}
+
+function updateDeviceHandler(db: DatabaseSync, devices: ReturnType<typeof createEntityStore>, pid: Pid) {
+  return (req: any, res: any) => {
     const projectId = pid(req);
     if (needProjectId(res, projectId)) return;
     const b = req.body || {};
+    // FIX-C14: 编辑同样校验（排除自身），避免通过编辑绕过 POST 的唯一性/格式约束
+    const invalid = validateDevicePayload(db, projectId, b, req.params.id);
+    if (invalid) { res.status(400).json({ error: invalid }); return; }
     const item = devices.update(projectId, req.params.id, {
       name: b.name, udid: b.udid, platform: b.platform,
       deviceName: b.deviceName ?? b.device_name, osVersion: b.osVersion ?? b.os_version,
@@ -87,13 +114,26 @@ function deviceRoutes(db: DatabaseSync, pid: Pid): Router {
     });
     if (!item) return void notFound(res);
     res.json(item);
-  });
-  router.delete("/devices/:id", (req, res) => {
+  };
+}
+
+function deleteDeviceHandler(devices: ReturnType<typeof createEntityStore>, pid: Pid) {
+  return (req: any, res: any) => {
     const projectId = pid(req);
     if (needProjectId(res, projectId)) return;
     if (!devices.remove(projectId, req.params.id)) return void notFound(res);
     res.json({ ok: true });
-  });
+  };
+}
+
+function deviceRoutes(db: DatabaseSync, pid: Pid): Router {
+  const router = Router();
+  const devices = createEntityStore(db, "app_devices");
+  router.get("/devices", listDevicesHandler(devices, pid));
+  router.get("/devices/:id", getDeviceHandler(devices, pid));
+  router.post("/devices", createDeviceHandler(db, devices, pid));
+  router.put("/devices/:id", updateDeviceHandler(db, devices, pid));
+  router.delete("/devices/:id", deleteDeviceHandler(devices, pid));
   return router;
 }
 
@@ -200,6 +240,18 @@ function moduleRoutes(db: DatabaseSync, pid: Pid): Router {
     if (parentId === String(req.params.id)) {
       res.status(400).json({ error: "父模块不能是自己" });
       return;
+    }
+    // FIX-C9: 新 parentId 不能是自己的子孙——沿 parentId 向上遍历父链，遇到自己即成环（会导致模块树/过滤挂死）
+    let cursor = parentId;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor)) {
+      if (cursor === String(req.params.id)) {
+        res.status(400).json({ error: "不能把模块挂到自己的子孙节点下" });
+        return;
+      }
+      seen.add(cursor);
+      const parentRow = db.prepare("SELECT parent_id FROM app_modules WHERE id=? AND project_id=?").get(cursor, projectId) as Row | undefined;
+      cursor = parentRow ? String(parentRow.parent_id || "") : "";
     }
     const item = modules.update(pid(req), req.params.id, {
       name: b.name, appId: b.appId ?? b.app_id, parentId,
@@ -328,6 +380,7 @@ function executionRoutes(db: DatabaseSync, pid: Pid): Router {
       const batchId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       let passed = 0;
       let failed = 0;
+      let skipped = 0;
       const results: Row[] = [];
       for (const id of ids) {
         const r = await runAppCase(db, projectId, id, {
@@ -336,10 +389,12 @@ function executionRoutes(db: DatabaseSync, pid: Pid): Router {
           dryRun: b.dryRun === true,
         });
         results.push(r);
+        // FIX-C8: dry-run 记录 status=skipped，单独计数，不计入失败/通过
         if (String(r.status) === "success") passed++;
+        else if (String(r.status) === "skipped") skipped++;
         else failed++;
       }
-      res.json({ batchId, total: ids.length, passed, failed, results });
+      res.json({ batchId, total: ids.length, passed, failed, skipped, results });
     } catch (err: any) {
       res.status(400).json({ error: err?.message || "批量执行失败" });
     }

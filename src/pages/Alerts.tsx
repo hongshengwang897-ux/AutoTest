@@ -3,9 +3,24 @@ import { Plus, Edit2, Trash2, Webhook, Mail, MessageSquare, TestTube, Check, X, 
 import StatusBadge from "@/components/StatusBadge";
 import { confirmAction } from "@/components/ConfirmDialog";
 import { alertsService, type AlertItem } from "@/api/services";
+import { toast } from "@/components/ui/Toast";
 
 const icons: Record<string, typeof MessageSquare> = { dingtalk: MessageSquare, feishu: MessageSquare, email: Mail, webhook: Webhook };
 const labels: Record<string, string> = { dingtalk: "钉钉", feishu: "飞书", email: "邮件", webhook: "通用 Webhook" };
+
+// FIX-D9: 与后端约定的密钥哨兵——GET 返回的 config.secret 为该标记，编辑表单不回显明文哨兵；
+// 提交时哨兵不回传（后端保持原值），用户输入新值则按新值提交
+const ALERT_MASKED_SENTINEL = "__ALERT_MASKED__";
+const MASKED_PLACEHOLDER = "已存储，输入新值以修改";
+
+/** FIX-D9: 保存前前端校验——webhookUrl 非空且 http(s):// 开头（邮件通道校验非空即可）、notifyLevels 至少勾选一项 */
+function validateAlertForm(form: AlertItem): string {
+  const url = String(form.webhookUrl || "").trim();
+  if (!url) return form.channel === "email" ? "接收邮箱不能为空" : "Webhook URL 不能为空";
+  if (form.channel !== "email" && !/^https?:\/\//i.test(url)) return "Webhook URL 必须以 http:// 或 https:// 开头";
+  if (!form.notifyLevels.length) return "请至少勾选一个通知级别";
+  return "";
+}
 
 function empty(): AlertItem {
   return { id: "", name: "", channel: "dingtalk", webhookUrl: "", notifyLevels: ["failed"], modules: ["ui"], template: "", testTemplate: "", enabled: true, config: {} };
@@ -23,9 +38,19 @@ function useAlertActions(opts: {
 
   const handleSave = async () => {
     if (!editForm.name.trim()) return;
+    // FIX-D9: 前端拦截校验（webhookUrl / notifyLevels），失败给明确 toast，不发请求
+    const validationError = validateAlertForm(editForm);
+    if (validationError) { toast.error(validationError); return; }
     setSaving(true);
     setMessage(null);
-    const res = isNew ? await alertsService.create(editForm) : await alertsService.update(editForm.id, editForm);
+    // FIX-D9: 哨兵密钥不回传——剔除 secret 键，后端保持原值
+    const payload: AlertItem = { ...editForm };
+    if (payload.config?.secret === ALERT_MASKED_SENTINEL) {
+      const { secret: _omit, ...restConfig } = payload.config;
+      void _omit;
+      payload.config = restConfig;
+    }
+    const res = isNew ? await alertsService.create(payload) : await alertsService.update(editForm.id, payload);
     setSaving(false);
     if (!res.ok) { setMessage({ type: "error", text: res.error || "保存失败" }); return; }
     setItems((prev) => (isNew ? [res.data, ...prev] : prev.map((i) => (i.id === editForm.id ? res.data : i))));
@@ -86,7 +111,14 @@ function AlertChannelFields({ editForm, setEditForm }: { editForm: AlertItem; se
       {editForm.channel === "dingtalk" && (
         <div>
           <label className="text-xs text-text-tertiary mb-1 block">加签密钥（Secret）</label>
-          <input type="text" value={editForm.config?.secret || ""} onChange={e => setEditForm(p => ({ ...p, config: { ...(p.config || {}), secret: e.target.value } }))} className="input font-mono text-xs w-full" placeholder="SECxxxx（机器人安全设置选「加签」时必填，留空则不加签）" />
+          {/* FIX-D9: 哨兵密钥不回显明文，显示占位提示；输入新值则按新值提交 */}
+          <input
+            type="text"
+            value={editForm.config?.secret === ALERT_MASKED_SENTINEL ? "" : editForm.config?.secret || ""}
+            onChange={e => setEditForm(p => ({ ...p, config: { ...(p.config || {}), secret: e.target.value } }))}
+            className="input font-mono text-xs w-full"
+            placeholder={editForm.config?.secret === ALERT_MASKED_SENTINEL ? MASKED_PLACEHOLDER : "SECxxxx（机器人安全设置选「加签」时必填，留空则不加签）"}
+          />
         </div>
       )}
     </>
@@ -273,6 +305,13 @@ export default function Alerts() {
       {/* 编辑抽屉 */}
       {editingId && (
         <AlertEditDrawer editForm={editForm} setEditForm={setEditForm} isNew={isNew} saving={saving} cancelEdit={cancelEdit} handleSave={handleSave} />
+      )}
+
+      {/* FIX-D9: 空通道列表空状态引导 */}
+      {items.length === 0 && (
+        <div className="rounded-lg border border-dashed border-border/70 px-4 py-12 text-center text-sm text-text-tertiary">
+          暂无告警通道，点击右上角「新建通道」配置第一个告警渠道
+        </div>
       )}
 
       <div className="grid grid-cols-2 gap-4">

@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { all, query } from "./data/db.js";
+import { assertPublicHttpUrl } from "./url-guard.js"; // FIX-P1-SSRF：webhook 出站防护
 
 /**
  * 钉钉「加签」安全模式：把 timestamp + sign 追加到 webhook URL 查询串。
@@ -30,7 +31,7 @@ function assertDeliveryOk(channel: string, response: Response, body: string): vo
       }
     }
   }
-  if (!response.ok) throw new Error(`Webhook 返回 HTTP ${response.status}: ${body.slice(0, 200)}`);
+  if (!response.ok) throw new Error(`Webhook 返回 HTTP ${response.status}`); // FIX-P1-SSRF：不回显响应体（内网探测读取原语）
 }
 
 export async function sendAlert(item: Record<string, any>, text: string): Promise<void> {
@@ -38,6 +39,8 @@ export async function sendAlert(item: Record<string, any>, text: string): Promis
   const target = String(item.webhook_url || item.webhookUrl || "").trim();
   if (channel === "email") throw new Error("邮件通道尚未配置 SMTP 服务");
   if (!/^https?:\/\//i.test(target)) throw new Error("Webhook URL 无效");
+  // FIX-P1-SSRF：webhook 为用户输入，出站前做协议/内网/DNS 解析校验（加签只追加 query，校验原始 target）
+  await assertPublicHttpUrl(target, "Webhook 地址");
 
   // config 可能来自 DB 展开后的对象，也可能来自路由 POST 的原始字符串，防御性解析
   const rawConfig = item.config;

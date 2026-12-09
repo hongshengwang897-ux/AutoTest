@@ -143,23 +143,34 @@ export function runHook(
   }
 
   // 表达式：如 setup_hook_sleep_N_secs($response, 2) / $request 形参
-  const sandbox = Object.create(null) as Record<string, unknown>;
+  // FIX-P0-VM：沙箱加固——不再向 VM 注入宿主 realm 对象（Math/JSON/Date/setTimeout 及 context 中的
+  // 嵌套宿主对象都是逃逸向量，`x.constructor.constructor('return process')()` 可拿到宿主 process）。
+  // 改为：① 数据经 JSON 往返注入（在 VM realm 内重建为 VM 对象）；② console 在 VM realm 内构造；
+  // ③ runInContext 加硬超时（此前无 timeout，while(true) 会冻结整个后端事件循环）。
+  // 仅自定义函数桥接保留宿主可调用体（其来源是平台编译产物，非用户直传，且当前链路恒为空）。
+  const dataSnapshot: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(context)) {
-    if (v !== undefined) sandbox[k] = v;
+    if (v !== undefined) dataSnapshot[k] = v;
   }
-  // 自定义函数注入（作为顶层可调用 + $func 命名空间）
-  const funcs: Record<string, (...args: any[]) => any> = {};
+  let dataJson: string;
+  try {
+    dataJson = JSON.stringify(dataSnapshot) || "{}";
+  } catch {
+    // 循环引用/不可序列化时退化为仅注入原始值字段
+    const parts: string[] = [];
+    for (const [k, v] of Object.entries(dataSnapshot)) {
+      if (v === null || ["string", "number", "boolean"].includes(typeof v)) {
+        parts.push(`${JSON.stringify(k)}: ${JSON.stringify(v)}`);
+      }
+    }
+    dataJson = `{${parts.join(",")}}`;
+  }
+
+  // 自定义函数注入（作为顶层可调用 + $func 命名空间）——宿主可调用桥接
+  const funcSandbox: Record<string, (...args: any[]) => any> = {};
   for (const [name, fn] of Object.entries(customFunctions || {})) {
-    funcs[name] = (...args: any[]) => fn(...args);
-    sandbox[name] = funcs[name];
+    funcSandbox[name] = (...args: any[]) => fn(...args);
   }
-  sandbox.$func = funcs;
-  sandbox.console = { log: () => {}, warn: () => {}, error: () => {} };
-  sandbox.Math = Math;
-  sandbox.JSON = JSON;
-  sandbox.Date = Date;
-  sandbox.setTimeout = setTimeout;
-  sandbox.clearTimeout = clearTimeout;
 
   let code = trimmed;
   if (code.startsWith("${") && code.endsWith("}")) code = code.slice(2, -1);
@@ -176,11 +187,19 @@ export function runHook(
     code = `(() => { return ${code}; })()`;
   }
 
-  const ctx = vm.createContext(sandbox);
+  // 以自定义函数作为全局创建 context（宿主函数桥接为有意保留的边界）
+  const ctx = vm.createContext(funcSandbox as unknown as Record<string, unknown>);
+  // $func 命名空间 + console（均在 VM realm 内构造，无宿主对象泄漏）
+  vm.runInContext(
+    `globalThis.$func = { ${Object.keys(funcSandbox).map((n) => `${JSON.stringify(n)}: globalThis[${JSON.stringify(n)}]`).join(", ")} };
+     globalThis.console = { log(){}, warn(){}, error(){}, info(){} };
+     Object.assign(globalThis, ${dataJson});`,
+    ctx,
+    { filename: "hook:bootstrap.js" },
+  );
   try {
-    // vm.runInContext 是同步调用，无法通过 Promise 竞速中断；
-    // 若需硬超时应改用 worker 隔离，此处依赖代码自身不阻塞事件循环。
-    const result = vm.runInContext(code, ctx, { filename: `hook:${trimmed.slice(0, 40)}.js` });
+    // FIX-P0-VM：硬超时 3000ms——纯 VM 死循环（while(true){}）不再能冻结后端
+    const result = vm.runInContext(code, ctx, { filename: `hook:${trimmed.slice(0, 40)}.js`, timeout: 3000 });
     return result;
   } catch (err) {
     throw new Error(`hook 执行失败: ${err instanceof Error ? err.message : String(err)}`);

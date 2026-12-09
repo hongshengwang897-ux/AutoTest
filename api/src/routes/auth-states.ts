@@ -56,10 +56,22 @@ router.post("/save/:sessionId", async (req, res) => {
   }
 });
 
-/** GET /api/auth-states/state/:host — 读取指定 host 的登录态（完整内容） */
+/** GET /api/auth-states/state/:host — 读取指定 host 的登录态
+ *  FIX-P1-CRED：此前无任何确认直接返回完整 cookie/localStorage（凭据聚合面）。
+ *  现在默认只返回摘要；确需完整内容（导出/调试）必须显式 ?confirm=1。
+ */
 router.get("/state/:host", (req, res) => {
   const state = readAuthState(req.params.host);
   if (!state) { res.status(404).json({ error: "未找到该域名的登录态" }); return; }
+  if (String(req.query.confirm || "") !== "1") {
+    res.json({
+      host: req.params.host,
+      cookieCount: (state.cookies || []).length,
+      originCount: (state.origins || []).length,
+      hint: "完整登录态（cookie/localStorage 明文）需显式传 ?confirm=1；该接口为凭据敏感数据，请勿对外暴露",
+    });
+    return;
+  }
   res.json(state);
 });
 

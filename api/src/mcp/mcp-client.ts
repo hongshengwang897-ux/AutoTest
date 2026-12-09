@@ -5,6 +5,8 @@
  * 响应可为单条 JSON 对象或 SSE 数据流（event: message / data:），两种都解析。
  */
 
+import { assertPublicHttpUrl } from "../url-guard.js"; // FIX-P0-SSRF：MCP url 出站防护
+
 export interface McpTool {
   name: string;
   description: string;
@@ -86,6 +88,8 @@ export class McpClient {
     const timer = setTimeout(() => controller.abort(), this.opts.timeoutMs || 30000);
     let resp: Response;
     try {
+      // FIX-P0-SSRF：MCP 服务器 URL 为用户输入，出站前做协议/内网/DNS 解析校验
+      await assertPublicHttpUrl(this.opts.url, "MCP 服务器地址");
       resp = await fetch(this.opts.url, { method: "POST", headers, body: JSON.stringify(body), signal: controller.signal });
     } catch (err: any) {
       throw new McpError(err?.name === "AbortError" ? "MCP 请求超时" : `MCP 请求失败：${err?.message || err}`);

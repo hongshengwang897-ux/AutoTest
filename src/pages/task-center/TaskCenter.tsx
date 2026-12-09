@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CalendarClock, Play, Pencil, Trash2, ListChecks, RefreshCw, FileText, Plus, Search } from "lucide-react";
-import { autotestService } from "@/api/services";
+import { autotestService, environmentsService } from "@/api/services";
 import type { ScheduledTask, TaskExecution, ScheduleType, TaskModule } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTable";
@@ -24,6 +24,7 @@ function emptyForm() {
     retryEnabled: false, retryCount: 3, retryInterval: 2,
     autoHealEnabled: false, healCaseLimit: 5,
     testSuiteId: "", uiTestcaseIds: [] as string[], actuatorId: "",
+    environmentId: "", // FIX-A3：执行环境（选填，空=使用步骤自带环境）
   };
 }
 type FormState = ReturnType<typeof emptyForm>;
@@ -63,9 +64,10 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
   const [logContent, setLogContent] = useState("");
   const [logLoading, setLogLoading] = useState(false);
 
-  // 可选项（UI 用例 / 任务套件）
+  // 可选项（UI 用例 / 任务套件 / 执行环境）
   const [uiCases, setUiCases] = useState<{ id: string; name: string }[]>([]);
   const [suites, setSuites] = useState<{ id: string; name: string }[]>([]);
+  const [environments, setEnvironments] = useState<{ id: string; name: string }[]>([]);
 
   const loadTasks = useCallback(async () => {
     setLoading(true);
@@ -80,12 +82,15 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
   }, [projectId, search, statusFilter, moduleFilter]);
 
   const loadOptions = useCallback(async () => {
-    const [cRes, sRes] = await Promise.all([
+    // FIX-A3：执行环境下拉数据来自既有 environments 列表接口（选填）
+    const [cRes, sRes, envRes] = await Promise.all([
       autotestService.uiTestcases.list({ projectId }),
       autotestService.apiTaskSuites.list({ projectId }),
+      environmentsService.list(),
     ]);
     if (cRes.ok) setUiCases((cRes.data.items || []).map((c) => ({ id: c.id, name: c.name })));
     if (sRes.ok) setSuites((sRes.data.items || []).map((s) => ({ id: s.id, name: s.name })));
+    if (envRes.ok) setEnvironments((envRes.data.items || []).map((e) => ({ id: e.id, name: e.name })));
   }, [projectId]);
 
   useEffect(() => { void loadTasks(); }, [loadTasks]);
@@ -126,6 +131,8 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
       hourlyMinute: task.hourlyMinute, retryEnabled: task.retryEnabled, retryCount: task.retryCount,
       retryInterval: task.retryInterval, autoHealEnabled: task.autoHealEnabled, healCaseLimit: task.healCaseLimit,
       testSuiteId: task.testSuiteId, uiTestcaseIds: task.uiTestcaseIds || [], actuatorId: task.actuatorId,
+      // FIX-A3：回填执行环境（ScheduledTask 契约暂未声明该字段，局部兼容读取）
+      environmentId: (task as ScheduledTask & { environmentId?: string }).environmentId || "",
     });
     setFormOpen(true);
   };
@@ -366,6 +373,14 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
             )}
           </div>
 
+          {/* FIX-A3：执行环境（选填，留空=使用用例/步骤自带环境），保存到 scheduled_tasks.environment_id */}
+          <Field label="执行环境" hint="选填；留空则使用用例/步骤自带环境">
+            <Select value={form.environmentId} onChange={(e) => setForm({ ...form, environmentId: e.target.value })}>
+              <option value="">使用步骤自带环境</option>
+              {environments.map((env) => <option key={env.id} value={env.id}>{env.name}</option>)}
+            </Select>
+          </Field>
+
           <div className="grid grid-cols-2 gap-3">
             <Field label="调度策略" required>
               <Select value={form.scheduleType} onChange={(e) => setForm({ ...form, scheduleType: e.target.value as ScheduleType })}>
@@ -432,13 +447,10 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
             <div className="rounded-lg border border-border/60 bg-bg-elevated/30 p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-text-secondary">失败自动自愈</span>
-                <Switch checked={form.autoHealEnabled} onChange={(v) => setForm({ ...form, autoHealEnabled: v })} />
+                {/* FIX-A12：自愈能力开发中，开关禁用避免误配置（原 healCaseLimit 输入一并隐藏） */}
+                <Switch checked={form.autoHealEnabled} disabled onChange={() => {}} />
               </div>
-              {form.autoHealEnabled && (
-                <Field label="单次自愈用例数上限" hint="超出的失败用例列入待人工确认清单">
-                  <TextInput type="number" min={1} max={20} value={form.healCaseLimit} onChange={(e) => setForm({ ...form, healCaseLimit: Math.min(20, Math.max(1, Number(e.target.value) || 1)) })} />
-                </Field>
-              )}
+              <div className="text-[11px] text-text-tertiary">自愈能力开发中，暂不可开启</div>
             </div>
           )}
         </div>

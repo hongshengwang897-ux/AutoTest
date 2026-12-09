@@ -159,7 +159,8 @@ describe("知识库 RAG", () => {
 
 describe("MCP 集成", () => {
   it("添加配置 → 同步工具 → 免审批直接调用", async () => {
-    const cfg = await call("POST", "/mcp/configs?projectId=p1", { name: "mock-mcp", url: mcpUrl, transport: "streamable-http" });
+    // FIX-P1-HITL 后新配置默认 requireHitl=1，测「免审批」路径需显式关闭
+    const cfg = await call("POST", "/mcp/configs?projectId=p1", { name: "mock-mcp", url: mcpUrl, transport: "streamable-http", requireHitl: false });
     expect(cfg.status).toBe(201);
     const cfgId = cfg.body.id;
 

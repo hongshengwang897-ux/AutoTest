@@ -106,11 +106,14 @@ async function executeToolCall(configRow: Row, toolName: string, args: Row): Pro
 /** MCP 配置 CRUD 子路由 */
 function configRoutes(db: DatabaseSync, pid: Pid): Router {
   const router = Router();
-  router.get("/configs", (_req, res) => {
+  router.get("/configs", (req, res) => {
+    // FIX-P2-PROJECT：按项目隔离（此前全量返回，项目 B 可见/可删项目 A 的 MCP 配置）
+    const projectId = pid(req);
+    if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
     const rows = db.prepare(
       `SELECT m.*, (SELECT COUNT(*) FROM mcp_tools t WHERE t.config_id=m.id) AS tool_count
-       FROM mcp_configs m ORDER BY m.created_at DESC`,
-    ).all() as Row[];
+       FROM mcp_configs m WHERE m.project_id=? ORDER BY m.created_at DESC`,
+    ).all(projectId) as Row[];
     res.json({ items: rows.map(configApi), total: rows.length });
   });
 
@@ -125,7 +128,8 @@ function configRoutes(db: DatabaseSync, pid: Pid): Router {
     try {
       db.prepare("INSERT INTO mcp_configs (id, project_id, created_at, updated_at, name, url, transport, headers, is_active, require_hitl, hitl_tools) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
         .run(id, pid(req), now(), now(), name, url, transport, JSON.stringify(headers), req.body?.isActive === false ? 0 : 1,
-          req.body?.requireHitl ? 1 : 0, JSON.stringify(hitlTools));
+          // FIX-P1-HITL：默认开启人工审批（此前默认 0 = 全部工具免审批直接执行）；显式传 requireHitl:false 才关闭
+          req.body?.requireHitl === false ? 0 : 1, JSON.stringify(hitlTools));
     } catch (err: any) {
       if (String(err?.message || "").includes("UNIQUE")) { res.status(400).json({ error: `MCP 名称「${name}」已存在` }); return; }
       throw err;
@@ -141,7 +145,18 @@ function configRoutes(db: DatabaseSync, pid: Pid): Router {
     if (b.name !== undefined) { sets.push("name=?"); params.push(String(b.name)); }
     if (b.url !== undefined) { sets.push("url=?"); params.push(String(b.url)); }
     if (b.transport !== undefined) { sets.push("transport=?"); params.push(TRANSPORTS.includes(String(b.transport) as any) ? String(b.transport) : "streamable-http"); }
-    if (b.headers !== undefined) { sets.push("headers=?"); params.push(JSON.stringify(typeof b.headers === "object" && b.headers ? b.headers : {})); }
+    if (b.headers !== undefined) {
+      // FIX-P1-SECRET：GET 回显把 Authorization 等脱敏为 "***"；PUT 若原样回传 "***" 会覆盖真实密钥。
+      // 这里按 key 还原：入参值为 "***" 且原配置存在同名头时，保留原值。
+      let oldHeaders: Row = {};
+      try { oldHeaders = JSON.parse(String(row.headers || "{}")); } catch { oldHeaders = {}; }
+      const incoming = (typeof b.headers === "object" && b.headers) ? b.headers : {};
+      const merged: Row = {};
+      for (const [k, v] of Object.entries(incoming)) {
+        merged[k] = v === "***" && oldHeaders[k] !== undefined ? oldHeaders[k] : v;
+      }
+      sets.push("headers=?"); params.push(JSON.stringify(merged));
+    }
     if (b.isActive !== undefined) { sets.push("is_active=?"); params.push(b.isActive ? 1 : 0); }
     if (b.requireHitl !== undefined) { sets.push("require_hitl=?"); params.push(b.requireHitl ? 1 : 0); }
     if (b.hitlTools !== undefined) { sets.push("hitl_tools=?"); params.push(JSON.stringify(Array.isArray(b.hitlTools) ? b.hitlTools.map(String) : [])); }

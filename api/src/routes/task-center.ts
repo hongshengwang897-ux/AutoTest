@@ -57,6 +57,8 @@ function taskApi(row: Row) {
     testSuiteId: String(row.test_suite_id || ""),
     uiTestcaseIds: parseJson<string[]>(row.ui_testcase_ids, []),
     actuatorId: String(row.actuator_id || ""),
+    // FIX-A3：执行环境透出（scheduled_tasks.environment_id）
+    environmentId: String(row.environment_id || ""),
     scheduleType, onceDatetime: String(row.once_datetime || ""),
     dailyTime: String(row.daily_time || ""), weeklyDays,
     weeklyTime: String(row.weekly_time || ""), hourlyMinute: Number(row.hourly_minute) || 0,
@@ -99,15 +101,31 @@ function requireProjectId(req: any, res: any): string | null {
   return projectId;
 }
 
-/** 校验调度字段，返回错误信息或 null */
+/** 校验调度字段，返回错误信息或 null（FIX-A11：PUT 部分更新时须传入「合并后的完整对象」） */
 export function validateSchedule(body: Row): string | null {
+  if (!String(body.projectId || body.project_id || "")) return "projectId 必填";
   const type = String(body.scheduleType || body.schedule_type || "daily");
   if (type === "once" && !String(body.onceDatetime || body.once_datetime || "")) return "仅执行一次时必须指定执行时间";
-  if (type === "daily" && !String(body.dailyTime || body.daily_time || "")) return "每天执行时必须指定时间";
-  if (type === "hourly" && body.hourlyMinute === undefined && body.hourly_minute === undefined) return "每小时执行时必须指定分钟数";
+  if (type === "daily") {
+    const dailyTime = String(body.dailyTime || body.daily_time || "");
+    if (!dailyTime) return "每天执行时必须指定时间";
+    // FIX-A11：daily_time 必须是合法的 HH:mm
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(dailyTime)) return "每天执行时间格式必须为 HH:mm（如 08:30）";
+  }
+  if (type === "hourly") {
+    const raw = body.hourlyMinute !== undefined ? body.hourlyMinute : body.hourly_minute;
+    if (raw === undefined) return "每小时执行时必须指定分钟数";
+    // FIX-A11：hourly_minute 必须是 0-59 的整数
+    const minute = Number(raw);
+    if (!Number.isInteger(minute) || minute < 0 || minute > 59) return "每小时执行分钟数必须为 0-59 的整数";
+  }
   if (type === "weekly") {
-    const days = body.weeklyDays || body.weekly_days;
-    if (!Array.isArray(days) || days.length === 0) return "每周执行时必须选择至少一天";
+    const days = body.weeklyDays !== undefined ? body.weeklyDays : body.weekly_days;
+    if (days === undefined || days === null || (typeof days === "string" && !days)) return "每周执行时必须选择至少一天";
+    // FIX-A11：weekly_days 必须是数组且每项为 0-6 的整数（兼容旧库 JSON 字符串形态）
+    const parsed = typeof days === "string" ? parseJson<number[]>(days, []) : days;
+    if (!Array.isArray(parsed) || parsed.length === 0) return "每周执行时必须选择至少一天";
+    if (!parsed.every((d) => Number.isInteger(Number(d)) && Number(d) >= 0 && Number(d) <= 6)) return "每周执行日必须为 0-6 的整数";
     if (!String(body.weeklyTime || body.weekly_time || "")) return "每周执行时必须指定时间";
   }
   return null;
@@ -119,15 +137,17 @@ function insertTask(db: DatabaseSync, projectId: string, body: Row): Row {
   const id = createId();
   db.prepare(
     `INSERT INTO scheduled_tasks (id, project_id, created_at, updated_at, name, description, module, execution_target,
-      test_suite_id, ui_testcase_ids, actuator_id, schedule_type, once_datetime, daily_time, weekly_days, weekly_time,
+      test_suite_id, ui_testcase_ids, actuator_id, environment_id, schedule_type, once_datetime, daily_time, weekly_days, weekly_time,
       hourly_minute, retry_enabled, retry_count, retry_interval, auto_heal_enabled, heal_case_limit, status)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
   ).run(
     id, projectId, ts, ts,
     String(body.name || "未命名任务"), String(body.description || ""),
     String(body.module || "ui_automation"), String(body.executionTarget || "actuator"),
     String(body.testSuiteId || ""), JSON.stringify(body.uiTestcaseIds || []),
-    String(body.actuatorId || ""), String(body.scheduleType || "daily"),
+    String(body.actuatorId || ""),
+    String(body.environmentId || ""), // FIX-A3：执行环境（字段 environmentId ↔ 列 environment_id）
+    String(body.scheduleType || "daily"),
     String(body.onceDatetime || ""), String(body.dailyTime || ""),
     JSON.stringify(body.weeklyDays || []), String(body.weeklyTime || ""),
     Number(body.hourlyMinute) || 0,
@@ -143,7 +163,7 @@ function insertTask(db: DatabaseSync, projectId: string, body: Row): Row {
 function updateTaskRow(db: DatabaseSync, projectId: string, id: string, body: Row, existing: Row): Row {
   db.prepare(
     `UPDATE scheduled_tasks SET updated_at=?, name=?, description=?, module=?, execution_target=?,
-      test_suite_id=?, ui_testcase_ids=?, actuator_id=?, schedule_type=?, once_datetime=?, daily_time=?,
+      test_suite_id=?, ui_testcase_ids=?, actuator_id=?, environment_id=?, schedule_type=?, once_datetime=?, daily_time=?,
       weekly_days=?, weekly_time=?, hourly_minute=?, retry_enabled=?, retry_count=?, retry_interval=?,
       auto_heal_enabled=?, heal_case_limit=? WHERE id=? AND project_id=?`
   ).run(
@@ -152,7 +172,9 @@ function updateTaskRow(db: DatabaseSync, projectId: string, id: string, body: Ro
     String(body.module ?? existing.module), String(body.executionTarget ?? existing.execution_target),
     String(body.testSuiteId ?? existing.test_suite_id),
     JSON.stringify(body.uiTestcaseIds ?? parseJson(existing.ui_testcase_ids, [])),
-    String(body.actuatorId ?? existing.actuator_id), String(body.scheduleType ?? existing.schedule_type),
+    String(body.actuatorId ?? existing.actuator_id),
+    String((body.environmentId ?? existing.environment_id) || ""), // FIX-A3：执行环境沿用旧值兜底
+    String(body.scheduleType ?? existing.schedule_type),
     String(body.onceDatetime ?? existing.once_datetime), String(body.dailyTime ?? existing.daily_time),
     JSON.stringify(body.weeklyDays ?? parseJson(existing.weekly_days, [])),
     String(body.weeklyTime ?? existing.weekly_time),
@@ -191,7 +213,7 @@ function taskCrudRoutes(db: () => DatabaseSync, pid: (req: any) => string): Rout
   router.post("/scheduled-tasks", (req, res) => {
     const projectId = pid(req);
     const body = req.body || {};
-    const err = validateSchedule(body);
+    const err = validateSchedule({ ...body, projectId }); // FIX-A11：projectId 非空校验
     if (err) { res.status(400).json({ error: err }); return; }
     const row = insertTask(db(), projectId, body);
     registerScheduledTask(row);
@@ -203,7 +225,9 @@ function taskCrudRoutes(db: () => DatabaseSync, pid: (req: any) => string): Rout
     const body = req.body || {};
     const existing = getTask(db(), projectId, req.params.id);
     if (!existing) { res.status(404).json({ error: "not found" }); return; }
-    const err = validateSchedule(body);
+    // FIX-A11：部分更新时基于「合并后的完整对象」校验（现有契约 camelCase 优先，body 覆盖），避免只传部分字段漏校验/误判
+    const merged: Row = { ...taskApi(existing), ...body, projectId };
+    const err = validateSchedule(merged);
     if (err) { res.status(400).json({ error: err }); return; }
     const row = updateTaskRow(db(), projectId, req.params.id, body, existing);
     if (row.status === "running") registerScheduledTask(row);
@@ -216,7 +240,17 @@ function taskCrudRoutes(db: () => DatabaseSync, pid: (req: any) => string): Rout
     const existing = getTask(db(), projectId, req.params.id);
     if (!existing) { res.status(404).json({ error: "not found" }); return; }
     unregisterScheduledTask(String(existing.id));
-    db().prepare("DELETE FROM scheduled_tasks WHERE id=? AND project_id=?").run(req.params.id, projectId);
+    // FIX-A9：删除任务时在事务中连带删除其执行记录，避免孤儿 task_executions（写法与 db.ts 的 BEGIN/COMMIT/ROLLBACK 一致）
+    const conn = db();
+    conn.exec("BEGIN");
+    try {
+      conn.prepare("DELETE FROM task_executions WHERE task_id=?").run(String(existing.id));
+      conn.prepare("DELETE FROM scheduled_tasks WHERE id=? AND project_id=?").run(req.params.id, projectId);
+      conn.exec("COMMIT");
+    } catch (error) {
+      try { conn.exec("ROLLBACK"); } catch { /* 事务未激活 */ }
+      throw error;
+    }
     res.json({ ok: true });
   });
   return router;
@@ -253,6 +287,17 @@ function taskActionRoutes(db: () => DatabaseSync, pid: (req: any) => string): Ro
     if (!projectId) return;
     const existing = getTask(db(), projectId, req.params.id);
     if (!existing) { res.status(404).json({ error: "not found" }); return; }
+    // FIX-A10：并发保护——最近一条手动触发的执行记录若 30 分钟内仍在 running，拒绝重复执行
+    const recent = db().prepare(
+      "SELECT started_at FROM task_executions WHERE task_id=? AND trigger_type='manual' AND status='running' ORDER BY started_at DESC LIMIT 1"
+    ).get(String(existing.id)) as Row | undefined;
+    if (recent) {
+      const startedMs = Date.parse(String(recent.started_at || ""));
+      if (Number.isFinite(startedMs) && Date.now() - startedMs < 30 * 60 * 1000) {
+        res.status(409).json({ error: "任务正在执行中，请稍后再试" });
+        return;
+      }
+    }
     void import("../task-center-scheduler.js").then(({ executeScheduledTask }) => {
       void executeScheduledTask(String(existing.id), "manual");
       res.json({ message: "任务已提交执行" });

@@ -111,7 +111,7 @@ SQLite 单文件（`api/data/app.db`）。**基础表 15 张**（下表），另
 - **需求评审**（`/requirements`）：需求文档粘贴/导入 → **AI 模块拆分** → **六维评分评审**（完整性/清晰度/一致性/可测性/可行性/逻辑性，各 0-100 分）→ 问题清单（高/中/低优先级，逐条勾选解决）+ 专项分析报告；评审后台异步执行并轮询进度。对齐 WHartTest requirements app 的六维评审体系。
 - **知识库 RAG**（`/knowledge`）：项目级知识库 → 文档入库（粘贴文本/Markdown/**URL 抓取**）→ **按段落边界智能分块**（可配 chunk_size/chunk_overlap）→ **BM25 稀疏检索**（中文 2-gram + 拉丁词元分词，无需向量数据库依赖）；检索历史留痕，`knowledge_chunks.vector_id` 字段预留 embedding 升级。对齐 WHartTest knowledge app 混合检索中的 Sparse 通路。
 - **MCP 工具集成**（`/mcp`）：注册远程 MCP 服务器（**streamable-http / SSE** 传输，JSON-RPC 2.0：initialize → tools/list → tools/call）→ **工具发现同步** → **HITL 人工审批门禁**（服务器级/工具级两级配置，审批请求 30 分钟过期自动失效，批准后才放行调用）；认证头回显脱敏。对齐 WHartTest mcp_tools app。
-- **Skill 沙箱**（`/skills`）：Skill 导入（粘贴 SKILL.md / **ZIP 安全解压**：防 Zip Slip / 符号链接 / zip bomb）→ SKILL.md frontmatter 解析 + 入口脚本发现 → **沙箱执行**（启动器白名单 python/node/npx、拒绝内联代码 `-c/-e` 与运行期装包、不经 shell 解释命令、剥离平台机密的 env 白名单、超时整组回收、输出上限）。对齐 WHartTest skills + skill_exec_guard 三层防护。
+- **Skill 沙箱**（`/skills`）：Skill 导入（粘贴 SKILL.md / **ZIP 安全解压**：防 Zip Slip / 符号链接 / zip bomb）→ SKILL.md frontmatter 解析 + 入口脚本发现 → **沙箱执行**（启动器白名单 python/node、npx 因会联网下载执行任意包而整体拒绝、拒绝内联代码 `-c/-e`、拒绝 `python -m pip/http.server` 等危险模块与运行期装包、不经 shell 解释命令、剥离平台机密的 env 白名单 + 危险变量（NODE_OPTIONS/PATH/LD_PRELOAD 等）覆盖黑名单、超时整组回收、输出上限）。对齐 WHartTest skills + skill_exec_guard 三层防护。
 - **APP 自动化**（`/app-automation`）：移动端测试——设备管理（真机/模拟器，Appium 通过 UDID 定位）、应用管理（APK/IPA 包名 + 启动 Activity）、模块树 + 步骤化用例（9 种动作：启动/点击/输入/滑动/返回/等待/断言/截图/关闭，7 种定位策略）、执行入口（**演练模式**不连设备仅校验步骤并生成记录；真机模式通过 Appium WebDriver 协议驱动）、执行记录（步骤明细 + 日志 + 截图）、批量执行。
 - 数据清理（仅保留种子数据）：`cd api && npx tsx src/clean-data.ts`，加 `--dry-run` 可先预览将删除的行数；已自动备份 `api/data/app.db.bak-clean-*`。
 
@@ -120,6 +120,8 @@ SQLite 单文件（`api/data/app.db`）。**基础表 15 张**（下表），另
 | 变量 | 说明 | 默认值 |
 |------|------|--------|
 | `PORT` | 后端端口 | `3001` |
+| `HOST` | 后端监听地址。**默认 `127.0.0.1`（仅本机可访问）**；需要局域网访问（如本地执行器、远程浏览器）时显式设置 `HOST=0.0.0.0`，并自行做好访问控制 |
+| `AUTOTEST_ALLOW_PRIVATE_TARGETS` | 设为 `1` 时放行对内网/私有地址的出站请求（也可在 `api/` 目录放置 `allow-private-targets` 空标记文件），影响录制/自动识别/压测目标/LLM 地址/MCP/Webhook 等所有服务端出站请求的 SSRF 防护 | 未设置（默认拒绝内网） |
 
 ## 构建
 

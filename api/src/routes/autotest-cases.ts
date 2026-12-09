@@ -112,6 +112,8 @@ function removeScenario(db: DatabaseSync, projectId: string, id: string) {
 }
 
 function addScenarioStep(db: DatabaseSync, projectId: string, testcaseId: string, name: string, interfaceData: any, originInterfaceId = "") {
+  // FIX-P2-ORPHAN：校验父用例存在（此前可对不存在的 testcaseId 建步骤，产生孤儿数据）
+  if (!getScenario(db, projectId, testcaseId)) throw new Error("场景用例不存在");
   const steps = listScenarioSteps(db, projectId, testcaseId);
   const row = insertStep(db, "api_testcase_steps", {
     project_id: projectId, testcase_id: testcaseId, name, step_order: steps.length,
@@ -178,6 +180,9 @@ function removeInterfaceCase(db: DatabaseSync, projectId: string, id: string) {
 }
 
 function addInterfaceStep(db: DatabaseSync, projectId: string, caseId: string, role: "main" | "precondition", interfaceData: string, originInterfaceId = "") {
+  // FIX-P2-ORPHAN：校验父用例存在（此前可对不存在的 caseId 建步骤）
+  if (!getInterfaceCase(db, projectId, caseId)) throw new Error("单接口用例不存在");
+  if (role !== "main" && role !== "precondition") throw new Error("非法的步骤角色");
   if (role === "main") {
     const mainCount = (db.prepare("SELECT COUNT(*) AS n FROM api_interface_case_steps WHERE case_id=? AND role='main'").get(caseId) as { n: number }).n;
     if (mainCount > 0) throw new Error("只能有一个 main 步骤");
@@ -203,7 +208,18 @@ function getInterfaceStep(db: DatabaseSync, projectId: string, stepId: string) {
 function updateInterfaceStep(db: DatabaseSync, projectId: string, stepId: string, data: Record<string, any>) {
   const patch: Record<string, any> = { updated_at: now() };
   if (data.interfaceData !== undefined) patch.interface_data = JSON.stringify(data.interfaceData);
-  if (data.role !== undefined) patch.role = data.role;
+  if (data.role !== undefined) {
+    // FIX-P2-VALID：role 枚举校验 + main 唯一性校验（此前可把第二个步骤改成 main 绕过前端约束）
+    if (data.role !== "main" && data.role !== "precondition") throw new Error("非法的步骤角色");
+    if (data.role === "main") {
+      const current = getInterfaceStep(db, projectId, stepId);
+      if (current) {
+        const mainCount = (db.prepare("SELECT COUNT(*) AS n FROM api_interface_case_steps WHERE case_id=? AND role='main' AND id<>?").get(String(current.caseId), stepId) as { n: number }).n;
+        if (mainCount > 0) throw new Error("只能有一个 main 步骤");
+      }
+    }
+    patch.role = data.role;
+  }
   if (data.syncFields !== undefined) patch.sync_fields = JSON.stringify(data.syncFields);
   const keys = Object.keys(patch);
   db.prepare(`UPDATE api_interface_case_steps SET ${keys.map((k) => `${k}=?`).join(",")} WHERE ${scopedWhere(projectId)}`)

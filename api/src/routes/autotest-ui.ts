@@ -40,9 +40,33 @@ router.use("/public-data", crudRouter("ui_public_data"));
 router.use("/auth-states", crudRouter("ui_auth_states"));
 router.use("/actuators", crudRouter("ui_actuators"));
 router.use("/batch-executions", crudRouter("ui_batch_executions"));
-router.use("/executions", crudRouter("ui_executions"));
 
 const pid = (req: any) => String(req.query.projectId || req.body?.projectId || "");
+
+// FIX-D1: UI 执行列表轻量查询（?light=1）——报告中心等列表场景只拉标量列，
+// 剔除 step_results / screenshots / trace_data / environment / log / error_message 等重列；
+// 完整数据由前端用 GET /executions/:id 按需获取。非 light 请求走 next() 落回下方通用 CRUD（行为不变）。
+const UI_EXECUTION_LIGHT_COLUMNS = [
+  "id", "project_id", "source_id", "source_table", "created_at", "updated_at",
+  "batch_id", "test_case_id", "executor", "status", "trigger_type",
+  "video_path", "trace_path", "start_time", "end_time", "duration",
+] as const;
+const toCamel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+router.get("/executions", (req, res, next) => {
+  if (String(req.query.light || "") !== "1") { next(); return; }
+  const projectId = pid(req);
+  if (!projectId) { res.status(400).json({ error: "projectId 必填" }); return; }
+  const rows = getDb()
+    .prepare(`SELECT ${UI_EXECUTION_LIGHT_COLUMNS.join(", ")} FROM ui_executions WHERE project_id=?`)
+    .all(projectId) as Record<string, any>[];
+  const items = rows.map((row) => {
+    const item: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(row)) item[toCamel(k)] = v;
+    return item;
+  });
+  res.json({ items, total: items.length });
+});
+router.use("/executions", crudRouter("ui_executions"));
 
 // 别名：前端 service 的 uiCaseStepDetails 指向 /testcases-case-steps，与 /case-step-details 同源同表
 router.use("/testcases-case-steps", crudRouter("ui_case_step_details"));

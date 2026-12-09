@@ -23,6 +23,9 @@ describe("api case store", () => {
 
   it("enforces a single main step per interface case", () => {
     const store = createCaseStore(db);
+    // 用例创建会校验目标接口存在，先插入接口行
+    db.prepare("INSERT INTO api_interfaces (id, project_id, name, method, url, created_at, updated_at) VALUES (?,?,?,?,?,?,?)")
+      .run("i1", "p1", "login", "PUT", "/new", new Date().toISOString(), new Date().toISOString());
     const c = store.createInterfaceCase("p1", { name: "单接口", interfaceId: "i1" });
     store.addInterfaceStep("p1", c.id, "main", "{}");
     expect(() => store.addInterfaceStep("p1", c.id, "main", "{}")).toThrow("只能有一个 main 步骤");

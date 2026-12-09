@@ -6,6 +6,8 @@
  * 网络错误 / 非 2xx 按 config.maxRetries 重试，用 AbortController 做超时。
  */
 
+import { assertPublicHttpUrl } from "../url-guard.js"; // FIX-P0-SSRF：LLM apiUrl 出站防护
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
@@ -71,6 +73,8 @@ export async function fetchModels(
   config: Pick<LlmClientConfig, "apiUrl" | "apiKey">,
   timeoutMs = 15000
 ): Promise<string[]> {
+  // FIX-P0-SSRF：LLM API 地址为用户输入，出站前做协议/内网/DNS 解析校验
+  await assertPublicHttpUrl(config.apiUrl, "LLM API 地址");
   const url = `${config.apiUrl.replace(/\/+$/, "")}/models`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -109,6 +113,8 @@ export async function chatComplete(
     : DEFAULT_TIMEOUT_MS;
   const url = `${config.apiUrl.replace(/\/+$/, "")}/chat/completions`;
   const body = JSON.stringify({ model: config.model, messages, stream: false });
+  // FIX-P0-SSRF：出站前校验 apiUrl（chatComplete）
+  await assertPublicHttpUrl(config.apiUrl, "LLM API 地址");
 
   let lastError: Error = new Error("LLM 请求失败");
   // 确定性 4xx（除 408/429）不应重试：置位后在循环外抛出，避免 throw 被自身 catch 吞掉
@@ -177,6 +183,8 @@ export async function chatCompleteStream(
   const url = `${config.apiUrl.replace(/\/+$/, "")}/chat/completions`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // FIX-P0-SSRF：出站前校验 apiUrl（流式 chat）
+  await assertPublicHttpUrl(config.apiUrl, "LLM API 地址");
   try {
     const response = await fetch(url, {
       method: "POST",

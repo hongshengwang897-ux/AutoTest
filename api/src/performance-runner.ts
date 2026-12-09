@@ -7,6 +7,7 @@ import {
 import { deliverExecutionAlerts } from "./alert-delivery.js";
 import { closeProxyPool, createProxyPoolRuntime, nextProxy, type ProxyPoolRuntime } from "./proxy-pool.js";
 import { maskReportUrl } from "./url-utils.js";
+import { assertPublicHttpUrl } from "./url-guard.js"; // FIX-P0-SSRF：压测目标出站防护
 
 interface PreparedRequest {
   caseId: string;
@@ -583,6 +584,11 @@ export async function queuePerformanceRun(scenarioId: string) {
     const rows = scenarioRows(scenario);
     if (rows.length === 0) throw new Error("场景中没有可执行的接口用例");
     const prepared = rows.map((row) => prepareRequest(row, environment));
+    // FIX-P0-SSRF：压测目标即服务端出站请求，启动前统一做协议/内网/DNS 解析校验
+    // （与录制/识别共用 url-guard；确需内网压测时显式开启 allow-private-targets 或 AUTOTEST_ALLOW_PRIVATE_TARGETS=1）
+    for (const req of prepared) {
+      await assertPublicHttpUrl(req.url, `压测目标「${req.caseName}」`);
+    }
     proxyPool = scenario.use_proxy_pool ? await createProxyPoolRuntime() : undefined;
     const id = `perf-run-${createId()}`;
     const timestamp = now();

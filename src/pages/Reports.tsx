@@ -92,22 +92,29 @@ export default function Reports() {
   const [logView, setLogView] = useState<{ title: string; steps: StepView[]; log: string } | null>(null);
   const [perfView, setPerfView] = useState<PerformanceRun | null>(null);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [loadError, setLoadError] = useState(""); // FIX-D2: 列表加载失败信息（区别于「暂无数据」），非空时显示错误横幅+重试
+  const [perfTruncated, setPerfTruncated] = useState(false); // FIX-D2: 性能列表超出 200 条时提示截断
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(""); // FIX-D2: 每次加载（含重试）先清空错误
+    setPerfTruncated(false);
     try {
       if (module === "api") {
         if (!projectId) { setApiItems([]); return; }
         const res = await autotestService.apiReports.list({ projectId });
-        setApiItems(res.ok ? (res.data.items || []) : []);
+        if (res.ok) setApiItems(res.data.items || []);
+        else { setApiItems([]); setLoadError(res.error ? `加载失败：${res.error}` : "加载失败，请重试"); } // FIX-D2
       } else if (module === "ui") {
         if (!projectId) { setUiItems([]); setUiCases([]); return; }
         const [e, c] = await Promise.all([
-          autotestService.uiExecutions.list({ projectId }),
+          autotestService.uiExecutions.list({ projectId, light: 1 }), // FIX-D1: 轻量查询只拉标量列，详情/日志按 id 单独拉取
           autotestService.uiTestcases.list({ projectId }),
         ]);
         setUiItems(e.ok ? (e.data.items || []) : []);
         setUiCases(c.ok ? (c.data.items || []) : []);
+        const failed = [e, c].find((r) => !r.ok);
+        if (failed) setLoadError(failed.error ? `加载失败：${failed.error}` : "加载失败，请重试"); // FIX-D2
       } else if (module === "app") {
         if (!projectId) { setAppItems([]); setAppCases([]); return; }
         const [e, c] = await Promise.all([
@@ -116,9 +123,19 @@ export default function Reports() {
         ]);
         setAppItems(e.ok ? (e.data.items || []) : []);
         setAppCases(c.ok ? (c.data.items || []) : []);
+        const failed = [e, c].find((r) => !r.ok);
+        if (failed) setLoadError(failed.error ? `加载失败：${failed.error}` : "加载失败，请重试"); // FIX-D2
       } else {
-        const res = await performanceTestsService.listRuns({ limit: 100 });
-        setPerfItems(res.ok ? (res.data.items || []) : []);
+        const res = await performanceTestsService.listRuns({ limit: 200 }); // FIX-D2: limit 100 → 200（后端单页上限即 200）
+        if (res.ok) {
+          setPerfItems(res.data.items || []);
+          const items = res.data.items || [];
+          // FIX-D2: 超出 200 条时提示「仅显示最近 200 条」（后端返回 total 为全量计数）
+          setPerfTruncated((res.data.total ?? items.length) > items.length || items.length >= 200);
+        } else {
+          setPerfItems([]);
+          setLoadError(res.error ? `加载失败：${res.error}` : "加载失败，请重试"); // FIX-D2
+        }
       }
     } finally {
       setLoading(false);
@@ -160,6 +177,20 @@ export default function Reports() {
     setPerfView(res.data);
   };
 
+  // FIX-D1: UI 执行的步骤结果/日志为重数据，列表（light=1）不含这些列——查看详情时按 id 拉取完整记录
+  const openUiExecutionLog = async (id: string, caseName: string) => {
+    setDetailLoading(true);
+    const res = await autotestService.uiExecutions.get(id, projectId);
+    setDetailLoading(false);
+    if (!res.ok) { setMessage({ type: "error", text: res.error || "加载执行详情失败" }); return; }
+    const detail = res.data;
+    setLogView({
+      title: `UI 执行日志 · ${caseName}`,
+      steps: parseUiSteps(detail.stepResults),
+      log: detail.log || "（无日志）",
+    });
+  };
+
   const rows = useMemo<Row[]>(() => {
     if (module === "api") {
       return apiItems.map((r) => ({
@@ -175,15 +206,14 @@ export default function Reports() {
       const caseName = new Map(uiCases.map((c) => [c.id, c.name]));
       return uiItems.map((e) => {
         const st = UI_STATUS[Number(e.status)] || { text: String(e.status), tone: "gray" as const };
-        const steps = parseUiSteps(e.stepResults);
-        const passed = steps.filter((s) => s.status === "success").length;
+        // FIX-D1: light 列表不含 step_results，结果列不再统计步骤数；点「查看」时按 id 拉取完整详情
         const cname = caseName.get(e.testCaseId) || e.testCaseId;
         return {
           id: e.id, name: cname, sub: e.id,
           statusText: st.text, tone: st.tone,
-          result: steps.length ? `${passed}/${steps.length} 步骤` : "-",
+          result: "-",
           duration: durationText(e.duration), time: formatDateTime(e.startTime),
-          onView: () => setLogView({ title: `UI 执行日志 · ${cname}`, steps, log: e.log || "（无日志）" }),
+          onView: () => void openUiExecutionLog(e.id, cname),
         };
       });
     }
@@ -245,6 +275,14 @@ export default function Reports() {
         </span>
       </div>
 
+      {/* FIX-D2: 列表加载失败横幅（与「暂无数据」区分），提供重试入口 */}
+      {!loading && loadError && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">
+          <span>{moduleLabel}报告{loadError}</span>
+          <button onClick={() => void load()} className="shrink-0 rounded border border-danger/40 px-3 py-1 text-xs font-medium text-danger hover:bg-danger/10">重试</button>
+        </div>
+      )}
+
       <div className="flex items-center gap-3">
         <div className="relative min-w-0 flex-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-tertiary" /><input placeholder={`搜索${moduleLabel}报告`} value={search} onChange={(event) => setSearch(event.target.value)} className="input w-full pl-10" /></div>
         <div className="relative"><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="input w-32 cursor-pointer appearance-none pr-8"><option value="all">全部状态</option><option value="success">成功</option><option value="failed">失败</option><option value="running">运行中</option></select><ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-tertiary" /></div>
@@ -267,10 +305,14 @@ export default function Reports() {
           ))}</tbody>
         </table>
         {loading && <div className="py-8 text-center text-sm text-text-tertiary"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />加载中...</div>}
-        {!loading && filtered.length === 0 && <div className="py-12 text-center text-sm text-text-tertiary">{projectId || module === "perf" ? `暂无${moduleLabel}报告` : "请先在顶部选择项目"}</div>}
+        {!loading && !loadError && filtered.length === 0 && <div className="py-12 text-center text-sm text-text-tertiary">{projectId || module === "perf" ? `暂无${moduleLabel}报告` : "请先在顶部选择项目"}</div>}
       </div>
 
-      <div className="text-sm text-text-tertiary">共 {filtered.length} 条记录</div>
+      <div className="flex items-center gap-3 text-sm text-text-tertiary">
+        <span>共 {filtered.length} 条记录</span>
+        {/* FIX-D2: 性能模块超出 200 条时提示截断 */}
+        {module === "perf" && perfTruncated && <span className="rounded bg-warning/10 px-2 py-0.5 text-xs text-warning">仅显示最近 200 条</span>}
+      </div>
       {detailLoading && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"><Loader2 className="h-7 w-7 animate-spin text-accent" /></div>}
 
       {/* 接口自动化：HTML 报告弹窗 */}
@@ -288,7 +330,8 @@ export default function Reports() {
                 <button onClick={() => { setApiHtml(""); setApiDetail(null); }} className="flex h-8 w-8 items-center justify-center rounded text-text-secondary hover:bg-bg-elevated" title="关闭"><X className="h-4 w-4" /></button>
               </div>
             </div>
-            <iframe title="接口自动化报告内容" srcDoc={apiHtml} className="min-h-0 w-full flex-1 bg-white" />
+            {/* FIX-D3: iframe 加 sandbox=""——报告 HTML 来自接口数据，禁用脚本执行，防注入扩散 */}
+            <iframe title="接口自动化报告内容" srcDoc={apiHtml} sandbox="" className="min-h-0 w-full flex-1 bg-white" />
           </div>
         </div>
       )}

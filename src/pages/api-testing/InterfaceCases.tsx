@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
-import { Plus, Trash2, RefreshCw, Sparkles } from "lucide-react";
+import { Plus, Trash2, RefreshCw, Sparkles, Pencil } from "lucide-react";
 import { autotestService } from "@/api/services";
-import { post, del } from "@/api/client";
+import { post, put, del } from "@/api/client";
 import { API } from "@/api/endpoints";
-import InterfaceDataEditor, { emptyInterfaceData } from "@/components/InterfaceDataEditor";
+// FIX-B6 复用 InterfaceDataEditor 编辑前置/附加步骤的 interface_data（只 import，不改其文件）
+import InterfaceDataEditor, { emptyInterfaceData, validateInterfaceData } from "@/components/InterfaceDataEditor";
 import Popconfirm from "@/components/ui/Popconfirm";
 import { TextAction, Tag } from "@/components/ui/DataTable";
 import Modal from "@/components/ui/Modal";
 import { PageHeader, Button, Field, Select, TextInput } from "@/components/ui/Form";
 import { toast } from "@/components/ui/Toast";
 import AiGenerateCasesModal from "./AiGenerateCasesModal";
-import type { ApiInterface, ApiInterfaceCase } from "@/types/autotest";
+import type { ApiInterface, ApiInterfaceCase, InterfaceData } from "@/types/autotest";
 
 /** 页签 2：接口用例 — 单接口用例（precondition + 唯一 main） */
 export default function InterfaceCases({ projectId }: { projectId: string }) {
@@ -22,6 +23,9 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
   const [showCreate, setShowCreate] = useState(false);
   const [createName, setCreateName] = useState("");
   const [createInterfaceId, setCreateInterfaceId] = useState("");
+  // FIX-B6 前置/附加步骤编辑状态：当前编辑的步骤行 + 编辑器中的 interface_data 快照
+  const [editingStep, setEditingStep] = useState<any | null>(null);
+  const [editingData, setEditingData] = useState<InterfaceData | null>(null);
 
   const load = async () => {
     const [iRes, cRes] = await Promise.all([
@@ -100,6 +104,28 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
     void loadSteps();
   };
 
+  // ── FIX-B6 前置/附加步骤编辑 ──
+  /** 打开编辑：把步骤的 interface_data（method/url/headers/body 等）带入编辑器；
+   * 空快照（新加前置步骤）时以 emptyInterfaceData 兜底，编辑器初始为空表单。 */
+  const openEditStep = (step: any) => {
+    setEditingStep(step);
+    setEditingData({ ...emptyInterfaceData(), ...(step?.interfaceData || {}) });
+  };
+  /** 关闭编辑弹窗（取消/保存后共用，避免残留旧快照） */
+  const closeStepEdit = () => { setEditingStep(null); setEditingData(null); };
+  /** 保存回步骤：调用既有步骤更新接口 PUT /interface-steps/:id（与 ScenarioCases 保存步骤同一契约）。
+   * main 步骤不提供编辑入口，保持原行为不变。 */
+  const saveStepEdit = async () => {
+    if (!editingStep || !editingData) return;
+    const check = validateInterfaceData(editingData);
+    if (!check.ok) { toast.error(check.error || "校验失败"); return; }
+    const res = await put(API.autotest.api.interfaceStep(editingStep.id), { projectId, interfaceData: editingData });
+    if (!res.ok) { toast.error(res.error || "保存失败"); return; }
+    toast.success("步骤已保存");
+    closeStepEdit();
+    void loadSteps();
+  };
+
   return (
     <div className="h-full flex gap-3">
       <aside className="w-60 shrink-0 rounded-lg border border-border/60 bg-bg-card p-2 flex flex-col">
@@ -139,9 +165,13 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
               <span className="text-[10px] font-bold font-mono text-accent">{s.interfaceData?.method || "GET"}</span>
               <span title={s.interfaceData?.url} className="flex-1 truncate text-xs font-mono text-accent">{s.interfaceData?.url || <span className="text-text-tertiary">（未配置 URL）</span>}</span>
               {s.role !== "main" && (
-                <Popconfirm title="删除该前置步骤？" okText="删除" onConfirm={() => void removeStep(s.id)}>
-                  <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => {}} />
-                </Popconfirm>
+                <>
+                  {/* FIX-B6 前置/附加步骤编辑入口：复用 InterfaceDataEditor 编辑步骤快照 */}
+                  <TextAction icon={<Pencil className="w-3.5 h-3.5" />} label="编辑" onClick={() => openEditStep(s)} />
+                  <Popconfirm title="删除该前置步骤？" okText="删除" onConfirm={() => void removeStep(s.id)}>
+                    <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => {}} />
+                  </Popconfirm>
+                </>
               )}
               {s.role === "main" && <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger title="main 步骤不可删除" onClick={() => toast.warning("main 步骤不可删除，只能编辑")} />}
             </div>
@@ -161,6 +191,21 @@ export default function InterfaceCases({ projectId }: { projectId: string }) {
             </Select>
           </Field>
         </div>
+      </Modal>
+      {/* FIX-B6 前置/附加步骤编辑弹窗：复用 InterfaceDataEditor（method/url/headers/params/body/提取/断言/hooks） */}
+      <Modal
+        open={!!editingStep}
+        title="编辑前置步骤"
+        onClose={closeStepEdit}
+        width="max-w-2xl"
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeStepEdit}>取消</Button>
+            <Button onClick={() => void saveStepEdit()}>保存</Button>
+          </>
+        }
+      >
+        {editingData && <InterfaceDataEditor value={editingData} onChange={setEditingData} />}
       </Modal>
       <AiGenerateCasesModal
         open={showAiGenerate}

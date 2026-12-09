@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { autotestService } from "@/api/services";
 import ModuleTree from "@/components/ModuleTree";
 import type { UiModule } from "@/types/autotest";
-import { confirmAction } from "@/components/ConfirmDialog";
-import { promptAction } from "@/components/PromptDialog";
+import { promptAction } from "@/components/PromptDialog"; // FIX-C15: 删除确认移入 ModuleTree，confirmAction 不再使用
 import { toast } from "@/components/ui/Toast";
 import FullscreenButton from "@/components/ui/FullscreenButton";
 import PagesManage from "./PagesManage";
@@ -14,11 +13,13 @@ import PublicDataManage from "./PublicDataManage";
 import EnvConfigsManage from "./EnvConfigsManage";
 import ActuatorsManage from "./ActuatorsManage";
 import UiExplorePage from "./UiExplorePage";
+import ElementsManage from "./ElementsManage"; // FIX-C2: 元素管理页签（组件此前已存在但未被引用）
 
-type TabKey = "pages" | "pageSteps" | "testcases" | "executions" | "batch" | "publicData" | "envConfigs" | "actuators" | "explore";
+type TabKey = "pages" | "elements" | "pageSteps" | "testcases" | "executions" | "batch" | "publicData" | "envConfigs" | "actuators" | "explore";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "pages", label: "页面管理" },
+  { key: "elements", label: "元素管理" }, // FIX-C2: 放在「页面管理」之后
   { key: "pageSteps", label: "页面步骤" },
   { key: "testcases", label: "测试用例" },
   { key: "executions", label: "执行记录" },
@@ -53,17 +54,29 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
     void loadModules();
   };
   const deleteModule = async (id: string) => {
-    if (!await confirmAction({ title: "删除模块？", message: "将删除该模块（含子模块需逐个处理）。", confirmLabel: "确认删除" })) return;
-    await autotestService.uiModules.remove(id, projectId);
+    // FIX-C15: 删除确认已统一移到 ModuleTree（树内删除入口先确认），此处只负责调用与失败提示；
+    // 之前不检查 res.ok 导致删除失败（如有用例引用）被静默吞掉
+    const res = await autotestService.uiModules.remove(id, projectId);
+    if (!res.ok) { toast.error(res.error || "删除模块失败"); return; }
     if (selectedModuleId === id) setSelectedModuleId("");
+    void loadModules();
+  };
+
+  // FIX-C15: 接线 onRename——ModuleTree 的「编辑模块」此前只弹输入框，service 调用从未接上
+  const renameModule = async (id: string, name: string) => {
+    const res = await autotestService.uiModules.update(id, { projectId, name }, projectId);
+    if (!res.ok) { toast.error(res.error || "重命名模块失败"); return; }
     void loadModules();
   };
 
   const renderTab = () => {
     switch (activeTab) {
       case "pages": return <PagesManage projectId={projectId} defaultModuleId={selectedModuleId} />;
+      // FIX-C2: 元素管理页签渲染（ElementsManage 接收 projectId）
+      case "elements": return <ElementsManage projectId={projectId} />;
       case "pageSteps": return <PageStepsManage projectId={projectId} />;
-      case "testcases": return <TestCasesManage projectId={projectId} />;
+      // FIX-C4: 用例运行提交成功后由父组件切到执行记录页签
+      case "testcases": return <TestCasesManage projectId={projectId} onGoExecutions={() => setActiveTab("executions")} />;
       case "executions":
       case "batch": return <ExecutionsManage projectId={projectId} />;
       case "publicData": return <PublicDataManage projectId={projectId} />;
@@ -84,6 +97,8 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
           onSelect={(id) => setSelectedModuleId(id)}
           onCreate={(p, l) => void createModule(p, l)}
           onDelete={(id) => void deleteModule(id)}
+          // FIX-C15: 接线重命名（ModuleTree 已支持 onRename，之前没接 service 调用）
+          onRename={(id, name) => void renameModule(id, name)}
           title="模块管理"
         />
       </aside>

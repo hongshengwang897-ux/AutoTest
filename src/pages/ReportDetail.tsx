@@ -4,6 +4,7 @@ import { ArrowLeft, Download, ImageIcon, Clock, FileText, AlertCircle, CheckCirc
 import StatusBadge from "@/components/StatusBadge";
 import LogTerminal from "@/components/LogTerminal";
 import { executionsService } from "@/api/services";
+import { safeFilename } from "@/utils/report-export";
 
 // 后端返回的执行详情/步骤结构较松散（含接口类型未声明的 error 等字段），
 // 沿用原实现的宽松取值方式，避免为拆分而改动运行时行为。
@@ -22,9 +23,12 @@ function countPassed(steps: ReportStep[]): number {
   return steps.filter((s) => s.status === "pass").length;
 }
 
-// 时间戳格式化（无效值显示 "-"）
+// 时间戳格式化（空值显示 "-"，非法值兜底显示 "—"）
 function formatDateTime(value: string | number | undefined | null): string {
-  return value ? new Date(value).toLocaleString("zh-CN") : "-";
+  if (!value) return "-";
+  const date = new Date(value);
+  // FIX-D5: 非法时间值（解析为 Invalid Date）不再直接渲染 "Invalid Date"，兜底显示 "—"
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("zh-CN");
 }
 
 // 持续时间格式化（毫秒 → 秒，无效值显示 "-"）
@@ -57,9 +61,9 @@ function toScreenshotSrc(src: string): string {
   return src.startsWith("data:") ? src : `data:image/png;base64,${src}`;
 }
 
-// 报告 JSON 文件名
+// 报告 JSON 文件名（FIX-D5: 用例名经 safeFilename 清洗，规避非法字符与 Windows 保留名）
 function buildReportFileName(exec: ReportExecution): string {
-  return `${exec.caseName || "report"}-${exec.id}.json`;
+  return `${safeFilename(String(exec.caseName || "report"))}-${safeFilename(String(exec.id || "execution"))}.json`;
 }
 
 // 把执行详情序列化为 JSON 并触发浏览器下载
@@ -73,11 +77,29 @@ function downloadReportJson(exec: ReportExecution) {
   URL.revokeObjectURL(url);
 }
 
+// FIX-D5: 加载失败类型——404（报告不存在）与其他错误（附 HTTP 信息，可重试）分开呈现
+type LoadFailure = { kind: "not_found" } | { kind: "error"; message: string };
+
 // 拉取执行详情；id 缺失时保持加载态（与原实现一致）
-async function loadExecution(id: string | undefined, deps: { setExec: (exec: ReportExecution) => void; setLoading: (loading: boolean) => void }) {
+async function loadExecution(id: string | undefined, deps: {
+  setExec: (exec: ReportExecution) => void;
+  setLoading: (loading: boolean) => void;
+  setFailure: (failure: LoadFailure | null) => void;
+}) {
   if (!id) return;
   const res = await executionsService.getById(id);
-  if (res.ok) deps.setExec(res.data);
+  if (res.ok) {
+    deps.setExec(res.data);
+    deps.setFailure(null);
+  } else if (res.status === 404) {
+    // FIX-D5: 404 单独呈现「报告不存在」
+    deps.setExec(null);
+    deps.setFailure({ kind: "not_found" });
+  } else {
+    // FIX-D5: 其他错误显示「加载失败：HTTP xxx」，可重试
+    deps.setExec(null);
+    deps.setFailure({ kind: "error", message: res.error || (res.status > 0 ? `HTTP ${res.status}` : "网络错误") });
+  }
   deps.setLoading(false);
 }
 
@@ -207,12 +229,31 @@ export default function ReportDetail() {
   const navigate = useNavigate();
   const [exec, setExec] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [failure, setFailure] = useState<LoadFailure | null>(null); // FIX-D5: 加载失败状态
 
   useEffect(() => {
-    loadExecution(id, { setExec, setLoading });
+    loadExecution(id, { setExec, setLoading, setFailure });
   }, [id]);
 
+  // FIX-D5: 重试按钮——清空失败态后重新拉取
+  const retry = () => {
+    setFailure(null);
+    setLoading(true);
+    void loadExecution(id, { setExec, setLoading, setFailure });
+  };
+
   if (loading) return <div className="flex items-center justify-center h-64 text-text-tertiary">加载中...</div>;
+  // FIX-D5: 非法 id/请求异常等其他错误（含「加载失败：HTTP xxx」），与 404 分开展示
+  if (failure?.kind === "error") return (
+    <div className="flex flex-col items-center justify-center h-64">
+      <p className="text-danger">加载失败：{failure.message}</p>
+      <div className="mt-3 flex gap-2">
+        <button className="btn-secondary" onClick={retry}>重试</button>
+        <button className="btn-secondary" onClick={() => navigate("/reports")}>返回列表</button>
+      </div>
+    </div>
+  );
+  // FIX-D5: 仅 404（报告不存在）走该占位
   if (!exec) return <ReportNotFound onBack={() => navigate("/reports")} />;
 
   const steps = getSteps(exec);

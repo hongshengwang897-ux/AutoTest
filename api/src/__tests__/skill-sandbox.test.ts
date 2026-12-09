@@ -43,7 +43,6 @@ describe("validateSkillCommand 执行护栏", () => {
   it("放行白名单启动器", () => {
     expect(() => validateSkillCommand(["python", "main.py"])).not.toThrow();
     expect(() => validateSkillCommand(["node", "index.js"])).not.toThrow();
-    expect(() => validateSkillCommand(["npx", "playwright-cli", "test"])).not.toThrow();
   });
 
   it("拒绝非白名单启动器（rm/bash/curl）", () => {
@@ -57,9 +56,12 @@ describe("validateSkillCommand 执行护栏", () => {
     expect(() => validateSkillCommand(["node", "-e", "require('fs')"])).toThrow(SkillGuardError);
   });
 
-  it("拒绝运行期装包（npx install）", () => {
+  it("拒绝 npx（会联网下载并执行任意包，整体禁用）与 python -m 装包/文件服务", () => {
+    // FIX-P1-B5：npx 任意包都会联网执行，从「仅拦 install 子命令」升级为整体拒绝
+    expect(() => validateSkillCommand(["npx", "playwright-cli", "test"])).toThrow(SkillGuardError);
     expect(() => validateSkillCommand(["npx", "install", "lodash"])).toThrow(SkillGuardError);
-    expect(() => validateSkillCommand(["npx", "publish"])).toThrow(SkillGuardError);
+    expect(() => validateSkillCommand(["python", "-m", "pip", "install", "requests"])).toThrow(SkillGuardError);
+    expect(() => validateSkillCommand(["python", "-m", "http.server", "8000"])).toThrow(SkillGuardError);
   });
 
   it("空 argv 报错", () => {

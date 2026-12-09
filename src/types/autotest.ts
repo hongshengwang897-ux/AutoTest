@@ -391,6 +391,8 @@ export interface ScheduledTask extends EntityBase {
   retryInterval: number;
   autoHealEnabled: boolean;
   healCaseLimit: number;
+  /** FIX-A3：任务执行绑定的环境 id（空 = 使用步骤自带环境） */
+  environmentId?: string;
   status: ScheduledTaskStatus;
   lastRunAt: string;
   nextRunAt: string;

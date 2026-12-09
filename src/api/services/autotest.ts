@@ -291,18 +291,18 @@ export const autotestService = {
   generateApiCase(payload: { projectId: string; interfaceId: string; environmentId?: string; userHint?: string }) {
     return post<{ caseId: string; attempts: number; finalStatus: string; reportId?: string }>(API.ai.generateApiCase, payload);
   },
-  /** AI 批量生成接口测试用例（对齐 WHartTest：生成范围/登录前置/业务描述） */
+  /** AI 批量生成接口测试用例（对齐 WHartTest：生成范围/登录前置/业务描述）——FIX-C5: 默认超时 120s */
   generateApiCasesBatch(payload: {
     projectId: string; interfaceIds: string[]; scopes: Array<"basic" | "params">;
     loginInterfaceId?: string; businessDescription?: string;
   }, options?: { timeout?: number }) {
     return post<{ ok: boolean; created: number; cases: Array<{ id: string; name: string; interfaceName: string }>; failures: Array<{ interfaceName: string; error: string }>; tokensUsed: number }>(
-      API.ai.generateApiCasesBatch, payload, options,
+      API.ai.generateApiCasesBatch, payload, { timeout: 120000, ...options },
     );
   },
-  /** AI 生成 UI 用例（SP4） */
-  generateUiCase(payload: { projectId: string; pageId: string; userHint?: string }) {
-    return post<{ caseId: string; pageStepId: string }>(API.ai.generateUiCase, payload);
+  /** AI 生成 UI 用例（SP4）——FIX-C5: LLM 生成较慢，默认超时放宽到 120s，可通过 options.timeout 覆盖 */
+  generateUiCase(payload: { projectId: string; pageId: string; userHint?: string }, options?: { timeout?: number }) {
+    return post<{ caseId: string; pageStepId: string }>(API.ai.generateUiCase, payload, { timeout: 120000, ...options });
   },
   /** AI 生成功能测试用例（草稿预览，preview=true 不入库） */
   generateTestcaseDrafts(payload: {
@@ -371,7 +371,7 @@ export const autotestService = {
     review(id: string, status: ReviewStatus, projectId: string) {
       return post<FunctionalTestcase>(API.testcaseCenter.review(id), { status, projectId });
     },
-    /** 功能用例执行（三种模式：hybrid/script_only/ai_only） */
+    /** 功能用例执行（三种模式：hybrid/script_only/ai_only）——FIX-C5: 执行可能超过 15s，默认超时 120s */
     execute(id: string, payload: {
       projectId: string;
       executionMode: "hybrid" | "script_only" | "ai_only";
@@ -381,9 +381,9 @@ export const autotestService = {
       browserType?: string;
       headless?: boolean;
       concurrency?: number;
-    }) {
+    }, options?: { timeout?: number }) {
       return post<{ executionId: string; mode: string; uiTestCaseId: string; generateAsset: boolean }>(
-        API.testcaseCenter.execute(id), payload,
+        API.testcaseCenter.execute(id), payload, { timeout: 120000, ...options },
       );
     },
     batchDelete(ids: string[], projectId: string) {
@@ -453,9 +453,9 @@ export const autotestService = {
   getTrace(id: string, projectId: string) {
     return get<{ traceData: string; log: string }>(API.autotest.ui.trace(id), { params: { projectId } });
   },
-  /** UI 自动化 AI 探索：预览探索计划（LLM 设计页面/元素/用例，不落库）；skillId 可选——注入选中 Skill 指令 */
-  uiExplorePreview(payload: { projectId: string; requirement: string; baseUrl?: string; userHint?: string; caseCount?: number; skillId?: string }) {
-    return post<any>(API.autotest.ui.explorePreview, payload);
+  /** UI 自动化 AI 探索：预览探索计划（LLM 设计页面/元素/用例，不落库）；skillId 可选——注入选中 Skill 指令。FIX-C5: 默认超时 120s */
+  uiExplorePreview(payload: { projectId: string; requirement: string; baseUrl?: string; userHint?: string; caseCount?: number; skillId?: string }, options?: { timeout?: number }) {
+    return post<any>(API.autotest.ui.explorePreview, payload, { timeout: 120000, ...options });
   },
   /** UI 自动化 AI 探索：落地探索计划（自动创建页面/元素/页面步骤/用例） */
   uiExploreApply(payload: { projectId: string; moduleId?: string; plan: any }) {
@@ -523,16 +523,19 @@ export const autotestService = {
         return del(API.autotest.app.testcase(id), { params: { projectId } });
       },
     },
-    /** 执行单条 APP 用例（dryRun=true 只做结构装配，不连设备） */
-    runTestcase(id: string, payload: { projectId: string; deviceId: string; appId?: string; dryRun?: boolean }) {
+    /**
+     * 执行单条 APP 用例（dryRun=true 只做结构装配，不连设备）。
+     * FIX-C5: 真实执行需等 Appium 逐步跑完，远超默认 15s——默认超时放宽到 300s，可用 options.timeout 覆盖（不改变现有参数顺序）。
+     */
+    runTestcase(id: string, payload: { projectId: string; deviceId: string; appId?: string; dryRun?: boolean }, options?: { timeout?: number }) {
       return post<{ id: string; status: string; failedCount: number; totalSteps: number; log: string }>(
-        API.autotest.app.testcaseRun(id), payload,
+        API.autotest.app.testcaseRun(id), payload, { timeout: 300000, ...options },
       );
     },
-    /** 批量执行 APP 用例 */
-    batchRun(payload: { projectId: string; deviceId: string; appId?: string; testcaseIds: string[]; dryRun?: boolean }) {
+    /** 批量执行 APP 用例——FIX-C5: 同上，默认超时 300s */
+    batchRun(payload: { projectId: string; deviceId: string; appId?: string; testcaseIds: string[]; dryRun?: boolean }, options?: { timeout?: number }) {
       return post<{ batchId: string; total: number; passed: number; failed: number }>(
-        API.autotest.app.batchRun, payload,
+        API.autotest.app.batchRun, payload, { timeout: 300000, ...options },
       );
     },
     executions: {
@@ -543,9 +546,9 @@ export const autotestService = {
         return get<AppExecution>(API.autotest.app.execution(id));
       },
     },
-    /** APP 自动化 AI 探索：预览探索计划（LLM 设计用例+Appium 步骤，不落库）；skillId 可选——注入选中 Skill 指令 */
-    explorePreview(payload: { projectId: string; requirement: string; userHint?: string; caseCount?: number; skillId?: string }) {
-      return post<any>(API.autotest.app.explorePreview, payload);
+    /** APP 自动化 AI 探索：预览探索计划（LLM 设计用例+Appium 步骤，不落库）；skillId 可选——注入选中 Skill 指令。FIX-C5: 默认超时 120s */
+    explorePreview(payload: { projectId: string; requirement: string; userHint?: string; caseCount?: number; skillId?: string }, options?: { timeout?: number }) {
+      return post<any>(API.autotest.app.explorePreview, payload, { timeout: 120000, ...options });
     },
     /** APP 自动化 AI 探索：落地探索计划（可选自动创建模块 + 用例 + 步骤） */
     exploreApply(payload: { projectId: string; moduleId?: string; createModule?: boolean; moduleName?: string; plan: any }) {

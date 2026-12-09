@@ -164,7 +164,15 @@ export default function ModuleTree({
             <button type="button" onClick={async () => { const name = await promptAction({ title: "编辑模块", label: "模块名称", initialValue: node.name }); if (name?.trim()) onRename(node.id, name.trim()); }} title="编辑" className="relative z-10 hidden group-hover:flex bg-bg-card p-1 text-text-tertiary hover:text-accent"><Pencil className="h-3 w-3" /></button>
           )}
           {onDelete && (
-            <button type="button" onClick={() => onDelete(node.id)} title="删除" className="relative z-10 hidden group-hover:flex bg-bg-card p-1 text-text-tertiary hover:text-danger"><Trash2 className="h-3 w-3" /></button>
+            // FIX-C15: hover 垃圾桶此前直接触发 onDelete（无确认、失败也无提示）；与「操作」下拉一致先确认再删
+            <button type="button" onClick={async () => {
+              if (node.children.length > 0) {
+                await confirmAction({ title: "无法删除", message: "该模块下存在子模块，请先删除子模块。", confirmLabel: "知道了" });
+                return;
+              }
+              const ok = await confirmAction({ title: "确认删除", message: `确定要删除模块 "${node.name}" 吗？`, confirmLabel: "确认" });
+              if (ok) onDelete(node.id);
+            }} title="删除" className="relative z-10 hidden group-hover:flex bg-bg-card p-1 text-text-tertiary hover:text-danger"><Trash2 className="h-3 w-3" /></button>
           )}
         </div>
         {expanded && hasChildren && <div className="ml-[13px] border-l border-border/50 pl-0">{node.children.map(renderNode)}</div>}

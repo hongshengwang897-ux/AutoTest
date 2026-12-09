@@ -20,6 +20,8 @@ export default function TaskManage({ projectId }: { projectId: string }) {
   const [activeId, setActiveId] = useState("");
   const [suiteCases, setSuiteCases] = useState<SuiteCaseRow[]>([]);
   const [scenarios, setScenarios] = useState<any[]>([]);
+  // FIX-B4 当前在下拉中选中的场景用例 id（未选择时「添加场景用例」按钮禁用）
+  const [scenarioId, setScenarioId] = useState("");
   const [envId, setEnvId] = useState("");
   const [environments, setEnvironments] = useState<Array<{ id: string; name: string }>>([]);
   const [running, setRunning] = useState(false);
@@ -47,6 +49,11 @@ export default function TaskManage({ projectId }: { projectId: string }) {
   };
   useEffect(() => { void load(); }, [projectId]);
   useEffect(() => { void loadSuiteCases(); }, [projectId, activeId]);
+  // FIX-B4 场景选择默认值：仅一个场景时自动选中（保持原「直接加第一条」行为）；
+  // 多场景需手动选择，切换项目/列表刷新后若原选中项仍在则保留，否则清空
+  useEffect(() => {
+    setScenarioId((prev) => (prev && scenarios.some((s) => s.id === prev) ? prev : scenarios.length === 1 ? String(scenarios[0].id) : ""));
+  }, [scenarios]);
 
   const createSuite = async () => {
     const name = await promptAction({ title: "新建任务套件", label: "套件名称", placeholder: "输入任务套件名称" });
@@ -56,8 +63,11 @@ export default function TaskManage({ projectId }: { projectId: string }) {
     setActiveId(res.data.id); void load();
   };
   const addCase = async () => {
-    if (!activeId || !scenarios.length) return;
-    const res = await post(`${API.autotest.api.taskSuites}/${activeId}/cases`, { projectId, caseType: "scenario", caseId: scenarios[0].id });
+    // FIX-B4 按下拉选中的场景添加（不再恒取 scenarios[0]）；未选择时不动作
+    if (!activeId || !scenarioId) return;
+    // FIX-B4 防重复：套件用例列表已含该 caseId 时提示并中止（服务端 FIX-B11 也会拦截）
+    if (suiteCases.some((row) => row.testcaseId === scenarioId)) { toast.warning("该用例已在套件中"); return; }
+    const res = await post(`${API.autotest.api.taskSuites}/${activeId}/cases`, { projectId, caseType: "scenario", caseId: scenarioId });
     if (!res.ok) { toast.error(res.error || "添加失败"); return; }
     void loadSuiteCases();
   };
@@ -65,7 +75,10 @@ export default function TaskManage({ projectId }: { projectId: string }) {
     if (!activeId) return;
     setRunning(true);
     try {
-      const res = await post(`${API.autotest.api.taskSuites}/${activeId}/run`, { projectId, environmentId: envId });
+      // FIX-B5 套件执行耗时可能远超默认 15s：调用处显式传 10 分钟超时，避免前端先超时误报。
+      // 注：当前调用是 post(url, body, config)（client.ts 的 config 支持 { timeout }）；
+      // 若后续迁移到 autotestService.runTaskSuite，其新增的 options 参数将由另一工程师兼容同样的 { timeout: 600000 }
+      const res = await post(`${API.autotest.api.taskSuites}/${activeId}/run`, { projectId, environmentId: envId }, { timeout: 600000 });
       if (!res.ok) { toast.error(res.error || "执行失败"); return; }
       toast.success(`执行完成：${res.data.status}（通过 ${res.data.passed}/${res.data.total}），报告已生成`);
     } finally {
@@ -128,7 +141,20 @@ export default function TaskManage({ projectId }: { projectId: string }) {
         </div>
         <div className="flex items-center justify-between shrink-0">
           <h3 className="text-xs font-semibold">套件用例 ({suiteCases.length})</h3>
-          <Button variant="secondary" onClick={() => void addCase()} disabled={!activeId} className="!py-1 !px-2 text-[11px]"><Plus className="w-3 h-3" /> 添加场景用例</Button>
+          <div className="flex items-center gap-2">
+            {/* FIX-B4 场景下拉：列出全部场景名；未选择时按钮禁用；仅一个场景时自动选中保持原行为 */}
+            <Select
+              value={scenarioId}
+              onChange={(e) => setScenarioId(e.target.value)}
+              disabled={!scenarios.length}
+              className="!w-52"
+              title="选择要加入套件的场景用例"
+            >
+              <option value="">{scenarios.length ? "请选择场景用例" : "暂无场景用例"}</option>
+              {scenarios.map((s) => <option key={s.id} value={s.id}>{s.name || s.id}</option>)}
+            </Select>
+            <Button variant="secondary" onClick={() => void addCase()} disabled={!activeId || !scenarioId} className="!py-1 !px-2 text-[11px]"><Plus className="w-3 h-3" /> 添加场景用例</Button>
+          </div>
         </div>
         <DataTable
           columns={suiteColumns}

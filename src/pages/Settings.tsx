@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { User, FolderKanban, Bell, Download, Upload, Save, Loader2 } from "lucide-react";
 import { settingsService, type SettingsData } from "@/api/services";
 import { confirmAction } from "@/components/ConfirmDialog";
@@ -229,10 +229,110 @@ function ProfileTab({ profile, onUploadAvatar, onChangeField }: {
   );
 }
 
+// FIX-D7: 数值输入统一组件——onChange 即钳制到合法区间（存储值永远合法）；
+// 非法输入（空值/非数字/越界）红框提示并通过 onValidityChange 上报，父级据此禁用保存按钮；
+// 空值立即恢复默认值（不提交空串），失焦时把显示值收敛为已生效的合法值
+function NumberSettingField({ fieldKey, label, value, defaultValue, min, max, hint, onChange, onValidityChange, resetKey }: {
+  fieldKey: string;
+  label: string;
+  value: number;
+  defaultValue: number;
+  min: number;
+  max?: number;
+  hint?: string;
+  onChange: (value: number) => void;
+  onValidityChange: (key: string, error: string) => void;
+  resetKey: number;
+}) {
+  const [raw, setRaw] = useState(String(value));
+  const [error, setError] = useState("");
+  const lastEmitted = useRef<number>(value);
+
+  const rangeText = max != null ? `${min}～${max}` : `≥ ${min}`;
+
+  // 外部值变化（服务端加载/取消恢复默认）时同步显示并清除错误；本组件自己钳制上报的值不触发重置
+  useEffect(() => {
+    if (value !== lastEmitted.current) {
+      lastEmitted.current = value;
+      setRaw(String(value));
+      setError("");
+      onValidityChange(fieldKey, "");
+    }
+  }, [value, fieldKey, onValidityChange]);
+
+  // 取消/保存后重置显示态
+  useEffect(() => {
+    if (resetKey > 0) {
+      lastEmitted.current = value;
+      setRaw(String(value));
+      setError("");
+      onValidityChange(fieldKey, "");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetKey]);
+
+  const clamp = (n: number) => (max != null ? Math.min(max, Math.max(min, n)) : Math.max(min, n));
+
+  const handleChange = (input: string) => {
+    setRaw(input);
+    if (input.trim() === "") {
+      // FIX-D7: 空值恢复默认值，绝不提交空串；红框提示直到失焦收敛
+      lastEmitted.current = defaultValue;
+      onChange(defaultValue);
+      setError("不能为空，失焦后恢复默认值");
+      onValidityChange(fieldKey, "empty");
+      return;
+    }
+    const parsed = Number(input);
+    if (!Number.isFinite(parsed)) {
+      // 非数字：保持上一个合法值，红框提示
+      setError("请输入数字");
+      onValidityChange(fieldKey, "nan");
+      return;
+    }
+    const clamped = clamp(parsed);
+    lastEmitted.current = clamped;
+    onChange(clamped);
+    if (clamped !== parsed) {
+      setError(`超出范围（${rangeText}），已自动调整为 ${clamped}`);
+      onValidityChange(fieldKey, "range");
+    } else {
+      setError("");
+      onValidityChange(fieldKey, "");
+    }
+  };
+
+  const handleBlur = () => {
+    // 失焦收敛：显示值回到已生效的合法值（空值 → 默认值，越界 → 钳制值）
+    setRaw(String(value));
+    setError("");
+    onValidityChange(fieldKey, "");
+  };
+
+  return (
+    <label className="space-y-1.5 block">
+      <span className="text-xs text-text-tertiary">{label}<span className="ml-1 text-text-tertiary/70">（{rangeText}{hint ? `，${hint}` : ""}）</span></span>
+      <input
+        type="number"
+        min={min}
+        max={max}
+        value={raw}
+        onChange={(e) => handleChange(e.target.value)}
+        onBlur={handleBlur}
+        aria-invalid={!!error}
+        className={`input ${error ? "border-danger focus:border-danger" : ""}`}
+      />
+      {error && <span className="text-xs text-danger">{error}</span>}
+    </label>
+  );
+}
+
 // 「工作区」标签页：执行参数与数据管理（导入/导出）
-function WorkspaceTab({ settings, setSettings, onExportAll, onImportClick, onImportFile, importRef }: {
+function WorkspaceTab({ settings, setSettings, onNumericValidity, numericResetKey, onExportAll, onImportClick, onImportFile, importRef }: {
   settings: SettingsData;
   setSettings: Dispatch<SetStateAction<SettingsData>>;
+  onNumericValidity: (key: string, error: string) => void;
+  numericResetKey: number;
   onExportAll: () => void;
   onImportClick: () => void;
   onImportFile: (file: File) => void;
@@ -242,9 +342,40 @@ function WorkspaceTab({ settings, setSettings, onExportAll, onImportClick, onImp
     <div className="grid grid-cols-2 gap-4">
       <div className="card p-6 space-y-4">
         <h3 className="text-sm font-semibold">执行参数</h3>
-        <label className="space-y-1.5 block"><span className="text-xs text-text-tertiary">最大并发数</span><input type="number" min={1} max={50} value={settings.maxConcurrency} onChange={(e) => setSettings((p) => ({ ...p, maxConcurrency: Number(e.target.value) }))} className="input" /></label>
-        <label className="space-y-1.5 block"><span className="text-xs text-text-tertiary">默认超时（秒）</span><input type="number" min={1} value={Math.round(settings.defaultTimeout / 1000)} onChange={(e) => setSettings((p) => ({ ...p, defaultTimeout: Number(e.target.value) * 1000 }))} className="input" /></label>
-        <label className="space-y-1.5 block"><span className="text-xs text-text-tertiary">失败重试次数</span><input type="number" min={0} max={10} value={settings.maxRetries} onChange={(e) => setSettings((p) => ({ ...p, maxRetries: Number(e.target.value), retryOnFailure: Number(e.target.value) > 0 }))} className="input" /></label>
+        {/* FIX-D7: 并发 1-50、超时 ≥1 秒（≥1000ms）、重试 0-10，非法输入红框并禁用保存，空值恢复默认 */}
+        <NumberSettingField
+          fieldKey="maxConcurrency"
+          label="最大并发数"
+          value={settings.maxConcurrency}
+          defaultValue={defaults.maxConcurrency}
+          min={1}
+          max={50}
+          onChange={(v) => setSettings((p) => ({ ...p, maxConcurrency: v }))}
+          onValidityChange={onNumericValidity}
+          resetKey={numericResetKey}
+        />
+        <NumberSettingField
+          fieldKey="defaultTimeout"
+          label="默认超时（秒）"
+          value={Math.round(settings.defaultTimeout / 1000)}
+          defaultValue={Math.round(defaults.defaultTimeout / 1000)}
+          min={1}
+          hint="不低于 1 秒"
+          onChange={(v) => setSettings((p) => ({ ...p, defaultTimeout: Math.round(v) * 1000 }))}
+          onValidityChange={onNumericValidity}
+          resetKey={numericResetKey}
+        />
+        <NumberSettingField
+          fieldKey="maxRetries"
+          label="失败重试次数"
+          value={settings.maxRetries}
+          defaultValue={defaults.maxRetries}
+          min={0}
+          max={10}
+          onChange={(v) => setSettings((p) => ({ ...p, maxRetries: v, retryOnFailure: v > 0 }))}
+          onValidityChange={onNumericValidity}
+          resetKey={numericResetKey}
+        />
         <label className="flex items-center justify-between p-3 bg-bg-elevated/50 rounded-lg"><span><span className="text-sm block">用例执行结束自动截图</span><span className="text-xs text-text-tertiary mt-1 block">固定开启，成功和失败均保存</span></span><input type="checkbox" checked disabled className="accent-accent w-4 h-4" /></label>
       </div>
       <div className="card p-6 space-y-3">
@@ -301,13 +432,35 @@ export default function Settings() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
+  // FIX-D7: 数值字段非法状态登记表（key → 错误类型）；非空时禁用保存
+  const [numericErrors, setNumericErrors] = useState<Record<string, string>>({});
+  // FIX-D7: 取消/重置信号——递增让数值输入组件把显示值收敛回 settings 当前值
+  const [numericResetKey, setNumericResetKey] = useState(0);
+
+  const handleNumericValidity = useCallback((key: string, error: string) => {
+    setNumericErrors((prev) => {
+      if (error) {
+        if (prev[key] === error) return prev;
+        return { ...prev, [key]: error };
+      }
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
 
   const load = () => loadSettings({ setSettings, setSavedSettings, setLoading, setMessage });
 
   useEffect(() => { load(); }, []);
 
   const save = () => saveSettings({ settings, setSaving, setSavedSettings, setMessage });
-  const cancel = () => { setSettings(savedSettings); setMessage(null); };
+  const cancel = () => {
+    setSettings(savedSettings);
+    setMessage(null);
+    setNumericErrors({}); // FIX-D7: 取消时清空数值校验错误并让输入框收敛回已保存值
+    setNumericResetKey((k) => k + 1);
+  };
   const exportAll = () => exportSettings({ setMessage });
   const importAll = (file: File) => importSettings({ file, setMessage, importRef, reload: load });
   const uploadAvatar = (file: File) => readAvatar(file,
@@ -317,6 +470,9 @@ export default function Settings() {
   const setNotificationField = (key: NotificationKey, checked: boolean) => updateNotificationField(setSettings, key, checked);
 
   if (loading) return <div className="flex items-center justify-center h-64 text-text-tertiary">加载中...</div>;
+
+  // FIX-D7: 数值字段存在非法输入时禁用保存
+  const canSave = !!settings.profile.name.trim() && Object.keys(numericErrors).length === 0;
 
   return (
     <div className="space-y-6 animate-fade-in max-w-5xl">
@@ -331,11 +487,11 @@ export default function Settings() {
 
       {activeTab === "profile" && <ProfileTab profile={settings.profile} onUploadAvatar={uploadAvatar} onChangeField={setProfileField} />}
 
-      {activeTab === "workspace" && <WorkspaceTab settings={settings} setSettings={setSettings} onExportAll={exportAll} onImportClick={() => importRef.current?.click()} onImportFile={importAll} importRef={importRef} />}
+      {activeTab === "workspace" && <WorkspaceTab settings={settings} setSettings={setSettings} onNumericValidity={handleNumericValidity} numericResetKey={numericResetKey} onExportAll={exportAll} onImportClick={() => importRef.current?.click()} onImportFile={importAll} importRef={importRef} />}
 
       {activeTab === "notification" && <NotificationTab notifications={settings.notifications} onChange={setNotificationField} />}
 
-      <SaveBar saving={saving} canSave={!!settings.profile.name.trim()} onCancel={cancel} onSave={save} />
+      <SaveBar saving={saving} canSave={canSave} onCancel={cancel} onSave={save} />
     </div>
   );
 }

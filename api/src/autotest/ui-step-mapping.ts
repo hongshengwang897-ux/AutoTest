@@ -178,14 +178,22 @@ export function evaluateCondition(
     return { ok: false, value: false, error: "条件表达式不支持赋值（仅支持比较/逻辑运算）" };
   }
   const sandbox: Record<string, unknown> = Object.create(null);
-  for (const [k, v] of Object.entries(variables)) sandbox[k] = v;
-  sandbox.Math = Math;
-  sandbox.JSON = JSON;
-  sandbox.Boolean = Boolean;
-  sandbox.Number = Number;
-  sandbox.String = String;
+  // FIX-P0-VM：变量经 JSON 往返注入，在 VM realm 内重建为 VM 对象（宿主嵌套对象是逃逸向量：
+  // `variables.constructor.constructor('return process')()` 可拿到宿主 process）。
+  // Math/JSON/Boolean/Number/String 是每个 VM context 自带的 realm 内建对象，无需（也不应）注入宿主版本。
+  let varsJson = "{}";
+  try {
+    varsJson = JSON.stringify(variables ?? {}) || "{}";
+  } catch {
+    for (const [k, v] of Object.entries(variables ?? {})) {
+      if (v === null || ["string", "number", "boolean"].includes(typeof v)) {
+        varsJson = varsJson.slice(0, -1) + (varsJson === "{}" ? "" : ",") + `${JSON.stringify(k)}: ${JSON.stringify(v)}}`;
+      }
+    }
+  }
   try {
     const ctx = vm.createContext(sandbox);
+    vm.runInContext(`Object.assign(globalThis, ${varsJson});`, ctx, { filename: "ui-condition:bootstrap.js" });
     const result = vm.runInContext(`Boolean(${code})`, ctx, { filename: "ui-condition.js", timeout: 500 });
     return { ok: true, value: Boolean(result) };
   } catch (err) {
@@ -204,17 +212,30 @@ export function runCustomCode(
 ): { ok: boolean; merged: Record<string, string>; error?: string } {
   const body = String(code || "").trim();
   if (!body) return { ok: true, merged: {} };
+  // FIX-P0-VM：与 evaluateCondition 同源加固——变量经 JSON 往返注入（VM realm 内重建），
+  // console 在 VM realm 内构造，不注入宿主 Math/JSON/Date/String 等（context 自带 realm 版本），
+  // 保留硬超时 3000ms。
+  let varsJson = "{}";
+  try {
+    varsJson = JSON.stringify(variables ?? {}) || "{}";
+  } catch {
+    const parts: string[] = [];
+    for (const [k, v] of Object.entries(variables ?? {})) {
+      if (v === null || ["string", "number", "boolean"].includes(typeof v)) {
+        parts.push(`${JSON.stringify(k)}: ${JSON.stringify(v)}`);
+      }
+    }
+    varsJson = `{${parts.join(",")}}`;
+  }
   const sandbox: Record<string, unknown> = Object.create(null);
-  for (const [k, v] of Object.entries(variables)) sandbox[k] = v;
-  sandbox.console = { log: () => {}, warn: () => {}, error: () => {} };
-  sandbox.Math = Math;
-  sandbox.JSON = JSON;
-  sandbox.Date = Date;
-  sandbox.Boolean = Boolean;
-  sandbox.Number = Number;
-  sandbox.String = String;
   try {
     const ctx = vm.createContext(sandbox);
+    vm.runInContext(
+      `globalThis.console = { log(){}, warn(){}, error(){}, info(){} };
+       Object.assign(globalThis, ${varsJson});`,
+      ctx,
+      { filename: "ui-custom-code:bootstrap.js" },
+    );
     const result = vm.runInContext(`(() => {\n${body}\n})()`, ctx, { filename: "ui-custom-code.js", timeout: 3000 });
     const merged: Record<string, string> = {};
     if (result && typeof result === "object" && !Array.isArray(result)) {

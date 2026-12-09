@@ -65,6 +65,8 @@ app.use(cors({
   },
 }));
 app.use(express.json({ limit: "10mb" }));
+// FIX-P1-CORS：跨源注入脚本用 text/plain 回传（简单请求无预检），需解析纯文本请求体
+app.use(express.text({ type: "text/plain", limit: "10mb" }));
 
 // 前端错误上报（无需认证）
 app.post("/api/errors", (req, res) => {
@@ -159,11 +161,18 @@ app.post("/api/auto-detect/scan/:sessionId", async (req, res) => {
   }
 });
 
-/** POST /api/auto-detect/report/:sessionId */
+/** POST /api/auto-detect/report/:sessionId
+ *  FIX-P1-CORS：注入脚本从「目标页 origin」回传，application/json 会触发预检且被 CORS 白名单拦截
+ *  （主流程必然失败）。改为：脚本用 text/plain（CORS 简单请求，无预检）+ 本路由显式放行跨源读取。
+ */
 app.post("/api/auto-detect/report/:sessionId", (req, res) => {
+  // 目标页 origin 不可预知，此端点仅接收「当前会话的元素扫描结果」，放行跨源读取以让脚本拿到回执
+  res.setHeader("Access-Control-Allow-Origin", "*");
   try {
     const { sessionId } = req.params;
-    const { elements } = req.body as { elements: DetectedElement[] };
+    // express.text 中间件把 text/plain 请求体解析为字符串，这里统一转对象
+    const rawBody = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+    const { elements } = rawBody as { elements: DetectedElement[] };
     if (!Array.isArray(elements)) {
       res.status(400).json({ error: "elements array required" });
       return;
@@ -219,8 +228,11 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   });
 });
 
-const server: Server = app.listen(PORT, "0.0.0.0", () => {
-  console.log(`[API] Server listening on 0.0.0.0:${PORT}`);
+// FIX-P0-BIND：默认仅监听本机回环地址（修复"0.0.0.0 全网卡监听且无鉴权"的暴露面）。
+// 需要局域网访问（如本地执行器/远程浏览器）时，显式设置环境变量 HOST=0.0.0.0 启动。
+const HOST = process.env.HOST || "127.0.0.1";
+const server: Server = app.listen(PORT, HOST, () => {
+  console.log(`[API] Server listening on ${HOST}:${PORT}` + (HOST === "127.0.0.1" ? "（默认仅本机可访问；如需局域网访问请设置 HOST 环境变量）" : ""));
   console.log(`  Routes: /api/cases, /api/executions, /api/reports, /api/elements`);
   console.log(`  Routes: /api/environments, /api/schedules, /api/alerts, /api/stats`);
   console.log(`  Routes: /api/auto-detect/*, /api/settings, /api/modules, /api/api-tests, /api/performance-tests`);

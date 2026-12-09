@@ -112,13 +112,26 @@ export function upsertAppTestcase(db: DatabaseSync, projectId: string, body: Row
 
 /** 选中模块时包含其全部子孙模块 id */
 export function expandModuleIds(db: DatabaseSync, moduleId: string): string[] {
+  // FIX-C9: 模块数据一旦成环（parentId 互指/挂到自己的子孙下），原实现会无限扩张 frontier 把接口挂死。
+  // 这里用 visited 去重（访问过即跳过）+ 深度上限 50，保证最坏情况也能返回。
+  const MAX_DEPTH = 50;
   const ids = [moduleId];
+  const visited = new Set<string>([moduleId]);
   let frontier = [moduleId];
-  while (frontier.length) {
+  let depth = 0;
+  while (frontier.length && depth < MAX_DEPTH) {
+    depth += 1;
     const placeholders = frontier.map(() => "?").join(",");
     const children = db.prepare(`SELECT id FROM app_modules WHERE parent_id IN (${placeholders})`).all(...frontier) as Row[];
-    ids.push(...children.map((c) => String(c.id)));
-    frontier = children.map((c) => String(c.id));
+    const next: string[] = [];
+    for (const c of children) {
+      const id = String(c.id);
+      if (visited.has(id)) continue; // 成环：已访问过直接跳过
+      visited.add(id);
+      ids.push(id);
+      next.push(id);
+    }
+    frontier = next;
   }
   return ids;
 }

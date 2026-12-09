@@ -267,8 +267,11 @@ function injectionClickHandler(): string {
 
       fetch(REPORT_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        // FIX-P1-CORS：text/plain 属 CORS 简单请求（无预检），否则 application/json 会触发
+        // OPTIONS 预检而被后端 CORS 白名单拦截，悬浮按钮识别永远失败
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
         body: JSON.stringify({ elements: elements, url: location.href }),
+        keepalive: true,
       })
       .then(function(r) { return r.json(); })
       .then(function(data) {

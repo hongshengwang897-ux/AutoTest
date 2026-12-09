@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, RefreshCw, HeartPulse } from "lucide-react";
+import { Plus, Pencil, Trash2, RefreshCw, HeartPulse, Info } from "lucide-react";
 import { autotestService } from "@/api/services";
 import type { Actuator } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
@@ -80,6 +80,11 @@ export default function ActuatorsManage({ projectId }: { projectId: string }) {
           </>
         }
       />
+      {/* FIX-C17: 死功能提示——执行器注册/心跳当前不被调度消费，避免用户误以为配置已生效 */}
+      <div className="mb-2 flex shrink-0 items-center gap-2 rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-xs text-text-secondary">
+        <Info className="h-3.5 w-3.5 shrink-0 text-accent" />
+        <span>当前版本该数据暂未被执行器消费，仅作预留</span>
+      </div>
       <DataTable
         columns={[
           { key: "name", title: "名称", render: (r) => r.name || "-" },

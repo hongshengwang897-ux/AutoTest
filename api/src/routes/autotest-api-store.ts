@@ -84,7 +84,9 @@ export function createEntityStore<T extends { id: string } = any>(db: DatabaseSy
     for (const [k, v] of Object.entries(row)) out[camel(k)] = v;
     for (const f of jsonFields) {
       try { out[camel(f)] = typeof row[f] === "string" ? JSON.parse(row[f]) : row[f]; }
-      catch { out[camel(f)] = {}; }
+      // FIX-P2-JSON：解析失败时保留原始字符串（此前静默替换为 {}，用户数据被"吃掉"且前端可能把
+      // {} 当 React child 渲染导致整页崩溃）；前端渲染层同时加了对象/字符串守卫。
+      catch { out[camel(f)] = row[f]; }
     }
     for (const f of boolFields) out[camel(f)] = !!row[f];
     return out as T;
@@ -104,14 +106,24 @@ export function createEntityStore<T extends { id: string } = any>(db: DatabaseSy
     list(projectId: string, extra?: Record<string, string>): { items: T[]; total: number } {
       const allowed = new Set(cols());
       let rows = db.prepare(`SELECT * FROM ${table} WHERE project_id=?`).all(projectId) as Record<string, any>[];
+      // FIX-P2-PAGING：支持服务端分页并对参数做钳制（此前 page/pageSize 被完全忽略，负数/超大值无校验）
+      const pageRaw = Number(extra?.page);
+      const pageSizeRaw = Number(extra?.pageSize ?? (extra as any)?.limit);
+      const hasPaging = extra?.page !== undefined || extra?.pageSize !== undefined || (extra as any)?.limit !== undefined;
       if (extra) {
         // 只对「真实存在的列」做等值过滤；非列名 key（page/pageSize 等分页参数）忽略，
         // 否则 every 遇到非列 key 会判 false 而清空整个结果集（表现为列表"看不出来"）。
         const filterEntries = Object.entries(extra).filter(([k]) => allowed.has(snake(k)));
         rows = rows.filter((r) => filterEntries.every(([k, v]) => String(r[snake(k)]) === v));
       }
-      const items = rows.map(expand).sort((a: any, b: any) => (a.sortOrder || 0) - (b.sortOrder || 0));
-      return { items, total: items.length };
+      let items = rows.map(expand).sort((a: any, b: any) => (a.sortOrder || 0) - (b.sortOrder || 0));
+      const total = items.length;
+      if (hasPaging) {
+        const page = Math.max(1, Math.floor(Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1));
+        const pageSize = Math.min(500, Math.max(1, Math.floor(Number.isFinite(pageSizeRaw) && pageSizeRaw > 0 ? pageSizeRaw : 50)));
+        items = items.slice((page - 1) * pageSize, page * pageSize);
+      }
+      return { items, total };
     },
     get(projectId: string, id: string): T | null {
       // 详情读取也必须限定项目；list 的空 projectId 兼容不影响通用 CRUD。
@@ -122,7 +134,15 @@ export function createEntityStore<T extends { id: string } = any>(db: DatabaseSy
     create(data: Record<string, any>): T {
       const allowed = new Set(cols());
       const ts = now();
-      const row: Record<string, any> = { id: createId(), project_id: data.projectId || "", created_at: ts, updated_at: ts, ...compact(data) };
+      // FIX-P2-ID：先展开客户端数据、再写入服务端字段——此前 `{id: createId(), ...data}` 的展开顺序
+      // 允许客户端用 body.id/created_at 覆盖主键与时间戳（撞 UNIQUE 时返回笼统 500）
+      const row: Record<string, any> = {
+        ...compact(data),
+        id: createId(),
+        project_id: String(data.projectId || data.project_id || ""),
+        created_at: ts,
+        updated_at: ts,
+      };
       const keys = Object.keys(row).filter((k) => allowed.has(k));
       const sql = `INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")})`;
       db.prepare(sql).run(...keys.map((k) => row[k]));
