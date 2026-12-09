@@ -83,7 +83,7 @@ router.post("/preview", async (req, res) => {
       userHint ? `用户补充要求：${userHint}` : "",
     ];
     const skill = resolveSkillDirective(db, String(req.body?.skillId || ""));
-    if (skill) promptLines.push(`【用户选择的技能指令：${skill.name}】\n请在设计探索计划时遵循以下技能要求：\n${skill.content}`);
+    if (skill) promptLines.push(`【已启用的技能指令：${skill.name}】\n请在设计探索计划时遵循以下技能要求：\n${skill.content}`);
 
     const raw = await exploreLlmJson(db, projectId, SYSTEM, promptLines.filter(Boolean).join("\n"), "app_explore");
     const plan = normalizePlan(raw);

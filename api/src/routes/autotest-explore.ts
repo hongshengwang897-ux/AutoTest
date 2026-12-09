@@ -231,7 +231,7 @@ router.post("/preview", async (req, res) => {
     const want = Math.min(Math.max(Number(caseCount) || 6, 1), 12);
 
     const skill = resolveSkillDirective(db, String(req.body?.skillId || ""));
-    const skillBlock = skill ? `\n\n【用户选择的技能指令：${skill.name}】\n请在设计探索计划时遵循以下技能要求：\n${skill.content}` : "";
+    const skillBlock = skill ? `\n\n【已启用的技能指令：${skill.name}】\n请在设计探索计划时遵循以下技能要求：\n${skill.content}` : "";
 
     // 两种来源模式：机器可解析清单（步骤 ref 引用清单） / 自然语言文档全文（LLM 自行补全 method+url）
     let plan: Row;
