@@ -56,7 +56,9 @@ function normalizeSnapshot(raw: any): { snapshot: InterfaceData; extractWasObjec
     v.extract = v.extract.map((e: any) => ({ variable: String(e?.variable ?? ""), path: String(e?.path ?? "") }));
   } else if (v.extract && typeof v.extract === "object") {
     extractWasObject = true;
-    v.extract = Object.entries(v.extract).map(([variable, path]) => ({ variable, path: String(path ?? "") }));
+    v.extract = Object.entries(v.extract)
+      .filter(([variable]) => variable !== "__draft__") // 草稿行不进入编辑视图计数之外——以原始顺序保留
+      .map(([variable, path]) => ({ variable: variable === "__draft__" ? "" : variable, path: String(path ?? "") }));
   } else {
     v.extract = [];
   }
@@ -73,11 +75,21 @@ export default function InterfaceDataEditor({ value, onChange }: EditorProps) {
   const { snapshot, extractWasObject } = useMemo(() => normalizeSnapshot(value), [value]);
   const patch = (p: Partial<InterfaceData>) => onChange({ ...snapshot, ...p });
   const extractRows = snapshot.extract;
-  // 输出保持输入格式：对象输入回写对象（运行链 Object.entries(extract) 依赖对象形状），数组输入回写数组
+  // 输出保持输入格式：对象输入回写对象（运行链 Object.entries(extract) 依赖对象形状），数组输入回写数组。
+  // 对象格式下保留空 variable 行（草稿态）：否则「添加提取」的新空行会被 fromEntries 前置过滤立即吞掉，
+  // 表现为「点了没反应」。空行仅在序列化时丢弃（对象键不允许空名）。
   const setExtractRows = (rows: Array<{ variable: string; path: string }>) => {
-    patch((extractWasObject
-      ? { extract: Object.fromEntries(rows.filter((r) => r.variable.trim()).map((r) => [r.variable, r.path])) }
-      : { extract: rows }) as any);
+    if (!extractWasObject) {
+      patch({ extract: rows } as any);
+      return;
+    }
+    const draftKey = "__draft__";
+    const named = rows.filter((r) => r.variable.trim());
+    const draft = rows.filter((r) => !r.variable.trim() && (r.path.trim() || true)).slice(-1); // 最多保留一行草稿
+    const obj: Record<string, string> = {};
+    for (const r of named) obj[r.variable.trim()] = r.path;
+    if (draft.length) obj[draftKey] = draft[0].path;
+    patch({ extract: obj } as any);
   };
   const bodyText = typeof snapshot.body === "string" ? snapshot.body : snapshot.body ? JSON.stringify(snapshot.body, null, 2) : "";
   const varsText = JSON.stringify(snapshot.variables || {}, null, 2);
