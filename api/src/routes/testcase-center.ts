@@ -49,15 +49,6 @@ export const REVIEW_STATUSES = [
 
 export const CASE_LEVELS = ["P0", "P1", "P2", "P3"] as const;
 
-/** 审核状态允许的流转（其余拒绝） */
-const REVIEW_TRANSITIONS: Record<string, string[]> = {
-  pending_review: ["approved", "needs_optimization", "unavailable"],
-  approved: ["needs_optimization", "unavailable"],
-  needs_optimization: ["optimization_pending_review", "unavailable"],
-  optimization_pending_review: ["approved", "needs_optimization"],
-  unavailable: ["pending_review"],
-};
-
 const typeLabel = (v: string) => TEST_TYPES.find((t) => t.value === v)?.label || v;
 const statusLabel = (v: string) => REVIEW_STATUSES.find((s) => s.value === v)?.label || v;
 
@@ -295,19 +286,21 @@ function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
 
   // 审核状态流转
   router.post("/testcases/:id/review", (req, res) => {
-    const target = String(req.body?.status || "");
-    if (!REVIEW_STATUSES.some((s) => s.value === target)) { res.status(400).json({ error: "非法的审核状态" }); return; }
-    const projectId = pid(req);
-    const row = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
-    if (!row) { res.status(404).json({ error: "not found" }); return; }
-    const current = String(row.review_status || "pending_review");
-    if (!REVIEW_TRANSITIONS[current]?.includes(target)) {
-      res.status(400).json({ error: `不允许从「${statusLabel(current)}」流转到「${statusLabel(target)}」` });
-      return;
+    try {
+      const target = String(req.body?.status || "");
+      if (!REVIEW_STATUSES.some((s) => s.value === target)) { res.status(400).json({ error: "非法的审核状态" }); return; }
+      const projectId = pid(req);
+      const row = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
+      if (!row) { res.status(404).json({ error: "not found" }); return; }
+      // 状态流转不设限制：任意状态可直接改为任意状态（前端下拉同口径）
+      db.prepare("UPDATE testcases SET review_status=?, updated_at=? WHERE id=? AND project_id=?").run(target, now(), req.params.id, projectId);
+      const updated = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row | undefined;
+      if (!updated) { res.status(404).json({ error: "not found" }); return; }
+      res.json(testcaseApi(updated, db));
+    } catch (err: any) {
+      // 将真实错误信息（含 SQLite busy/locked 等）透出，避免只返回泛化的 Internal Server Error
+      res.status(500).json({ error: err?.message || "状态流转失败" });
     }
-    db.prepare("UPDATE testcases SET review_status=?, updated_at=? WHERE id=? AND project_id=?").run(target, now(), req.params.id, projectId);
-    const updated = db.prepare("SELECT * FROM testcases WHERE id=? AND project_id=?").get(req.params.id, projectId) as Row;
-    res.json(testcaseApi(updated, db));
   });
 
   // FIX-TC-REWORK：复制用例（对齐上游 CE 操作列的「复制」）——
@@ -365,7 +358,7 @@ function batchRoutes(db: DatabaseSync, pid: Pid): Router {
     const body = req.body || {};
     const sets: string[] = ["updated_at=?"];
     const params: any[] = [now()];
-    // FIX-F5：批量改审核状态必须逐条校验状态机（此前任意改，approved 可被批量改回待审核，绕过审核流）
+    // 状态流转不设限制：任意状态可直接改为任意状态（前端下拉同口径）
     let reviewTarget = "";
     if (body.reviewStatus) {
       reviewTarget = String(body.reviewStatus);
@@ -383,11 +376,6 @@ function batchRoutes(db: DatabaseSync, pid: Pid): Router {
       if (reviewTarget) {
         const row = getStmt.get(id, projectId) as Row | undefined;
         if (!row) { skipped.push({ id, from: "", reason: "用例不存在" }); continue; }
-        const current = String(row.review_status || "pending_review");
-        if (!REVIEW_TRANSITIONS[current]?.includes(reviewTarget)) {
-          skipped.push({ id, from: current, reason: `不允许从「${statusLabel(current)}」变更为「${statusLabel(reviewTarget)}」` });
-          continue;
-        }
       }
       const runParams = [...params, projectId, id];
       updated += Number(updateStmt.run(...runParams).changes);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Plus, Pencil, Trash2, RefreshCw, Search, Layers, Upload, Download, CheckCheck, FolderInput, Sparkles, Play, Copy, Eye, ListOrdered } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Plus, Pencil, Trash2, RefreshCw, Search, Layers, Upload, Download, CheckCheck, FolderInput, Sparkles, Play, Copy, Eye, ListOrdered, ChevronDown, Check } from "lucide-react";
 import ModuleTree from "@/components/ModuleTree";
 import { autotestService } from "@/api/services";
 import { confirmAction } from "@/components/ConfirmDialog";
@@ -29,14 +30,87 @@ const STATUS_ACTION_CLASS: Record<string, string> = {
   unavailable: "text-pink-600 border-pink-500/40 bg-pink-500/5 hover:bg-pink-500/15 dark:text-pink-400",
 };
 
-/** 允许的状态流转（与后端 REVIEW_TRANSITIONS 一致） */
-const REVIEW_TRANSITIONS: Record<string, string[]> = {
-  pending_review: ["approved", "needs_optimization", "unavailable"],
-  approved: ["needs_optimization", "unavailable"],
-  needs_optimization: ["optimization_pending_review", "unavailable"],
-  optimization_pending_review: ["approved", "needs_optimization"],
-  unavailable: ["pending_review"],
-};
+/** 审核状态下拉：状态徽标即触发器，点击展开全部状态（与筛选数量一致），任意状态可直接切换 */
+function StatusDropdown({ status, onChange }: { status: string; onChange: (next: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // 与筛选面板同源：展示全部五种状态，数量一致；不设流转限制，仅标记当前态
+  const allStatuses = Object.keys(REVIEW_STATUS_LABELS);
+
+  useEffect(() => {
+    if (!open) return;
+    const update = () => {
+      const el = triggerRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const menuH = 8 + allStatuses.length * 28 + 4;
+      const openDown = r.bottom + 6 + menuH <= window.innerHeight;
+      const top = openDown ? r.bottom + 6 : Math.max(6, r.top - menuH - 6);
+      setPos({ top, left: Math.min(Math.max(6, r.left), window.innerWidth - 160) });
+    };
+    update();
+    const onDocDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (triggerRef.current?.contains(t) || menuRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", onDocDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    return () => {
+      document.removeEventListener("mousedown", onDocDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+    };
+  }, [open, allStatuses.length]);
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        title="点击更改审核状态"
+        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
+        className="inline-flex items-center gap-0.5 rounded focus:outline-none"
+      >
+        <Tag color={STATUS_TAG_COLOR[status] || "gray"}>{REVIEW_STATUS_LABELS[status] || status}</Tag>
+        <ChevronDown className={`w-3 h-3 text-text-tertiary transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && pos && createPortal(
+        <div
+          ref={menuRef}
+          style={{ top: pos.top, left: pos.left }}
+          className="fixed z-[95] w-40 rounded-lg border border-border bg-bg-card p-1 shadow-xl animate-slide-up"
+          role="listbox"
+        >
+          {allStatuses.map((s) => {
+            const isCurrent = s === status;
+            return (
+              <button
+                key={s}
+                type="button"
+                role="option"
+                aria-selected={isCurrent}
+                title={isCurrent ? "当前状态" : `切换为「${REVIEW_STATUS_LABELS[s]}」`}
+                onClick={(e) => { e.stopPropagation(); setOpen(false); onChange(s); }}
+                className={`flex w-full items-center justify-between gap-1 rounded border px-2 py-1.5 text-left text-[11px] transition-colors ${STATUS_ACTION_CLASS[s] || "border-border/60 text-text-secondary"} hover:brightness-110`}
+              >
+                <span>{REVIEW_STATUS_LABELS[s]}</span>
+                {isCurrent && <Check className="w-3 h-3 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>,
+        document.body
+      )}
+    </>
+  );
+}
 
 /** 测试用例管理 — 5 级模块树 + 用例列表（7 种类型/审核流转/套件/Excel 导入导出/批量操作） */
 export default function TestCaseCenter({ projectId }: { projectId: string }) {
@@ -49,6 +123,7 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
   const [statusFilters, setStatusFilters] = useState<Set<string>>(new Set());
   const [statusFilterPanel, setStatusFilterPanel] = useState(false);
   const [uiCaseNames, setUiCaseNames] = useState<Record<string, string>>({});
+  const [uiCases, setUiCases] = useState<Array<{ id: string; name: string; level?: string }>>([]);
   const [viewTarget, setViewTarget] = useState<FunctionalTestcase | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [queueRunning, setQueueRunning] = useState(false);
@@ -109,8 +184,13 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
       const res = await autotestService.uiTestcases.list({ projectId });
       if (res.ok) {
         const map: Record<string, string> = {};
-        for (const u of res.data?.items || []) map[u.id] = u.name;
+        const list: Array<{ id: string; name: string; level?: string }> = [];
+        for (const u of res.data?.items || []) {
+          map[u.id] = u.name;
+          list.push({ id: u.id, name: u.name, level: (u as any).level });
+        }
         setUiCaseNames(map);
+        setUiCases(list);
       }
     })();
   }, [projectId]);
@@ -302,7 +382,8 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
     { key: "testType", title: "测试类型", align: "center", render: (r) => <Tag color="blue">{TEST_TYPES.find((t) => t.value === r.testType)?.label || r.testType}</Tag> },
     {
       key: "reviewStatus", title: "审核状态", align: "center",
-      render: (r) => <Tag color={STATUS_TAG_COLOR[r.reviewStatus] || "gray"}>{REVIEW_STATUS_LABELS[r.reviewStatus] || r.reviewStatus}</Tag>,
+      // 审核操作已合并至此：点击状态徽标展开下拉，直接流转
+      render: (r) => <StatusDropdown status={r.reviewStatus} onChange={(s) => void review(r, s)} />,
     },
     { key: "uiBinding", title: "UI自动化", align: "center",
       render: (r) => String(r.uiTestcaseId || "")
@@ -312,37 +393,6 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
     { key: "createdAt", title: "创建时间", align: "center",
       render: (r) => <span className="text-xs text-text-tertiary">{r.createdAt ? r.createdAt.slice(5, 16).replace("T", " ") : "—"}</span> },
     { key: "steps", title: "步骤数", align: "center", render: (r) => r.steps.length },
-    {
-      key: "review", title: "审核操作", align: "center", width: "w-44",
-      render: (r) => {
-        const next = REVIEW_TRANSITIONS[r.reviewStatus] || [];
-        if (!next.length) return <span className="text-text-tertiary">—</span>;
-        return (
-          <div className="inline-flex gap-1">
-            {next.map((s) => (
-              <button key={s} onClick={() => void review(r, s)} title={`流转为「${REVIEW_STATUS_LABELS[s]}」`}
-                className={`rounded border px-1.5 py-0.5 text-[11px] transition-colors ${STATUS_ACTION_CLASS[s] || "text-text-tertiary border-border/60"}`}>
-                {REVIEW_STATUS_LABELS[s]}
-              </button>
-            ))}
-          </div>
-        );
-      },
-    },
-    {
-      key: "actions", title: "操作", align: "center", width: "w-56",
-      render: (r) => (
-        <div className="inline-flex gap-1">
-          <TextAction icon={<Eye className="w-3 h-3" />} label="查看" onClick={() => setViewTarget(r)} />
-          <TextAction icon={<Pencil className="w-3 h-3" />} label="编辑" onClick={() => openEdit(r)} />
-          <TextAction icon={<Play className="w-3 h-3" />} label="执行" onClick={() => setExecuteTarget(r)} />
-          <TextAction icon={<Copy className="w-3 h-3" />} label="复制" onClick={() => void duplicateCase(r)} />
-          <Popconfirm title="删除该用例？" okText="删除" onConfirm={() => void deleteCase(r)}>
-            <TextAction icon={<Trash2 className="w-3 h-3" />} label="删除" danger onClick={() => {}} />
-          </Popconfirm>
-        </div>
-      ),
-    },
   ];
 
   const allSelected = cases.length > 0 && selectedIds.size === cases.length;
@@ -460,10 +510,13 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
           emptyHint="点击「新建用例」或「导入」开始"
           pagination
           onRowClick={openEdit}
+          rowActionsWidth="w-56"
           rowActions={(row) => (
             <>
-              <TextAction icon={<Play className="w-3.5 h-3.5" />} label="执行" onClick={() => setExecuteTarget(row)} />
+              <TextAction icon={<Eye className="w-3.5 h-3.5" />} label="查看" onClick={() => setViewTarget(row)} />
               <TextAction icon={<Pencil className="w-3.5 h-3.5" />} label="编辑" onClick={() => openEdit(row)} />
+              <TextAction icon={<Play className="w-3.5 h-3.5" />} label="执行" onClick={() => setExecuteTarget(row)} />
+              <TextAction icon={<Copy className="w-3.5 h-3.5" />} label="复制" onClick={() => void duplicateCase(row)} />
               <Popconfirm title="删除该用例？" okText="删除" onConfirm={() => void deleteCase(row)}>
                 <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => {}} />
               </Popconfirm>
@@ -478,6 +531,7 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
         modules={modules}
         defaultModuleId={selectedModuleId}
         saving={saving}
+        uiCases={uiCases}
         onClose={() => setFormOpen(false)}
         onSave={(form) => void saveCase(form)}
       />

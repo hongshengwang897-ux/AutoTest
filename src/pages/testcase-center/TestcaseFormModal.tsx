@@ -24,6 +24,13 @@ export const REVIEW_STATUS_LABELS: Record<string, string> = {
 
 export const LEVELS = ["P0", "P1", "P2", "P3"];
 
+/** 执行模式（与后端 execution_mode 一致） */
+export const EXECUTION_MODES = [
+  { value: "hybrid", label: "智能双模（脚本优先 + 失败 AI 自愈介入）" },
+  { value: "script_only", label: "仅脚本执行" },
+  { value: "ai_only", label: "纯 AI 探索执行" },
+];
+
 export interface TestcaseFormState {
   name: string;
   moduleId: string;
@@ -32,10 +39,18 @@ export interface TestcaseFormState {
   precondition: string;
   notes: string;
   steps: TestcaseStep[];
+  /** 关联的 UI 自动化用例 id（空 = 未绑定/解绑） */
+  uiTestcaseId: string;
+  /** 默认执行模式 */
+  executionMode: string;
 }
 
 export function emptyTestcaseForm(moduleId = ""): TestcaseFormState {
-  return { name: "", moduleId, testType: "functional", level: "P2", precondition: "", notes: "", steps: [{ description: "", expectedResult: "" }] };
+  return {
+    name: "", moduleId, testType: "functional", level: "P2", precondition: "", notes: "",
+    steps: [{ description: "", expectedResult: "" }],
+    uiTestcaseId: "", executionMode: "hybrid",
+  };
 }
 
 export function testcaseToForm(tc: FunctionalTestcase): TestcaseFormState {
@@ -43,6 +58,8 @@ export function testcaseToForm(tc: FunctionalTestcase): TestcaseFormState {
     name: tc.name, moduleId: tc.moduleId, testType: tc.testType, level: tc.level,
     precondition: tc.precondition, notes: tc.notes,
     steps: tc.steps.length ? tc.steps.map((s) => ({ description: s.description, expectedResult: s.expectedResult })) : [{ description: "", expectedResult: "" }],
+    uiTestcaseId: tc.uiTestcaseId || "",
+    executionMode: tc.executionMode || "hybrid",
   };
 }
 
@@ -52,12 +69,14 @@ interface Props {
   modules: TestcaseModule[];
   defaultModuleId: string;
   saving: boolean;
+  /** 可关联的 UI 自动化用例（下拉选项） */
+  uiCases?: Array<{ id: string; name: string; level?: string }>;
   onClose: () => void;
   onSave: (form: TestcaseFormState) => void;
 }
 
 /** 用例表单弹窗 — 基本信息 + 步骤（描述/预期）动态编辑 */
-export default function TestcaseFormModal({ open, editing, modules, defaultModuleId, saving, onClose, onSave }: Props) {
+export default function TestcaseFormModal({ open, editing, modules, defaultModuleId, saving, uiCases = [], onClose, onSave }: Props) {
   const [form, setForm] = useState<TestcaseFormState>(() => emptyTestcaseForm(defaultModuleId));
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -113,6 +132,21 @@ export default function TestcaseFormModal({ open, editing, modules, defaultModul
           <Field label="用例等级">
             <Select value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })}>
               {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+            </Select>
+          </Field>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="关联 UI 自动化用例" hint="可选；留空表示不绑定">
+            <Select value={form.uiTestcaseId} onChange={(e) => setForm({ ...form, uiTestcaseId: e.target.value })}>
+              <option value="">请选择关联的 UI 自动化用例（可选）</option>
+              {uiCases.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}{c.level ? ` (${c.level})` : ""}</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="默认执行模式">
+            <Select value={form.executionMode} onChange={(e) => setForm({ ...form, executionMode: e.target.value })}>
+              {EXECUTION_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
             </Select>
           </Field>
         </div>

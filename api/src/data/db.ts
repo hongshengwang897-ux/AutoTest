@@ -20,6 +20,8 @@ const db = new DatabaseSync(DB_PATH);
 db.exec("PRAGMA journal_mode=WAL");
 db.exec("PRAGMA synchronous=NORMAL");
 db.exec("PRAGMA foreign_keys=ON");
+// 写锁等待：tsx watch 重载/并发写入时若遇 SQLITE_BUSY，最多等待 5s 而非立即抛 500
+db.exec("PRAGMA busy_timeout=5000");
 
 // ---- 建表 ----
 

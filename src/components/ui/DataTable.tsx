@@ -17,6 +17,8 @@ interface DataTableProps<T extends { id: string }> {
   emptyText?: string;
   emptyHint?: string;
   rowActions?: (row: T) => ReactNode;
+  /** 操作列宽度（默认 w-28；操作项较多时传更宽值，如 w-56） */
+  rowActionsWidth?: string;
   onRowClick?: (row: T) => void;
   /** 客户端分页（AutoTest a-table 风格：显示总数 + 页大小切换） */
   pagination?: boolean;
@@ -25,7 +27,7 @@ interface DataTableProps<T extends { id: string }> {
 
 /** Arco 风格数据表格：sticky 表头、行 hover、可选分页（总数+页大小）、加载态、空状态 */
 export default function DataTable<T extends { id: string }>({
-  columns, rows, loading, emptyText = "暂无数据", emptyHint, rowActions, onRowClick,
+  columns, rows, loading, emptyText = "暂无数据", emptyHint, rowActions, rowActionsWidth = "w-28", onRowClick,
   pagination = false, defaultPageSize = 10,
 }: DataTableProps<T>) {
   const [page, setPage] = useState(1);
@@ -52,7 +54,7 @@ export default function DataTable<T extends { id: string }>({
               {columns.map((c) => (
                 <th key={c.key} style={{ width: c.width }} className={`${alignCls(c.align)} px-3 py-2.5 font-medium border-b border-border/60 whitespace-nowrap`}>{c.title}</th>
               ))}
-              {rowActions && <th className="w-28 px-3 py-2.5 border-b border-border/60 text-center">操作</th>}
+              {rowActions && <th className={`${rowActionsWidth} px-3 py-2.5 border-b border-border/60 text-center`}>操作</th>}
             </tr>
           </thead>
           <tbody>

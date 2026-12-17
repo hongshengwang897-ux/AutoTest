@@ -178,4 +178,7 @@ export function createAutotestTables(db: DatabaseSync): void {
   // 跨场景任务模型：关联接口用例与性能场景（论文「测试计划支持跨场景编排」），老库幂等补列
   patchColumn(db, "scheduled_tasks", "api_case_ids", "TEXT DEFAULT '[]'");
   patchColumn(db, "scheduled_tasks", "performance_scenario_ids", "TEXT DEFAULT '[]'");
+  // 任务中心新增性能/APP 独立模块：APP 用例 id 列表与执行设备 id，老库幂等补列
+  patchColumn(db, "scheduled_tasks", "app_testcase_ids", "TEXT DEFAULT '[]'");
+  patchColumn(db, "scheduled_tasks", "app_device_id", "TEXT DEFAULT ''");
 }

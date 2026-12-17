@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { CalendarClock, Play, Pencil, Trash2, ListChecks, RefreshCw, FileText, Plus, Search, Activity } from "lucide-react";
+import { CalendarClock, Play, Pencil, Trash2, ListChecks, RefreshCw, FileText, Plus, Search, Activity, Smartphone } from "lucide-react";
 import { autotestService, environmentsService, performanceTestsService } from "@/api/services";
 import type { ScheduledTask, TaskExecution, ScheduleType, TaskModule, TaskProgress, CaseProgressItem } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
@@ -16,6 +16,14 @@ const WEEKDAYS = [
   { value: 6, label: "周日" },
 ];
 
+/** 任务中心四大模块的展示元数据（标签配色 + 名称） */
+const MODULE_META: Record<TaskModule, { label: string; color: "blue" | "cyan" | "green" | "orange" | "gray" | "red" | "pink" }> = {
+  ui_automation: { label: "UI 自动化", color: "blue" },
+  test_suite: { label: "接口任务套件", color: "pink" },
+  performance: { label: "性能测试", color: "cyan" },
+  app: { label: "APP 自动化", color: "green" },
+};
+
 function emptyForm() {
   return {
     name: "", description: "", module: "ui_automation" as TaskModule, executionTarget: "actuator",
@@ -25,6 +33,7 @@ function emptyForm() {
     autoHealEnabled: false, healCaseLimit: 5,
     testSuiteId: "", uiTestcaseIds: [] as string[],
     apiCaseIds: [] as string[], performanceScenarioIds: [] as string[],
+    appTestcaseIds: [] as string[], appDeviceId: "",
     actuatorId: "",
     environmentId: "", // FIX-A3：执行环境（选填，空=使用步骤自带环境）
   };
@@ -70,6 +79,8 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
   const [uiCases, setUiCases] = useState<{ id: string; name: string }[]>([]);
   const [apiCases, setApiCases] = useState<{ id: string; name: string }[]>([]);
   const [performanceScenarios, setPerformanceScenarios] = useState<{ id: string; name: string }[]>([]);
+  const [appCases, setAppCases] = useState<{ id: string; name: string }[]>([]);
+  const [appDevices, setAppDevices] = useState<{ id: string; name: string }[]>([]);
   const [suites, setSuites] = useState<{ id: string; name: string }[]>([]);
   const [environments, setEnvironments] = useState<{ id: string; name: string }[]>([]);
 
@@ -93,18 +104,22 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
 
   const loadOptions = useCallback(async () => {
     // FIX-A3：执行环境下拉数据来自既有 environments 列表接口（选填）
-    const [cRes, sRes, envRes, apiRes, perfRes] = await Promise.all([
+    const [cRes, sRes, envRes, apiRes, perfRes, appCaseRes, appDevRes] = await Promise.all([
       autotestService.uiTestcases.list({ projectId }),
       autotestService.apiTaskSuites.list({ projectId }),
       environmentsService.list(),
       autotestService.apiTestcases.list({ projectId }),
       performanceTestsService.listScenarios(),
+      autotestService.appAutomation.testcases.list({ projectId }),
+      autotestService.appAutomation.devices.list(projectId),
     ]);
     if (cRes.ok) setUiCases((cRes.data.items || []).map((c) => ({ id: c.id, name: c.name })));
     if (sRes.ok) setSuites((sRes.data.items || []).map((s) => ({ id: s.id, name: s.name })));
     if (envRes.ok) setEnvironments((envRes.data.items || []).map((e) => ({ id: e.id, name: e.name })));
     if (apiRes.ok) setApiCases((apiRes.data.items || []).map((c) => ({ id: c.id, name: c.name })));
     if (perfRes.ok) setPerformanceScenarios((perfRes.data.items || []).map((s) => ({ id: s.id, name: s.name })));
+    if (appCaseRes.ok) setAppCases((appCaseRes.data.items || []).map((c) => ({ id: c.id, name: c.name })));
+    if (appDevRes.ok) setAppDevices((appDevRes.data.items || []).map((d) => ({ id: d.id, name: d.name || d.deviceName || d.udid || d.id })));
   }, [projectId]);
 
   useEffect(() => { void loadTasks(); }, [loadTasks]);
@@ -146,6 +161,7 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
       retryInterval: task.retryInterval, autoHealEnabled: task.autoHealEnabled, healCaseLimit: task.healCaseLimit,
       testSuiteId: task.testSuiteId, uiTestcaseIds: task.uiTestcaseIds || [],
       apiCaseIds: task.apiCaseIds || [], performanceScenarioIds: task.performanceScenarioIds || [],
+      appTestcaseIds: task.appTestcaseIds || [], appDeviceId: task.appDeviceId || "",
       actuatorId: task.actuatorId,
       // FIX-A3：回填执行环境（ScheduledTask 契约暂未声明该字段，局部兼容读取）
       environmentId: (task as ScheduledTask & { environmentId?: string }).environmentId || "",
@@ -157,6 +173,9 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
     if (!form.name.trim()) return "请输入任务名称";
     if (form.module === "test_suite" && !form.testSuiteId) return "请选择测试套件";
     if (form.module === "ui_automation" && form.uiTestcaseIds.length === 0) return "请选择至少一个 UI 用例";
+    if (form.module === "performance" && form.performanceScenarioIds.length === 0) return "请选择至少一个性能场景";
+    if (form.module === "app" && form.appTestcaseIds.length === 0) return "请选择至少一个 APP 用例";
+    if (form.module === "app" && !form.appDeviceId) return "请选择 APP 执行设备";
     if (form.scheduleType === "once" && !form.onceDatetime) return "请选择一次性执行时间";
     if (form.scheduleType === "daily" && !form.dailyTime) return "请选择每天执行时间";
     if (form.scheduleType === "weekly" && form.weeklyDays.length === 0) return "请至少选择一个执行日";
@@ -266,6 +285,13 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
     }));
   };
 
+  const toggleAppCase = (id: string) => {
+    setForm((cur) => ({
+      ...cur,
+      appTestcaseIds: cur.appTestcaseIds.includes(id) ? cur.appTestcaseIds.filter((x) => x !== id) : [...cur.appTestcaseIds, id],
+    }));
+  };
+
   // ── 计划进度 ──
   const openProgress = async (task: ScheduledTask) => {
     setProgressTask(task);
@@ -312,7 +338,13 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
 
   const columns: Column<ScheduledTask>[] = [
     { key: "name", title: "任务名称", render: (r) => <span className="font-medium text-text">{r.name}</span> },
-    { key: "module", title: "所属模块", align: "center", render: (r) => <Tag color={r.module === "ui_automation" ? "blue" : "purple" as any}>{r.module === "ui_automation" ? "UI 自动化" : "接口任务套件"}</Tag> },
+    {
+      key: "module", title: "所属模块", align: "center",
+      render: (r) => {
+        const m = MODULE_META[r.module] || MODULE_META.ui_automation;
+        return <Tag color={m.color}>{m.label}</Tag>;
+      },
+    },
     { key: "schedule", title: "调度策略", render: (r) => <span className="text-text-secondary">{r.scheduleDisplay || r.scheduleType}</span> },
     {
       key: "status", title: "状态", align: "center",
@@ -369,6 +401,8 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
               <option value="">全部模块</option>
               <option value="ui_automation">UI 自动化</option>
               <option value="test_suite">接口任务套件</option>
+              <option value="performance">性能测试</option>
+              <option value="app">APP 自动化</option>
             </select>
             <Button variant="secondary" onClick={() => void loadTasks()} className="!py-1.5"><RefreshCw className="w-3.5 h-3.5" /></Button>
             <Button onClick={openCreate} className="!py-1.5"><Plus className="w-3.5 h-3.5" /> 新建任务</Button>
@@ -419,21 +453,25 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
             <Field label="所属模块" required>
               <Select value={form.module} onChange={(e) => {
                 const mod = e.target.value as TaskModule;
-                setForm({ ...form, module: mod, testSuiteId: "", uiTestcaseIds: [], apiCaseIds: [], performanceScenarioIds: [], autoHealEnabled: false });
+                setForm({
+                  ...form, module: mod, testSuiteId: "", uiTestcaseIds: [],
+                  apiCaseIds: [], performanceScenarioIds: [], appTestcaseIds: [], appDeviceId: "",
+                  autoHealEnabled: false,
+                });
               }}>
-                <option value="ui_automation">UI 自动化</option>
-                <option value="test_suite">接口任务套件</option>
+                {(Object.keys(MODULE_META) as TaskModule[]).map((m) => <option key={m} value={m}>{MODULE_META[m].label}</option>)}
               </Select>
             </Field>
 
-            {form.module === "test_suite" ? (
+            {form.module === "test_suite" && (
               <Field label="选择测试套件" required>
                 <Select value={form.testSuiteId} onChange={(e) => setForm({ ...form, testSuiteId: e.target.value })}>
                   <option value="">请选择测试套件</option>
                   {suites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </Select>
               </Field>
-            ) : (
+            )}
+            {form.module === "ui_automation" && (
               <Field label="选择 UI 用例" required hint={form.uiTestcaseIds.length ? `已选 ${form.uiTestcaseIds.length} 个用例` : "点击下方用例进行选择"}>
                 <div className="max-h-28 overflow-auto rounded border border-border/60 bg-bg-elevated/40 p-2 space-y-1">
                   {uiCases.length === 0 && <div className="text-[11px] text-text-tertiary">暂无 UI 用例</div>}
@@ -444,6 +482,14 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
                     </button>
                   ))}
                 </div>
+              </Field>
+            )}
+            {form.module === "app" && (
+              <Field label="执行设备" required hint="APP 用例将在该设备上执行">
+                <Select value={form.appDeviceId} onChange={(e) => setForm({ ...form, appDeviceId: e.target.value })}>
+                  <option value="">请选择执行设备</option>
+                  {appDevices.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </Select>
               </Field>
             )}
           </div>
@@ -473,6 +519,34 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
                 </div>
               </Field>
             </>
+          )}
+
+          {form.module === "performance" && (
+            <Field label="选择性能场景" required hint={form.performanceScenarioIds.length ? `已选 ${form.performanceScenarioIds.length} 个场景` : "点击下方场景进行选择（可多选）"}>
+              <div className="max-h-32 overflow-auto rounded border border-border/60 bg-bg-elevated/40 p-2 space-y-1">
+                {performanceScenarios.length === 0 && <div className="text-[11px] text-text-tertiary">暂无性能场景</div>}
+                {performanceScenarios.map((s) => (
+                  <button key={s.id} type="button" onClick={() => togglePerformanceScenario(s.id)}
+                    className={`block w-full text-left rounded px-2 py-1 text-xs transition-colors ${form.performanceScenarioIds.includes(s.id) ? "bg-accent/15 text-accent" : "text-text-secondary hover:bg-bg-elevated"}`}>
+                    {s.name}
+                  </button>
+                ))}
+              </div>
+            </Field>
+          )}
+
+          {form.module === "app" && (
+            <Field label="选择 APP 用例" required hint={form.appTestcaseIds.length ? `已选 ${form.appTestcaseIds.length} 个用例` : "点击下方用例进行选择（可多选）"}>
+              <div className="max-h-32 overflow-auto rounded border border-border/60 bg-bg-elevated/40 p-2 space-y-1">
+                {appCases.length === 0 && <div className="text-[11px] text-text-tertiary">暂无 APP 用例</div>}
+                {appCases.map((c) => (
+                  <button key={c.id} type="button" onClick={() => toggleAppCase(c.id)}
+                    className={`block w-full text-left rounded px-2 py-1 text-xs transition-colors ${form.appTestcaseIds.includes(c.id) ? "bg-accent/15 text-accent" : "text-text-secondary hover:bg-bg-elevated"}`}>
+                    {c.name}
+                  </button>
+                ))}
+              </div>
+            </Field>
           )}
 
           {/* FIX-A3：执行环境（选填，留空=使用用例/步骤自带环境），保存到 scheduled_tasks.environment_id */}
@@ -623,6 +697,7 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
               {renderProgressGroup("UI 用例", progress.uiCases || [])}
               {renderProgressGroup("接口用例", progress.apiCases || [])}
               {renderProgressGroup("性能场景", progress.performance || [])}
+              {renderProgressGroup("APP 用例", progress.appCases || [])}
             </div>
           </div>
         )}

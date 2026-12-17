@@ -59,6 +59,9 @@ function taskApi(row: Row) {
     // 跨场景：接口用例与性能场景 id 列表（论文「测试计划支持跨场景编排」）
     apiCaseIds: parseJson<string[]>(row.api_case_ids, []),
     performanceScenarioIds: parseJson<string[]>(row.performance_scenario_ids, []),
+    // 性能/APP 独立模块的执行目标
+    appTestcaseIds: parseJson<string[]>(row.app_testcase_ids, []),
+    appDeviceId: String(row.app_device_id || ""),
     actuatorId: String(row.actuator_id || ""),
     // FIX-A3：执行环境透出（scheduled_tasks.environment_id）
     environmentId: String(row.environment_id || ""),
@@ -175,16 +178,17 @@ function insertTask(db: DatabaseSync, projectId: string, body: Row): Row {
   const id = createId();
   db.prepare(
     `INSERT INTO scheduled_tasks (id, project_id, created_at, updated_at, name, description, module, execution_target,
-      test_suite_id, ui_testcase_ids, api_case_ids, performance_scenario_ids, actuator_id, environment_id, schedule_type,
+      test_suite_id, ui_testcase_ids, api_case_ids, performance_scenario_ids, app_testcase_ids, app_device_id, actuator_id, environment_id, schedule_type,
       once_datetime, daily_time, weekly_days, weekly_time, hourly_minute, retry_enabled, retry_count, retry_interval,
       auto_heal_enabled, heal_case_limit, status)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
   ).run(
     id, projectId, ts, ts,
     String(body.name || "未命名任务"), String(body.description || ""),
     String(body.module || "ui_automation"), String(body.executionTarget || "actuator"),
     String(body.testSuiteId || ""), JSON.stringify(body.uiTestcaseIds || []),
     JSON.stringify(body.apiCaseIds || []), JSON.stringify(body.performanceScenarioIds || []),
+    JSON.stringify(body.appTestcaseIds || []), String(body.appDeviceId || ""),
     String(body.actuatorId || ""),
     String(body.environmentId || ""), // FIX-A3：执行环境（字段 environmentId ↔ 列 environment_id）
     String(body.scheduleType || "daily"),
@@ -203,7 +207,7 @@ function insertTask(db: DatabaseSync, projectId: string, body: Row): Row {
 function updateTaskRow(db: DatabaseSync, projectId: string, id: string, body: Row, existing: Row): Row {
   db.prepare(
     `UPDATE scheduled_tasks SET updated_at=?, name=?, description=?, module=?, execution_target=?,
-      test_suite_id=?, ui_testcase_ids=?, api_case_ids=?, performance_scenario_ids=?, actuator_id=?, environment_id=?, schedule_type=?, once_datetime=?, daily_time=?,
+      test_suite_id=?, ui_testcase_ids=?, api_case_ids=?, performance_scenario_ids=?, app_testcase_ids=?, app_device_id=?, actuator_id=?, environment_id=?, schedule_type=?, once_datetime=?, daily_time=?,
       weekly_days=?, weekly_time=?, hourly_minute=?, retry_enabled=?, retry_count=?, retry_interval=?,
       auto_heal_enabled=?, heal_case_limit=? WHERE id=? AND project_id=?`
   ).run(
@@ -214,6 +218,8 @@ function updateTaskRow(db: DatabaseSync, projectId: string, id: string, body: Ro
     JSON.stringify(body.uiTestcaseIds ?? parseJson(existing.ui_testcase_ids, [])),
     JSON.stringify(body.apiCaseIds ?? parseJson(existing.api_case_ids, [])),
     JSON.stringify(body.performanceScenarioIds ?? parseJson(existing.performance_scenario_ids, [])),
+    JSON.stringify(body.appTestcaseIds ?? parseJson(existing.app_testcase_ids, [])),
+    String((body.appDeviceId ?? existing.app_device_id) || ""),
     String(body.actuatorId ?? existing.actuator_id),
     String((body.environmentId ?? existing.environment_id) || ""), // FIX-A3：执行环境沿用旧值兜底
     String(body.scheduleType ?? existing.schedule_type),
@@ -254,7 +260,8 @@ function taskCrudRoutes(db: () => DatabaseSync, pid: (req: any) => string): Rout
     const uiIds = parseJson<string[]>(row.ui_testcase_ids, []);
     const apiIds = parseJson<string[]>(row.api_case_ids, []);
     const perfIds = parseJson<string[]>(row.performance_scenario_ids, []);
-    const total = uiIds.length + apiIds.length + perfIds.length;
+    const appIds = parseJson<string[]>(row.app_testcase_ids, []);
+    const total = uiIds.length + apiIds.length + perfIds.length + appIds.length;
 
     // UI 用例：executions.case_id / start_time（该表无 created_at，须按 start_time 判定最新）
     const uiLatest = uiIds.length > 0
@@ -277,22 +284,31 @@ function taskCrudRoutes(db: () => DatabaseSync, pid: (req: any) => string): Rout
           "scenario_id", "created_at",
         )
       : new Map<string, { status: string; updatedAt: string }>();
+    // APP 用例：app_executions.testcase_id / start_time
+    const appLatest = appIds.length > 0
+      ? latestExecutions(
+          db().prepare(`SELECT testcase_id, status, start_time FROM app_executions WHERE testcase_id IN (${appIds.map(() => "?").join(",")})`).all(...appIds) as Row[],
+          "testcase_id", "start_time",
+        )
+      : new Map<string, { status: string; updatedAt: string }>();
 
     const uiCases = buildProgressItems(uiIds, uiLatest);
     const apiCases = buildProgressItems(apiIds, apiLatest);
     const performance = buildProgressItems(perfIds, perfLatest);
+    const appCases = buildProgressItems(appIds, appLatest);
 
     const uiCount = countProgressItems(uiCases);
     const apiCount = countProgressItems(apiCases);
     const perfCount = countProgressItems(performance);
-    const passed = uiCount.passed + apiCount.passed + perfCount.passed;
-    const failed = uiCount.failed + apiCount.failed + perfCount.failed;
-    const pending = uiCount.pending + apiCount.pending + perfCount.pending;
+    const appCount = countProgressItems(appCases);
+    const passed = uiCount.passed + apiCount.passed + perfCount.passed + appCount.passed;
+    const failed = uiCount.failed + apiCount.failed + perfCount.failed + appCount.failed;
+    const pending = uiCount.pending + apiCount.pending + perfCount.pending + appCount.pending;
 
     res.json({
       total, passed, failed, pending,
       passRate: total > 0 ? Math.round((passed / total) * 100) : 100,
-      uiCases, apiCases, performance,
+      uiCases, apiCases, performance, appCases,
     });
   });
   router.get("/scheduled-tasks/:id", (req, res) => {

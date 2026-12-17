@@ -367,7 +367,8 @@ export interface ChatMessage extends EntityBase {
 
 // ── 任务中心 ──
 export type ScheduleType = "once" | "hourly" | "daily" | "weekly";
-export type TaskModule = "ui_automation" | "test_suite";
+/** 任务中心四大模块：UI 自动化 / 接口任务套件 / 性能测试 / APP 自动化 */
+export type TaskModule = "ui_automation" | "test_suite" | "performance" | "app";
 export type ScheduledTaskStatus = "disabled" | "running";
 export type TriggerType = "scheduled" | "manual" | "api";
 export type ExecutionStatus = "running" | "success" | "failed";
@@ -384,6 +385,10 @@ export interface ScheduledTask extends EntityBase {
   apiCaseIds?: string[];
   /** 跨场景：关联的性能测试场景 id */
   performanceScenarioIds?: string[];
+  /** APP 自动化用例 id 列表（module=app 时为主执行目标） */
+  appTestcaseIds?: string[];
+  /** APP 自动化执行设备 id（module=app 时必填） */
+  appDeviceId?: string;
   actuatorId: string;
   scheduleType: ScheduleType;
   onceDatetime: string;
@@ -424,10 +429,12 @@ export interface TaskFormData {
   uiTestcaseIds?: string[];
   apiCaseIds?: string[];
   performanceScenarioIds?: string[];
+  appTestcaseIds?: string[];
+  appDeviceId?: string;
   actuatorId?: string;
 }
 
-/** 任务「计划进度」：跨 UI/接口/性能三场景按目标最新执行状态汇总 */
+/** 任务「计划进度」：跨 UI/接口/性能/APP 四场景按目标最新执行状态汇总 */
 export interface CaseProgressItem {
   id: string;
   status: string;
@@ -444,6 +451,7 @@ export interface TaskProgress {
   uiCases: CaseProgressItem[];
   apiCases: CaseProgressItem[];
   performance: CaseProgressItem[];
+  appCases: CaseProgressItem[];
 }
 
 export interface TaskExecution extends EntityBase {

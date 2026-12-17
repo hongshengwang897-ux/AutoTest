@@ -1,6 +1,9 @@
 import express from "express";
 import type { Server } from "node:http";
 import cors from "cors";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 // 初始化 SQLite 数据库（导入即触发建表 + 播种）
 import "./data/db.js";
 import { closeDb, getDb } from "./data/db.js";
@@ -54,13 +57,34 @@ const PORT = parseInt(process.env.PORT || "3001", 10);
 // 凭据类接口（登录态）只允许来自前端开发/预览地址或同源请求，避免任意网站跨域读取 cookie。
 // 本机无 Origin 的请求（curl / vite proxy / 管理脚本）同样放行。
 const allowedOrigins = new Set((process.env.AUTOTEST_ALLOWED_ORIGINS ||
-  "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173,http://172.16.18.40:5173,http://172.16.18.40:4173,http://172.16.18.40:5174,http://172.16.18.40:4174")
+  "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173,http://172.16.18.40:5173,http://172.16.18.40:4173,http://172.16.18.40:5174,http://172.16.18.40:5174")
   .split(",").map((item) => item.trim()).filter(Boolean));
+
+const FRONTEND_DEV_PORTS = new Set(["5173", "5174", "4173", "4174"]);
+/** 局域网/回环内的前端开发地址（http(s)://<lan-ip>:<dev-port>）视为可信来源：
+ *  vite 前端以 host=0.0.0.0 启动，同事通过局域网 IP 访问时浏览器会带该 Origin，
+ *  若不放行会被 CORS 回调抛错，最终被全局错误处理变成 500。 */
+function isTrustedLanDevOrigin(origin: string): boolean {
+  try {
+    const u = new URL(origin);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    if (!FRONTEND_DEV_PORTS.has(u.port || "80")) return false;
+    const host = u.hostname;
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1") return true;
+    // 私网 IPv4（10.x / 172.16-31.x / 192.168.x）
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (!m) return false;
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  } catch { return false; }
+}
 
 app.use(cors({
   origin(origin, callback) {
-    if (!origin || allowedOrigins.has(origin)) callback(null, true);
-    else callback(new Error("Origin not allowed"));
+    // 未授权来源不抛错：cors 库回调 false 时不给响应加 CORS 头，由浏览器同源策略拦截；
+    // 避免原实现 callback(new Error(...)) 被全局错误处理变成 500 Internal Server Error。
+    if (!origin || allowedOrigins.has(origin) || isTrustedLanDevOrigin(origin)) callback(null, true);
+    else callback(null, false);
   },
 }));
 app.use(express.json({ limit: "10mb" }));
@@ -219,7 +243,15 @@ registerOpenApiDocs(app);
 // ---- 全局错误处理中间件（必须注册在所有路由之后，才能捕获路由冒出的错误与 JSON 解析错误） ----
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const error = err as { status?: number; message?: string; stack?: string };
-  console.error("[Unhandled Error]", error.stack || error.message || String(error));
+  const detail = error.stack || error.message || String(error);
+  console.error("[Unhandled Error]", detail);
+  // 持久化 500 堆栈到 api/data/error.log，便于事后定位（控制台重启会丢）
+  if (!(error.status && error.status >= 400 && error.status < 500)) {
+    try {
+      const logPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "data", "error.log");
+      fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${_req.method} ${_req.originalUrl}\n${detail}\n\n`);
+    } catch { /* 日志写入失败不影响响应 */ }
+  }
   const statusCode = (error.status && error.status >= 400 && error.status < 500) ? error.status : 500;
   res.status(statusCode).json({
     error: statusCode === 500 ? "Internal Server Error" : error.message || "Error",

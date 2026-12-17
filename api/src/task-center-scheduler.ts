@@ -205,6 +205,48 @@ function startBatchResultPoll(executionRowId: string, batchId: string, startedAt
   poll();
 }
 
+// ── 性能场景执行结果轮询回写 ──
+// 性能压测为异步排队执行（POST /scenarios/:id/run 返回 202 + runId，status=pending/running）。
+// 这里用 setTimeout 链每 3s 查 performance_runs 的终态（success/failed/cancelled），
+// 全部场景终态后回写执行记录；上限 60 分钟，超时按失败处理。定时器 unref，不阻塞进程退出。
+const PERF_POLL_INTERVAL_MS = 3000;
+const PERF_POLL_TIMEOUT_MS = 60 * 60 * 1000;
+
+function startPerfResultPoll(executionRowId: string, runIds: string[], startedAt: string): void {
+  if (!runIds.length) return;
+  const deadline = Date.now() + PERF_POLL_TIMEOUT_MS;
+  const placeholders = runIds.map(() => "?").join(",");
+  const poll = () => {
+    const timer = setTimeout(() => {
+      try {
+        const db = getDb();
+        const rows = db.prepare(`SELECT id, status FROM performance_runs WHERE id IN (${placeholders})`).all(...runIds) as Row[];
+        const terminal = (s: string) => s === "success" || s === "failed" || s === "cancelled";
+        const allDone = rows.length === runIds.length && rows.every((r) => terminal(String(r.status)));
+        if (!allDone && Date.now() < deadline) { poll(); return; }
+        const timedOut = !allDone;
+        const anyFailed = rows.some((r) => String(r.status) === "failed" || String(r.status) === "cancelled");
+        const finalStatus = !timedOut && !anyFailed ? "success" : "failed";
+        const finishedAt = now();
+        const durationMs = Math.max(0, Date.parse(finishedAt) - Date.parse(startedAt));
+        const row = db.prepare("SELECT log FROM task_executions WHERE id=?").get(executionRowId) as Row | undefined;
+        const extra = timedOut
+          ? `${stamp()} 性能场景超时未回写（轮询超过 60 分钟）`
+          : `${stamp()} 性能场景全部完成: ${rows.map((r) => `${r.id}=${r.status}`).join(", ")}`;
+        db.prepare("UPDATE task_executions SET status=?, test_status=?, finished_at=?, duration=?, log=?, error_message=? WHERE id=?")
+          .run(
+            finalStatus, finalStatus, finishedAt, String(durationMs),
+            [String(row?.log || ""), extra].filter(Boolean).join("\n"),
+            timedOut ? "性能场景超时未回写" : "",
+            executionRowId,
+          );
+      } catch { /* 单次轮询异常忽略，下一轮重试 */ }
+    }, PERF_POLL_INTERVAL_MS);
+    timer.unref?.();
+  };
+  poll();
+}
+
 /** 真实执行：按 module 分派，写执行记录；retryIndex 为本次执行链内的重试序号（FIX-A6） */
 export async function executeScheduledTask(taskId: string, triggerType: string, retryIndex = 0): Promise<{ status: string; executionId?: string }> {
   const db = getDb();
@@ -214,13 +256,58 @@ export async function executeScheduledTask(taskId: string, triggerType: string, 
   const execution = createExecution(db, task, triggerType);
   db.prepare("UPDATE scheduled_tasks SET last_run_at=? WHERE id=?").run(now(), taskId);
   const logLines: string[] = [];
+  const MODULE_LABELS: Record<string, string> = {
+    ui_automation: "UI 自动化", test_suite: "接口任务套件", performance: "性能测试", app: "APP 自动化",
+  };
   logLines.push(`${stamp()} 开始执行任务: ${task.name}`);
-  logLines.push(`${stamp()} 模块: ${task.module === "ui_automation" ? "UI 自动化" : "接口任务套件"}`);
+  logLines.push(`${stamp()} 模块: ${MODULE_LABELS[String(task.module)] || String(task.module)}`);
 
   try {
     let pendingResult = false;
     let suiteFailed = false;
-    if (String(task.module) === "ui_automation") {
+    if (String(task.module) === "performance") {
+      const scenarioIds = parseJson<string[]>(task.performance_scenario_ids, []);
+      if (!scenarioIds.length) throw new Error("未关联任何性能场景");
+      logLines.push(`${stamp()} 关联性能场景数: ${scenarioIds.length}，逐个触发压测...`);
+      const { fetch } = await import("undici");
+      const port = process.env.PORT || "3001";
+      const runIds: string[] = [];
+      for (const sid of scenarioIds) {
+        const resp = await fetch(`http://127.0.0.1:${port}/api/performance-tests/scenarios/${sid}/run`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectId: task.project_id }),
+        });
+        const body = await resp.json() as any;
+        if (!resp.ok) throw new Error(body?.error || `触发性能场景 ${sid} 失败`);
+        runIds.push(String(body?.id || ""));
+        logLines.push(`${stamp()} 性能场景 ${sid} 已排队: run_id=${body?.id || ""} status=${body?.status || ""}`);
+      }
+      const validRunIds = runIds.filter(Boolean);
+      if (!validRunIds.length) throw new Error("性能场景未返回有效 run_id");
+      db.prepare("UPDATE task_executions SET batch_id=? WHERE id=?").run(validRunIds.join(","), execution.id);
+      startPerfResultPoll(execution.id, validRunIds, execution.startedAt);
+      pendingResult = true;
+    } else if (String(task.module) === "app") {
+      const ids = parseJson<string[]>(task.app_testcase_ids, []);
+      if (!ids.length) throw new Error("未关联任何 APP 自动化用例");
+      const deviceId = String(task.app_device_id || "");
+      if (!deviceId) throw new Error("未选择 APP 执行设备");
+      logLines.push(`${stamp()} 关联 APP 用例数: ${ids.length}，设备: ${deviceId}，触发批量执行...`);
+      const { fetch } = await import("undici");
+      const port = process.env.PORT || "3001";
+      const resp = await fetch(`http://127.0.0.1:${port}/api/autotest/app/batch-run`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectId: task.project_id, testcaseIds: ids, deviceId }),
+      });
+      const body = await resp.json() as any;
+      if (!resp.ok) throw new Error(body?.error || "触发 APP 批量执行失败");
+      const appFailed = Number(body.failed) > 0;
+      db.prepare("UPDATE task_executions SET batch_id=?, test_status=? WHERE id=?")
+        .run(String(body.batchId || ""), appFailed ? "failed" : "success", execution.id);
+      logLines.push(`${stamp()} APP 批量执行完成: 通过=${body.passed} 失败=${body.failed} 跳过=${body.skipped}`);
+      suiteFailed = appFailed;
+      pendingResult = false;
+    } else if (String(task.module) === "ui_automation") {
       const caseIds = parseJson<string[]>(task.ui_testcase_ids, []);
       if (!caseIds.length) throw new Error("未关联任何 UI 自动化用例");
       logLines.push(`${stamp()} 关联用例数: ${caseIds.length}，触发批量执行...`);
