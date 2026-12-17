@@ -672,6 +672,7 @@ export default function ApiTesting() {
     if (!caseId) { setHistory([]); return; }
     const result = await apiTestsService.listExecutions({ caseId, limit: 30 });
     if (result.ok) setHistory(result.data.items);
+    else flash("error", result.error || "执行历史加载失败");
   };
 
   // 历史列表为瘦身数据，点击后先展示标量字段，再按需拉取完整详情（响应体/断言/Headers）
@@ -679,6 +680,7 @@ export default function ApiTesting() {
     setResponse(item);
     const result = await apiTestsService.getExecution(item.id);
     if (result.ok) setResponse((current) => (current?.id === item.id ? result.data : current));
+    else flash("error", result.error || "执行详情加载失败，当前展示的是列表摘要数据");
   };
 
   useEffect(() => {

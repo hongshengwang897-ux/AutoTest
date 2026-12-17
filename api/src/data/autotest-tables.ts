@@ -175,4 +175,7 @@ export function createAutotestTables(db: DatabaseSync): void {
   patchColumn(db, "knowledge_documents", "chunk_count", "INTEGER DEFAULT 0");
   // FIX-A3：scheduled_tasks 补 environment_id 列（老库幂等迁移），定时执行时把环境传给套件执行
   patchColumn(db, "scheduled_tasks", "environment_id", "TEXT DEFAULT ''");
+  // 跨场景任务模型：关联接口用例与性能场景（论文「测试计划支持跨场景编排」），老库幂等补列
+  patchColumn(db, "scheduled_tasks", "api_case_ids", "TEXT DEFAULT '[]'");
+  patchColumn(db, "scheduled_tasks", "performance_scenario_ids", "TEXT DEFAULT '[]'");
 }

@@ -65,7 +65,7 @@ export function useSaveCase({
       for (const el of existingElements.data?.items || []) {
         if (!elementCache.has(el.locatorValue)) elementCache.set(el.locatorValue, el.id);
       }
-      const elementId = await saveStepDetails(projectId, pageId, pageStepId, recorded, elementCache);
+      const elementFailures = await saveStepDetails(projectId, pageId, pageStepId, recorded, elementCache);
 
       // 5. 用例（引用页面步骤）
       const caseRes = await autotestService.uiTestcases.create({
@@ -75,11 +75,16 @@ export function useSaveCase({
       });
       if (!caseRes.ok) { setError(caseRes.error || "保存用例失败"); return; }
 
-      await autotestService.uiCaseStepDetails.create({
+      const linkRes = await autotestService.uiCaseStepDetails.create({
         projectId, testCaseId: caseRes.data.id, pageStepId, caseSort: 0, caseData: "{}", errorRetry: 0,
       });
+      if (!linkRes.ok) throw new Error(linkRes.error || "用例与页面步骤关联失败，用例将无法执行");
 
       setSavedCaseId(caseRes.data.id);
+      if (elementFailures > 0) {
+        // 非致命：用例已保存，但部分元素自动创建失败要如实告知
+        setError(`用例已保存，但 ${elementFailures} 个元素自动创建失败，对应步骤可能无法执行`);
+      }
       setTimeout(() => setShowSaveDialog(false), 1200);
     } catch (err: any) {
       setError(err?.message || "保存失败");
@@ -94,14 +99,15 @@ export function useSaveCase({
   };
 }
 
-// 4. 逐条写入步骤明细（元素按选择器复用）
+// 4. 逐条写入步骤明细（元素按选择器复用）；返回自动创建失败的元素数（非致命，调用方如实提示）
 async function saveStepDetails(
   projectId: string,
   pageId: string,
   pageStepId: string,
   recorded: RecordedStep[],
   elementCache: Map<string, string>,
-) {
+): Promise<number> {
+  let elementFailures = 0;
   for (let i = 0; i < recorded.length; i += 1) {
     const step = recorded[i];
     const isAssert = step.action === "assert";
@@ -118,13 +124,17 @@ async function saveStepDetails(
         if (elRes.ok) {
           elementId = elRes.data.id;
           elementCache.set(step.selector, elementId);
+        } else {
+          elementFailures += 1;
         }
       }
     }
-    await autotestService.uiPageStepDetails.create({
+    const detailRes = await autotestService.uiPageStepDetails.create({
       projectId, pageStepId, stepType: isAssert ? 1 : 0, elementId, stepSort: i,
       opeKey: step.action, opeValue: JSON.stringify({ value: step.value ?? "", assertion: step.assertion ?? "" }),
       description: step.description || "",
     });
+    if (!detailRes.ok) throw new Error(detailRes.error || "步骤明细写入失败");
   }
+  return elementFailures;
 }

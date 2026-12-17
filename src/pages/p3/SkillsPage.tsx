@@ -29,7 +29,7 @@ export default function SkillsPage({ projectId }: { projectId: string }) {
     setLoading(true);
     setLoadError("");
     try {
-      const res = await skillService.list();
+      const res = await skillService.list(projectId);
       if (res.ok) setSkills(res.data.items || []);
       else {
         setSkills([]);
@@ -44,7 +44,7 @@ export default function SkillsPage({ projectId }: { projectId: string }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [projectId]);
   useEffect(() => { void load(); }, [load]);
   // 切换项目时清理本地执行状态，避免旧项目残留
   useEffect(() => {

@@ -25,7 +25,7 @@ export default function SkillPicker({ projectId, onPick, disabled }: {
   const openModal = async () => {
     setOpen(true);
     setLoading(true);
-    const res = await skillService.list();
+    const res = await skillService.list(projectId);
     setLoading(false);
     if (!res.ok) { toast.error(res.error || "加载 Skill 列表失败"); return; }
     setItems(res.data.items || []);
@@ -35,10 +35,10 @@ export default function SkillPicker({ projectId, onPick, disabled }: {
     if (!open) return;
     // 打开时刷新一次列表，保证看到最新 Skill
     void (async () => {
-      const res = await skillService.list();
+      const res = await skillService.list(projectId);
       if (res.ok) setItems(res.data.items || []);
     })();
-  }, [open]);
+  }, [open, projectId]);
 
   const pick = (s: Skill) => {
     if (!String(s.skillContent || "").trim()) {

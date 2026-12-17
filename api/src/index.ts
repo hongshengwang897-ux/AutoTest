@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import cors from "cors";
 // 初始化 SQLite 数据库（导入即触发建表 + 播种）
 import "./data/db.js";
-import { closeDb } from "./data/db.js";
+import { closeDb, getDb } from "./data/db.js";
 import {
   openPage,
   scanPageElements,
@@ -37,7 +37,6 @@ import { createTaskCenterRouter } from "./routes/task-center.js";
 import { createTestcaseCenterRouter } from "./routes/testcase-center.js";
 import apiTestsRouter from "./routes/api-tests.js";
 import performanceTestsRouter from "./routes/performance-tests.js";
-import campaignsRouter from "./routes/campaigns.js";
 import { markInterruptedExecutions } from "./case-execution.js";
 import { markInterruptedPerformanceRuns } from "./performance-runner.js";
 import { initializeScheduler, shutdownScheduler } from "./scheduler.js";
@@ -99,10 +98,9 @@ app.use("/api/autotest/app", createAppAutomationRouter());
 app.use("/api/ai", aiRouter);
 app.use("/api/task-center", createTaskCenterRouter());
 app.use("/api/testcase-center", createTestcaseCenterRouter());
-app.use("/api/campaigns", campaignsRouter);
 app.use("/api/api-tests", apiTestsRouter);
 app.use("/api/performance-tests", performanceTestsRouter);
-app.use("/api/requirement-review", createRequirementRouter());
+app.use("/api/requirement-review", createRequirementRouter(getDb()));
 app.use("/api/knowledge", createKnowledgeRouter());
 app.use("/api/mcp", createMcpRouter());
 app.use("/api/skills", createSkillsRouter());

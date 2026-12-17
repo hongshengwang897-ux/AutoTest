@@ -42,6 +42,7 @@ export default function InterfaceManage({ projectId }: { projectId: string }) {
   const loadModules = async () => {
     const res = await autotestService.apiModules.list({ projectId });
     if (res.ok) setModules(res.data.items);
+    else toast.error(res.error || "加载模块失败");
   };
   const loadItems = async () => {
     const res = await autotestService.apiInterfaces.list({ projectId, moduleId: selectedModuleId || undefined });

@@ -262,13 +262,15 @@ function AlertCard({ ch, testingId, onEdit, onDelete, onToggle, onTest }: {
 export default function Alerts() {
   const [items, setItems] = useState<AlertItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<AlertItem>(empty());
   const [isNew, setIsNew] = useState(false);
 
   const load = useCallback(async () => {
     const res = await alertsService.list();
-    if (res.ok) setItems(res.data.items);
+    if (res.ok) { setItems(res.data.items); setLoadError(null); }
+    else setLoadError(res.error || "加载告警通道失败");
     setLoading(false);
   }, []);
 
@@ -302,13 +304,21 @@ export default function Alerts() {
 
       {message && <div className={`px-4 py-3 rounded-lg border text-sm ${message.type === "success" ? "bg-success/10 border-success/30 text-success" : "bg-danger/10 border-danger/30 text-danger"}`}>{message.text}</div>}
 
+      {/* 首屏加载失败：明确报错 + 重试，不把失败伪装成空列表 */}
+      {loadError && (
+        <div className="px-4 py-3 rounded-lg border text-sm bg-danger/10 border-danger/30 text-danger flex items-center justify-between gap-3">
+          <span>加载失败：{loadError}</span>
+          <button className="underline shrink-0" onClick={() => void load()}>重试</button>
+        </div>
+      )}
+
       {/* 编辑抽屉 */}
       {editingId && (
         <AlertEditDrawer editForm={editForm} setEditForm={setEditForm} isNew={isNew} saving={saving} cancelEdit={cancelEdit} handleSave={handleSave} />
       )}
 
-      {/* FIX-D9: 空通道列表空状态引导 */}
-      {items.length === 0 && (
+      {/* FIX-D9: 空通道列表空状态引导（加载失败时不显示，避免误导师未配置） */}
+      {!loadError && items.length === 0 && (
         <div className="rounded-lg border border-dashed border-border/70 px-4 py-12 text-center text-sm text-text-tertiary">
           暂无告警通道，点击右上角「新建通道」配置第一个告警渠道
         </div>

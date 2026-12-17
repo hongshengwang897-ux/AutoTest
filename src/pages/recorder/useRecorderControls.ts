@@ -110,8 +110,12 @@ export function useRecorderControls({
         if (res.ok && res.data.events.length > 0) {
           const availableEvents = res.data.events.filter((event) => !deletedEventIdsRef.current.has(event.id));
           setRawEvents((prev) => mergeRawEvents(prev, availableEvents));
+        } else if (!res.ok) {
+          setError(res.error || "停止录制失败，本次录制的事件可能未保存");
         }
-      } catch {}
+      } catch {
+        setError("停止录制失败，请检查 API 服务后重试");
+      }
       // 关闭浏览器
       post(API.recorder.close(sessionId)).catch(() => {});
     }

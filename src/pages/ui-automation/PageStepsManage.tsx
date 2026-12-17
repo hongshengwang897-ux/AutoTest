@@ -55,10 +55,12 @@ export default function PageStepsManage({ projectId }: { projectId: string }) {
   const loadPages = async () => {
     const res = await autotestService.uiPages.list({ projectId });
     if (res.ok) setPages(res.data?.items || []);
+    else toast.error(res.error || "加载页面失败");
   };
   const loadSteps = async () => {
     const res = await autotestService.uiPageSteps.list({ projectId, pageId: pageFilter || undefined });
     if (res.ok) setSteps(res.data?.items || []);
+    else toast.error(res.error || "加载页面步骤失败");
   };
   const loadDetails = useCallback(async () => {
     if (!selectedStepId) { setDetails([]); return; }

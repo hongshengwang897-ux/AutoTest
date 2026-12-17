@@ -108,6 +108,7 @@ export const API = {
     executions: (id: string) => `${BASE}/task-center/scheduled-tasks/${id}/executions`,
     executionLog: (id: string) => `${BASE}/task-center/task-executions/${id}/log`,
     execution: (id: string) => `${BASE}/task-center/task-executions/${id}`,
+    progress: (id: string) => `${BASE}/task-center/scheduled-tasks/${id}/progress`,
   },
 
   // Testcase Center / 测试用例管理

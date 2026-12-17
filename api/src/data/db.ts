@@ -435,14 +435,9 @@ function parseJson<T>(raw: string | null | undefined, fallback: T): T {
 }
 
 // ---- 导出工具函数 ----
+// id / 时间工具统一由 db-util.ts 提供，此处仅 re-export，避免两份相同实现漂移
 
-export function createId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-export function now(): string {
-  return new Date().toISOString();
-}
+export { createId, now } from "./db-util.js";
 
 /** 获取表的所有行，自动解析 JSON 字段 */
 export function all(table: string): Record<string, any>[] {

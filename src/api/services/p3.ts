@@ -113,7 +113,7 @@ export const mcpService = {
 
 // ── Skill ──
 export const skillService = {
-  list() { return get<{ items: Skill[]; total: number }>(API.skills.root); },
+  list(projectId: string) { return get<{ items: Skill[]; total: number }>(API.skills.root, { params: { projectId } }); },
   createByContent(projectId: string, data: { name?: string; description?: string; skillContent: string }) {
     return post<Skill>(API.skills.root, { ...data, projectId }, { timeout: 60000 });
   },

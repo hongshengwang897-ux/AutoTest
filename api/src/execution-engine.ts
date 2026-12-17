@@ -22,7 +22,6 @@ async function getExecutionPage(baseUrl?: string, useSavedAuth = true): Promise<
   const authState = baseUrl && useSavedAuth ? findAuthStateForUrl(baseUrl) : null;
   const context = await browser.newContext(authState ? { storageState: authState as any } : {});
   const page = await context.newPage();
-  page.on("dialog", async (dialog: Dialog) => { await dialog.accept(); });
   return { page, context, authRestored: !!authState };
 }
 

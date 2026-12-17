@@ -56,6 +56,9 @@ function taskApi(row: Row) {
     executionTarget: String(row.execution_target || "actuator"),
     testSuiteId: String(row.test_suite_id || ""),
     uiTestcaseIds: parseJson<string[]>(row.ui_testcase_ids, []),
+    // 跨场景：接口用例与性能场景 id 列表（论文「测试计划支持跨场景编排」）
+    apiCaseIds: parseJson<string[]>(row.api_case_ids, []),
+    performanceScenarioIds: parseJson<string[]>(row.performance_scenario_ids, []),
     actuatorId: String(row.actuator_id || ""),
     // FIX-A3：执行环境透出（scheduled_tasks.environment_id）
     environmentId: String(row.environment_id || ""),
@@ -101,6 +104,41 @@ function requireProjectId(req: any, res: any): string | null {
   return projectId;
 }
 
+/** 跨场景计划进度条目：目标 id + 最近一次执行状态与时间 */
+interface ProgressItem { id: string; status: string; updatedAt: string; }
+
+/** 从执行行按目标 id 取最近一次记录（按时间列取最大者），供三类场景统一汇总。 */
+function latestExecutions(rows: Row[], idKey: string, timeKey: string): Map<string, { status: string; updatedAt: string }> {
+  const latest = new Map<string, { status: string; updatedAt: string }>();
+  for (const row of rows) {
+    const id = String(row[idKey]);
+    const updatedAt = String(row[timeKey] ?? "");
+    const prev = latest.get(id);
+    if (!prev || updatedAt > prev.updatedAt) {
+      latest.set(id, { status: String(row.status ?? ""), updatedAt });
+    }
+  }
+  return latest;
+}
+
+/** 将目标 id 列表与最新执行状态映射拼成明细数组（未执行的 id 状态为空串）。 */
+function buildProgressItems(ids: string[], latest: Map<string, { status: string; updatedAt: string }>): ProgressItem[] {
+  return ids.map((id) => {
+    const hit = latest.get(id);
+    return { id, status: hit?.status ?? "", updatedAt: hit?.updatedAt ?? "" };
+  });
+}
+
+function countProgressItems(items: ProgressItem[]): { passed: number; failed: number; pending: number } {
+  let passed = 0, failed = 0, pending = 0;
+  for (const { status } of items) {
+    if (status === "success" || status === "pass") passed++;
+    else if (status === "failed" || status === "fail" || status === "error") failed++;
+    else pending++;
+  }
+  return { passed, failed, pending };
+}
+
 /** 校验调度字段，返回错误信息或 null（FIX-A11：PUT 部分更新时须传入「合并后的完整对象」） */
 export function validateSchedule(body: Row): string | null {
   if (!String(body.projectId || body.project_id || "")) return "projectId 必填";
@@ -137,14 +175,16 @@ function insertTask(db: DatabaseSync, projectId: string, body: Row): Row {
   const id = createId();
   db.prepare(
     `INSERT INTO scheduled_tasks (id, project_id, created_at, updated_at, name, description, module, execution_target,
-      test_suite_id, ui_testcase_ids, actuator_id, environment_id, schedule_type, once_datetime, daily_time, weekly_days, weekly_time,
-      hourly_minute, retry_enabled, retry_count, retry_interval, auto_heal_enabled, heal_case_limit, status)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+      test_suite_id, ui_testcase_ids, api_case_ids, performance_scenario_ids, actuator_id, environment_id, schedule_type,
+      once_datetime, daily_time, weekly_days, weekly_time, hourly_minute, retry_enabled, retry_count, retry_interval,
+      auto_heal_enabled, heal_case_limit, status)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
   ).run(
     id, projectId, ts, ts,
     String(body.name || "未命名任务"), String(body.description || ""),
     String(body.module || "ui_automation"), String(body.executionTarget || "actuator"),
     String(body.testSuiteId || ""), JSON.stringify(body.uiTestcaseIds || []),
+    JSON.stringify(body.apiCaseIds || []), JSON.stringify(body.performanceScenarioIds || []),
     String(body.actuatorId || ""),
     String(body.environmentId || ""), // FIX-A3：执行环境（字段 environmentId ↔ 列 environment_id）
     String(body.scheduleType || "daily"),
@@ -163,7 +203,7 @@ function insertTask(db: DatabaseSync, projectId: string, body: Row): Row {
 function updateTaskRow(db: DatabaseSync, projectId: string, id: string, body: Row, existing: Row): Row {
   db.prepare(
     `UPDATE scheduled_tasks SET updated_at=?, name=?, description=?, module=?, execution_target=?,
-      test_suite_id=?, ui_testcase_ids=?, actuator_id=?, environment_id=?, schedule_type=?, once_datetime=?, daily_time=?,
+      test_suite_id=?, ui_testcase_ids=?, api_case_ids=?, performance_scenario_ids=?, actuator_id=?, environment_id=?, schedule_type=?, once_datetime=?, daily_time=?,
       weekly_days=?, weekly_time=?, hourly_minute=?, retry_enabled=?, retry_count=?, retry_interval=?,
       auto_heal_enabled=?, heal_case_limit=? WHERE id=? AND project_id=?`
   ).run(
@@ -172,6 +212,8 @@ function updateTaskRow(db: DatabaseSync, projectId: string, id: string, body: Ro
     String(body.module ?? existing.module), String(body.executionTarget ?? existing.execution_target),
     String(body.testSuiteId ?? existing.test_suite_id),
     JSON.stringify(body.uiTestcaseIds ?? parseJson(existing.ui_testcase_ids, [])),
+    JSON.stringify(body.apiCaseIds ?? parseJson(existing.api_case_ids, [])),
+    JSON.stringify(body.performanceScenarioIds ?? parseJson(existing.performance_scenario_ids, [])),
     String(body.actuatorId ?? existing.actuator_id),
     String((body.environmentId ?? existing.environment_id) || ""), // FIX-A3：执行环境沿用旧值兜底
     String(body.scheduleType ?? existing.schedule_type),
@@ -202,6 +244,56 @@ function taskCrudRoutes(db: () => DatabaseSync, pid: (req: any) => string): Rout
     if (module) rows = rows.filter((r) => r.module === module);
     if (search) rows = rows.filter((r) => String(r.name).includes(search));
     res.json({ items: rows.map(taskApi), total: rows.length });
+  });
+  router.get("/scheduled-tasks/:id/progress", (req, res) => {
+    const projectId = requireProjectId(req, res);
+    if (!projectId) return;
+    const row = getTask(db(), projectId, req.params.id);
+    if (!row) { res.status(404).json({ error: "not found" }); return; }
+
+    const uiIds = parseJson<string[]>(row.ui_testcase_ids, []);
+    const apiIds = parseJson<string[]>(row.api_case_ids, []);
+    const perfIds = parseJson<string[]>(row.performance_scenario_ids, []);
+    const total = uiIds.length + apiIds.length + perfIds.length;
+
+    // UI 用例：executions.case_id / start_time（该表无 created_at，须按 start_time 判定最新）
+    const uiLatest = uiIds.length > 0
+      ? latestExecutions(
+          db().prepare(`SELECT case_id, status, start_time FROM executions WHERE case_id IN (${uiIds.map(() => "?").join(",")})`).all(...uiIds) as Row[],
+          "case_id", "start_time",
+        )
+      : new Map<string, { status: string; updatedAt: string }>();
+    // 接口用例：api_executions.case_id / created_at
+    const apiLatest = apiIds.length > 0
+      ? latestExecutions(
+          db().prepare(`SELECT case_id, status, created_at FROM api_executions WHERE case_id IN (${apiIds.map(() => "?").join(",")})`).all(...apiIds) as Row[],
+          "case_id", "created_at",
+        )
+      : new Map<string, { status: string; updatedAt: string }>();
+    // 性能场景：performance_runs.scenario_id / created_at（NOT NULL，比 started_at 稳定）
+    const perfLatest = perfIds.length > 0
+      ? latestExecutions(
+          db().prepare(`SELECT scenario_id, status, created_at FROM performance_runs WHERE scenario_id IN (${perfIds.map(() => "?").join(",")})`).all(...perfIds) as Row[],
+          "scenario_id", "created_at",
+        )
+      : new Map<string, { status: string; updatedAt: string }>();
+
+    const uiCases = buildProgressItems(uiIds, uiLatest);
+    const apiCases = buildProgressItems(apiIds, apiLatest);
+    const performance = buildProgressItems(perfIds, perfLatest);
+
+    const uiCount = countProgressItems(uiCases);
+    const apiCount = countProgressItems(apiCases);
+    const perfCount = countProgressItems(performance);
+    const passed = uiCount.passed + apiCount.passed + perfCount.passed;
+    const failed = uiCount.failed + apiCount.failed + perfCount.failed;
+    const pending = uiCount.pending + apiCount.pending + perfCount.pending;
+
+    res.json({
+      total, passed, failed, pending,
+      passRate: total > 0 ? Math.round((passed / total) * 100) : 100,
+      uiCases, apiCases, performance,
+    });
   });
   router.get("/scheduled-tasks/:id", (req, res) => {
     const projectId = requireProjectId(req, res);

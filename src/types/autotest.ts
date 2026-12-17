@@ -378,7 +378,12 @@ export interface ScheduledTask extends EntityBase {
   module: TaskModule;
   executionTarget: string;
   testSuiteId: string;
+  /** UI 自动化用例 id 列表 */
   uiTestcaseIds: string[];
+  /** 跨场景：关联的接口测试用例 id（论文「测试计划支持跨场景编排」） */
+  apiCaseIds?: string[];
+  /** 跨场景：关联的性能测试场景 id */
+  performanceScenarioIds?: string[];
   actuatorId: string;
   scheduleType: ScheduleType;
   onceDatetime: string;
@@ -417,7 +422,28 @@ export interface TaskFormData {
   healCaseLimit?: number;
   testSuiteId?: string;
   uiTestcaseIds?: string[];
+  apiCaseIds?: string[];
+  performanceScenarioIds?: string[];
   actuatorId?: string;
+}
+
+/** 任务「计划进度」：跨 UI/接口/性能三场景按目标最新执行状态汇总 */
+export interface CaseProgressItem {
+  id: string;
+  status: string;
+  updatedAt: string;
+}
+
+export interface TaskProgress {
+  total: number;
+  passed: number;
+  failed: number;
+  pending: number;
+  /** 通过率百分比；无关联目标时按 100 计 */
+  passRate: number;
+  uiCases: CaseProgressItem[];
+  apiCases: CaseProgressItem[];
+  performance: CaseProgressItem[];
 }
 
 export interface TaskExecution extends EntityBase {

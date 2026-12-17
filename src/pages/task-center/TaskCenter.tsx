@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { CalendarClock, Play, Pencil, Trash2, ListChecks, RefreshCw, FileText, Plus, Search } from "lucide-react";
-import { autotestService, environmentsService } from "@/api/services";
-import type { ScheduledTask, TaskExecution, ScheduleType, TaskModule } from "@/types/autotest";
+import { CalendarClock, Play, Pencil, Trash2, ListChecks, RefreshCw, FileText, Plus, Search, Activity } from "lucide-react";
+import { autotestService, environmentsService, performanceTestsService } from "@/api/services";
+import type { ScheduledTask, TaskExecution, ScheduleType, TaskModule, TaskProgress, CaseProgressItem } from "@/types/autotest";
 import Modal from "@/components/ui/Modal";
 import DataTable, { TextAction, Tag, type Column } from "@/components/ui/DataTable";
 import Popconfirm from "@/components/ui/Popconfirm";
@@ -23,7 +23,9 @@ function emptyForm() {
     weeklyDays: [] as number[], weeklyTime: "08:00", hourlyMinute: 0,
     retryEnabled: false, retryCount: 3, retryInterval: 2,
     autoHealEnabled: false, healCaseLimit: 5,
-    testSuiteId: "", uiTestcaseIds: [] as string[], actuatorId: "",
+    testSuiteId: "", uiTestcaseIds: [] as string[],
+    apiCaseIds: [] as string[], performanceScenarioIds: [] as string[],
+    actuatorId: "",
     environmentId: "", // FIX-A3：执行环境（选填，空=使用步骤自带环境）
   };
 }
@@ -64,10 +66,18 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
   const [logContent, setLogContent] = useState("");
   const [logLoading, setLogLoading] = useState(false);
 
-  // 可选项（UI 用例 / 任务套件 / 执行环境）
+  // 可选项（UI 用例 / 接口用例 / 性能场景 / 任务套件 / 执行环境）
   const [uiCases, setUiCases] = useState<{ id: string; name: string }[]>([]);
+  const [apiCases, setApiCases] = useState<{ id: string; name: string }[]>([]);
+  const [performanceScenarios, setPerformanceScenarios] = useState<{ id: string; name: string }[]>([]);
   const [suites, setSuites] = useState<{ id: string; name: string }[]>([]);
   const [environments, setEnvironments] = useState<{ id: string; name: string }[]>([]);
+
+  // 计划进度弹窗
+  const [progressOpen, setProgressOpen] = useState(false);
+  const [progressTask, setProgressTask] = useState<ScheduledTask | null>(null);
+  const [progress, setProgress] = useState<TaskProgress | null>(null);
+  const [progressLoading, setProgressLoading] = useState(false);
 
   const loadTasks = useCallback(async () => {
     setLoading(true);
@@ -83,14 +93,18 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
 
   const loadOptions = useCallback(async () => {
     // FIX-A3：执行环境下拉数据来自既有 environments 列表接口（选填）
-    const [cRes, sRes, envRes] = await Promise.all([
+    const [cRes, sRes, envRes, apiRes, perfRes] = await Promise.all([
       autotestService.uiTestcases.list({ projectId }),
       autotestService.apiTaskSuites.list({ projectId }),
       environmentsService.list(),
+      autotestService.apiTestcases.list({ projectId }),
+      performanceTestsService.listScenarios(),
     ]);
     if (cRes.ok) setUiCases((cRes.data.items || []).map((c) => ({ id: c.id, name: c.name })));
     if (sRes.ok) setSuites((sRes.data.items || []).map((s) => ({ id: s.id, name: s.name })));
     if (envRes.ok) setEnvironments((envRes.data.items || []).map((e) => ({ id: e.id, name: e.name })));
+    if (apiRes.ok) setApiCases((apiRes.data.items || []).map((c) => ({ id: c.id, name: c.name })));
+    if (perfRes.ok) setPerformanceScenarios((perfRes.data.items || []).map((s) => ({ id: s.id, name: s.name })));
   }, [projectId]);
 
   useEffect(() => { void loadTasks(); }, [loadTasks]);
@@ -130,7 +144,9 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
       dailyTime: task.dailyTime || "08:00", weeklyDays: task.weeklyDays || [], weeklyTime: task.weeklyTime || "08:00",
       hourlyMinute: task.hourlyMinute, retryEnabled: task.retryEnabled, retryCount: task.retryCount,
       retryInterval: task.retryInterval, autoHealEnabled: task.autoHealEnabled, healCaseLimit: task.healCaseLimit,
-      testSuiteId: task.testSuiteId, uiTestcaseIds: task.uiTestcaseIds || [], actuatorId: task.actuatorId,
+      testSuiteId: task.testSuiteId, uiTestcaseIds: task.uiTestcaseIds || [],
+      apiCaseIds: task.apiCaseIds || [], performanceScenarioIds: task.performanceScenarioIds || [],
+      actuatorId: task.actuatorId,
       // FIX-A3：回填执行环境（ScheduledTask 契约暂未声明该字段，局部兼容读取）
       environmentId: (task as ScheduledTask & { environmentId?: string }).environmentId || "",
     });
@@ -236,6 +252,64 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
     }));
   };
 
+  const toggleApiCase = (id: string) => {
+    setForm((cur) => ({
+      ...cur,
+      apiCaseIds: cur.apiCaseIds.includes(id) ? cur.apiCaseIds.filter((x) => x !== id) : [...cur.apiCaseIds, id],
+    }));
+  };
+
+  const togglePerformanceScenario = (id: string) => {
+    setForm((cur) => ({
+      ...cur,
+      performanceScenarioIds: cur.performanceScenarioIds.includes(id) ? cur.performanceScenarioIds.filter((x) => x !== id) : [...cur.performanceScenarioIds, id],
+    }));
+  };
+
+  // ── 计划进度 ──
+  const openProgress = async (task: ScheduledTask) => {
+    setProgressTask(task);
+    setProgress(null);
+    setProgressOpen(true);
+    setProgressLoading(true);
+    const res = await autotestService.scheduledTasks.progress(task.id, projectId);
+    setProgressLoading(false);
+    if (!res.ok) { toast.error(res.error || "加载计划进度失败"); return; }
+    setProgress(res.data);
+  };
+
+  const caseStatusLabel = (status: string) => {
+    if (status === "passed") return "通过";
+    if (status === "failed") return "失败";
+    if (status === "pending") return "待执行";
+    return status;
+  };
+
+  const caseStatusColor = (status: string) => {
+    if (status === "passed") return "text-success";
+    if (status === "failed") return "text-danger";
+    if (status === "pending") return "text-text-tertiary";
+    return "text-text-secondary";
+  };
+
+  const renderProgressGroup = (title: string, items: CaseProgressItem[]) => (
+    <div>
+      <div className="mb-1 text-xs font-medium text-text-secondary">{title}（{items.length}）</div>
+      {items.length === 0 ? (
+        <div className="rounded border border-border/60 bg-bg-elevated/40 px-2 py-1.5 text-[11px] text-text-tertiary">无关联目标</div>
+      ) : (
+        <div className="max-h-32 overflow-auto rounded border border-border/60 bg-bg-elevated/40">
+          {items.map((item) => (
+            <div key={item.id} className="flex items-center justify-between border-b border-border/40 px-2 py-1 text-xs last:border-b-0">
+              <span className="font-mono text-text">{item.id}</span>
+              <span className={caseStatusColor(item.status)}>{caseStatusLabel(item.status)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   const columns: Column<ScheduledTask>[] = [
     { key: "name", title: "任务名称", render: (r) => <span className="font-medium text-text">{r.name}</span> },
     { key: "module", title: "所属模块", align: "center", render: (r) => <Tag color={r.module === "ui_automation" ? "blue" : "purple" as any}>{r.module === "ui_automation" ? "UI 自动化" : "接口任务套件"}</Tag> },
@@ -313,6 +387,7 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
           <>
             <TextAction icon={<Play className="w-3.5 h-3.5" />} label="执行" onClick={() => void handleRunNow(row)} />
             <TextAction icon={<ListChecks className="w-3.5 h-3.5" />} label="记录" onClick={() => openExecutions(row)} />
+            <TextAction icon={<Activity className="w-3.5 h-3.5" />} label="进度" onClick={() => void openProgress(row)} />
             <TextAction icon={<Pencil className="w-3.5 h-3.5" />} label="编辑" onClick={() => openEdit(row)} />
             <Popconfirm title="删除此任务？" okText="删除" onConfirm={() => void handleDelete(row)}>
               <TextAction icon={<Trash2 className="w-3.5 h-3.5" />} label="删除" danger onClick={() => {}} />
@@ -344,7 +419,7 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
             <Field label="所属模块" required>
               <Select value={form.module} onChange={(e) => {
                 const mod = e.target.value as TaskModule;
-                setForm({ ...form, module: mod, testSuiteId: "", uiTestcaseIds: [], autoHealEnabled: false });
+                setForm({ ...form, module: mod, testSuiteId: "", uiTestcaseIds: [], apiCaseIds: [], performanceScenarioIds: [], autoHealEnabled: false });
               }}>
                 <option value="ui_automation">UI 自动化</option>
                 <option value="test_suite">接口任务套件</option>
@@ -372,6 +447,33 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
               </Field>
             )}
           </div>
+
+          {form.module === "ui_automation" && (
+            <>
+              <Field label="接口用例（跨场景，选填）" hint={form.apiCaseIds.length ? `已选 ${form.apiCaseIds.length} 个接口用例` : "点击下方用例进行选择（可多选，选填）"}>
+                <div className="max-h-28 overflow-auto rounded border border-border/60 bg-bg-elevated/40 p-2 space-y-1">
+                  {apiCases.length === 0 && <div className="text-[11px] text-text-tertiary">暂无接口用例</div>}
+                  {apiCases.map((c) => (
+                    <button key={c.id} type="button" onClick={() => toggleApiCase(c.id)}
+                      className={`block w-full text-left rounded px-2 py-1 text-xs transition-colors ${form.apiCaseIds.includes(c.id) ? "bg-accent/15 text-accent" : "text-text-secondary hover:bg-bg-elevated"}`}>
+                      {c.name}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+              <Field label="性能场景（跨场景，选填）" hint={form.performanceScenarioIds.length ? `已选 ${form.performanceScenarioIds.length} 个性能场景` : "点击下方场景进行选择（可多选，选填）"}>
+                <div className="max-h-28 overflow-auto rounded border border-border/60 bg-bg-elevated/40 p-2 space-y-1">
+                  {performanceScenarios.length === 0 && <div className="text-[11px] text-text-tertiary">暂无性能场景</div>}
+                  {performanceScenarios.map((s) => (
+                    <button key={s.id} type="button" onClick={() => togglePerformanceScenario(s.id)}
+                      className={`block w-full text-left rounded px-2 py-1 text-xs transition-colors ${form.performanceScenarioIds.includes(s.id) ? "bg-accent/15 text-accent" : "text-text-secondary hover:bg-bg-elevated"}`}>
+                      {s.name}
+                    </button>
+                  ))}
+                </div>
+              </Field>
+            </>
+          )}
 
           {/* FIX-A3：执行环境（选填，留空=使用用例/步骤自带环境），保存到 scheduled_tasks.environment_id */}
           <Field label="执行环境" hint="选填；留空则使用用例/步骤自带环境">
@@ -480,6 +582,49 @@ export default function TaskCenter({ projectId }: { projectId: string }) {
           <div className="py-10 text-center text-xs text-text-tertiary">加载中…</div>
         ) : (
           <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded bg-bg-elevated/50 p-3 font-mono text-[11px] text-text-secondary">{logContent}</pre>
+        )}
+      </Modal>
+
+      {/* 计划进度弹窗 */}
+      <Modal open={progressOpen} title={`计划进度 - ${progressTask?.name || ""}`} onClose={() => setProgressOpen(false)} width="max-w-2xl">
+        {progressLoading ? (
+          <div className="py-10 text-center text-xs text-text-tertiary">加载中…</div>
+        ) : !progress ? (
+          <div className="py-10 text-center text-xs text-text-tertiary">暂无进度数据</div>
+        ) : progress.total === 0 ? (
+          <div className="py-8 text-center text-xs text-text-tertiary">
+            暂无关联目标（无关联目标时通过率按 100% 计）
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-5 gap-2">
+              <div className="rounded bg-bg-elevated/50 p-2 text-center">
+                <div className="text-base font-semibold text-text">{progress.total}</div>
+                <div className="text-[10px] text-text-tertiary">总目标</div>
+              </div>
+              <div className="rounded bg-bg-elevated/50 p-2 text-center">
+                <div className="text-base font-semibold text-success">{progress.passed}</div>
+                <div className="text-[10px] text-text-tertiary">通过</div>
+              </div>
+              <div className="rounded bg-bg-elevated/50 p-2 text-center">
+                <div className="text-base font-semibold text-danger">{progress.failed}</div>
+                <div className="text-[10px] text-text-tertiary">失败</div>
+              </div>
+              <div className="rounded bg-bg-elevated/50 p-2 text-center">
+                <div className="text-base font-semibold text-text-secondary">{progress.pending}</div>
+                <div className="text-[10px] text-text-tertiary">待执行</div>
+              </div>
+              <div className="rounded bg-bg-elevated/50 p-2 text-center">
+                <div className="text-base font-semibold text-accent">{progress.passRate}%</div>
+                <div className="text-[10px] text-text-tertiary">通过率</div>
+              </div>
+            </div>
+            <div className="space-y-3">
+              {renderProgressGroup("UI 用例", progress.uiCases || [])}
+              {renderProgressGroup("接口用例", progress.apiCases || [])}
+              {renderProgressGroup("性能场景", progress.performance || [])}
+            </div>
+          </div>
         )}
       </Modal>
 

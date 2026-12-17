@@ -60,10 +60,12 @@ router.delete("/:id", (req, res) => {
       }
     }
   }
+  let deleted = 0;
   for (const id of idsToDelete) {
-    remove("modules", id);
+    if (remove("modules", id)) deleted += 1;
   }
-  res.json({ ok: true, deleted: idsToDelete.length });
+  if (deleted === 0) { res.status(404).json({ error: "not found" }); return; }
+  res.json({ ok: true, deleted });
 });
 
 export default router;

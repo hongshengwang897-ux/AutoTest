@@ -26,6 +26,7 @@ export default function ElementsManage({ projectId }: { projectId: string }) {
   const loadPages = async () => {
     const res = await autotestService.uiPages.list({ projectId });
     if (res.ok) setPages(res.data?.items || []);
+    else toast.error(res.error || "加载页面失败");
   };
   const load = useCallback(async () => {
     setLoading(true);

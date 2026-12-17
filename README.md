@@ -67,7 +67,7 @@ npm run dev
 | 自动检测 | `/api/auto-detect/*` | 浏览器元素检测 |
 | API 测试 | `/api/api-tests/*` | API 用例、集合、执行 |
 | 性能测试 | `/api/performance-tests/*` | 性能场景、压测执行 |
-| 测试计划 | `/api/campaigns/*` | Campaign 编排 |
+| 测试计划 | 已迁移至任务中心(`/task-center`) | `campaigns` 路由已移除，进度通过 `GET /task-center/scheduled-tasks/:id/progress` 取得 |
 | OpenAPI | `/api/docs/*` | API 文档 |
 | 项目 | `/api/projects/*` | 项目作用域管理 |
 | AutoTest 接口自动化 | `/api/autotest/api/*` | 模块/接口/用例/任务/报告 |

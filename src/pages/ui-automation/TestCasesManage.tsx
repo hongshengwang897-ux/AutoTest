@@ -29,10 +29,12 @@ const toFormText = (v: unknown, fallback = ""): string => {
 };
 
 /** 测试用例管理 — 用例列表 + 引用步骤（case step）+ 运行（AutoTest 模式） */
-export default function TestCasesManage({ projectId, onGoExecutions }: {
+export default function TestCasesManage({ projectId, onGoExecutions, searchQuery }: {
   projectId: string;
   /** FIX-C4: 运行提交成功后由父组件切到「执行记录」页签 */
   onGoExecutions?: () => void;
+  /** TopBar 全局搜索（?search=）传入的关键词：按用例名过滤左侧列表 */
+  searchQuery?: string;
 }) {
   const [cases, setCases] = useState<UiTestcase[]>([]);
   const [pageSteps, setPageSteps] = useState<UiPageSteps[]>([]);
@@ -51,24 +53,34 @@ export default function TestCasesManage({ projectId, onGoExecutions }: {
   const loadCases = async () => {
     const res = await autotestService.uiTestcases.list({ projectId });
     if (res.ok) setCases(res.data?.items || []);
+    else toast.error(res.error || "加载用例失败");
   };
   const loadPageSteps = async () => {
     const res = await autotestService.uiPageSteps.list({ projectId });
     if (res.ok) setPageSteps(res.data?.items || []);
+    else toast.error(res.error || "加载页面步骤失败");
   };
   // FIX-C3: 加载环境配置列表，供用例表单「环境配置」下拉选择
   const loadEnvConfigs = async () => {
     const res = await autotestService.uiEnvConfigs.list({ projectId });
     if (res.ok) setEnvConfigs(res.data?.items || []);
+    else toast.error(res.error || "加载环境配置失败");
   };
   const loadSteps = useCallback(async () => {
     if (!selectedId) { setSteps([]); return; }
     const res = await autotestService.uiCaseStepDetails.list({ projectId, testCaseId: selectedId });
     if (res.ok) setSteps(res.data?.items || []);
+    else toast.error(res.error || "加载引用步骤失败");
   }, [projectId, selectedId]);
 
   useEffect(() => { void loadCases(); void loadPageSteps(); void loadEnvConfigs(); }, [projectId]); // FIX-C3: 一并加载环境配置
   useEffect(() => { void loadSteps(); }, [loadSteps]);
+
+  // 全局搜索过滤：按用例名包含关键词（大小写不敏感）；无关键词时展示全部
+  const normalizedQuery = (searchQuery || "").trim().toLowerCase();
+  const visibleCases = normalizedQuery
+    ? cases.filter((c) => String(c.name || "").toLowerCase().includes(normalizedQuery))
+    : cases;
 
   const openNew = () => {
     setEditing(null);
@@ -161,7 +173,7 @@ export default function TestCasesManage({ projectId, onGoExecutions }: {
       {/* 左：用例列表 */}
       <aside className="w-72 shrink-0 flex flex-col rounded-lg border border-border/60 bg-bg-card">
         <div className="flex items-center justify-between p-2 border-b border-border/50">
-          <span className="text-xs font-semibold text-text-secondary">用例 ({cases.length})</span>
+          <span className="text-xs font-semibold text-text-secondary">用例 ({visibleCases.length}{normalizedQuery ? ` / ${cases.length}` : ""})</span>
           <div className="flex gap-1">
             <Button variant="secondary" onClick={() => void loadCases()} className="!py-1 !px-2" title="刷新"><RefreshCw className="w-3.5 h-3.5" /></Button>
             <Button onClick={openNew} className="!py-1 !px-2" title="新建用例"><Plus className="w-3.5 h-3.5" /></Button>
@@ -171,7 +183,7 @@ export default function TestCasesManage({ projectId, onGoExecutions }: {
           </div>
         </div>
         <div className="flex-1 overflow-auto p-2">
-          {cases.map((c) => (
+          {visibleCases.map((c) => (
             <div key={c.id} className={`group flex items-center rounded px-2 py-1.5 mb-0.5 cursor-pointer hover:bg-bg-elevated/70 ${selectedId === c.id ? "bg-accent/10" : ""}`} onClick={() => setSelectedId(c.id)}>
               <span className="flex-1 truncate text-xs">{c.name}</span>
               <span className="text-[10px] text-text-tertiary mr-1">{c.level}</span>

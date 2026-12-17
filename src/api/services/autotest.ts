@@ -9,7 +9,7 @@ import type {
   ApiTaskSuite, ApiReport, UiPage, UiElement, UiPageSteps, UiTestcase,
   UiExecution, Actuator, UiPublicData, UiEnvConfig, UiAuthState,
   LlmConfig, AiPrompt, ChatSession, GlobalHeader, EnvVariable, DbConfig, CustomFunction,
-  ScheduledTask, TaskFormData, TaskExecution,
+  ScheduledTask, TaskFormData, TaskExecution, TaskProgress,
   TestcaseModule, TestcaseStep, FunctionalTestcase, TestSuite, ReviewStatus, PromptTemplate,
   AppDevice, AppInfo, AppModule, AppTestcase, AppExecution,
 } from "@/types/autotest";
@@ -582,6 +582,9 @@ export const autotestService = {
     runNow(id: string, projectId: string) { return post<{ message: string }>(API.taskCenter.runNow(id), { projectId }); },
     executions(id: string, projectId?: string) {
       return get<{ items: TaskExecution[]; total: number }>(API.taskCenter.executions(id), { params: projectId ? { projectId } : undefined });
+    },
+    progress(id: string, projectId: string) {
+      return get<TaskProgress>(API.taskCenter.progress(id), { params: { projectId } });
     },
   },
   taskExecutionLog(id: string, projectId: string) {

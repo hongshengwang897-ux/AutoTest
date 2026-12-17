@@ -410,6 +410,7 @@ export default function PerformanceTesting() {
   const openRunDetail = async (id: string) => {
     const result = await performanceTestsService.getRun(id);
     if (result.ok && result.data) setCurrentRun((current) => (current?.id === id ? result.data : current));
+    else notify("执行详情加载失败，当前展示的是列表摘要数据", true);
   };
 
   const loadData = async () => {

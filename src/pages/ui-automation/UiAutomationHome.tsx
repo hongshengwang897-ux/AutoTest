@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { autotestService } from "@/api/services";
 import ModuleTree from "@/components/ModuleTree";
 import type { UiModule } from "@/types/autotest";
@@ -37,6 +38,13 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
   const [activeTab, setActiveTab] = useState<TabKey>("pages");
   const layoutRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLElement>(null);
+  // TopBar 全局搜索（/ui-automation?search=xxx）跳转进来时：切到「测试用例」页签并把关键词传给列表过滤
+  const [searchParams] = useSearchParams();
+  const searchQuery = (searchParams.get("search") || "").trim();
+
+  useEffect(() => {
+    if (searchQuery) setActiveTab("testcases");
+  }, [searchQuery]);
 
   const loadModules = async () => {
     const res = await autotestService.uiModules.list({ projectId });
@@ -76,7 +84,7 @@ export default function UiAutomationHome({ projectId }: { projectId: string }) {
       case "elements": return <ElementsManage projectId={projectId} />;
       case "pageSteps": return <PageStepsManage projectId={projectId} />;
       // FIX-C4: 用例运行提交成功后由父组件切到执行记录页签
-      case "testcases": return <TestCasesManage projectId={projectId} onGoExecutions={() => setActiveTab("executions")} />;
+      case "testcases": return <TestCasesManage projectId={projectId} searchQuery={searchQuery} onGoExecutions={() => setActiveTab("executions")} />;
       case "executions":
       case "batch": return <ExecutionsManage projectId={projectId} />;
       case "publicData": return <PublicDataManage projectId={projectId} />;

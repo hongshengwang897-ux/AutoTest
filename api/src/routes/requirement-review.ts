@@ -9,7 +9,6 @@
  */
 import { Router } from "express";
 import type { DatabaseSync } from "node:sqlite";
-import { getDb } from "../data/db.js";
 import { createId, now } from "../data/db-util.js";
 import { chatComplete, buildChatMessages } from "../ai/llm-client.js";
 import { parseModelJson } from "./ai-orchestrator.js";
@@ -286,8 +285,9 @@ function reportRoutes(db: DatabaseSync): Router {
   });
   router.post("/issues/:id/resolve", (req, res) => {
     const resolved = req.body?.resolved !== false;
-    db.prepare("UPDATE review_issues SET is_resolved=?, resolution_note=?, updated_at=? WHERE id=?")
+    const result = db.prepare("UPDATE review_issues SET is_resolved=?, resolution_note=?, updated_at=? WHERE id=?")
       .run(resolved ? 1 : 0, String(req.body?.note || ""), now(), req.params.id);
+    if (Number(result.changes) === 0) { res.status(404).json({ error: "issue 不存在" }); return; }
     res.json({ ok: true });
   });
   return router;
@@ -301,10 +301,9 @@ export function createRequirementReviewRouter(db: DatabaseSync, pid: Pid): Route
   return router;
 }
 
-/** 挂载入口（index.ts 使用） */
-export function createRequirementRouter(): Router {
+/** 挂载入口（index.ts 使用）：db 由调用方注入，模块加载期不再打开真实数据库（测试可安全 import） */
+export function createRequirementRouter(db: DatabaseSync): Router {
   const router = Router();
-  const db = getDb();
   const pid: Pid = (req) => String(req.query.projectId || req.body?.projectId || "");
   router.use(createRequirementReviewRouter(db, pid));
   return router;

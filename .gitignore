@@ -1,4 +1,6 @@
 # Logs
+skills/
+webapp-testing-output/
 logs
 *.log
 npm-debug.log*
