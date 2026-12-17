@@ -1,5 +1,5 @@
 /**
- * APP 自动化 — AI 探索页签（对齐 WHartTest 探索）
+ * APP 自动化 — AI 探索页签（参考上游探索功能）
  * 需求描述 → LLM 设计探索计划（场景用例 + Appium 步骤）→ 预览 → 一键落地（可选自动创建模块）
  */
 import { useState } from "react";

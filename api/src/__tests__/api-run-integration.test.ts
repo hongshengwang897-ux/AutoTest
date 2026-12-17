@@ -54,7 +54,7 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-describe("runApiTest - WHartTest 对齐执行语义", () => {
+describe("runApiTest - 参考实现对齐执行语义", () => {
   it("路径参数 {param} 替换 + 变量模板 + 提取 response + 18 种断言", async () => {
     const r = await runApiTest({
       name: "path-param",

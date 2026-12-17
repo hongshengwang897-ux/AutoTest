@@ -1,5 +1,5 @@
 /**
- * Skill 沙箱 — 安全解压、SKILL.md 解析、执行护栏（对齐 WHartTest skills + skill_exec_guard.py）
+ * Skill 沙箱 — 安全解压、SKILL.md 解析、执行护栏（参考上游 skills + skill_exec_guard.py 防护）
  *
  * 三层防护本地化：
  * 1. 解压防护：防 Zip Slip / 符号链接 / 超量解压（防 zip bomb）

@@ -55,7 +55,7 @@ export interface ApiTestDefinition {
   extractions?: ApiExtraction[];
   environmentId?: string;
   timeoutMs?: number;
-  /** WHartTest 对齐：前后置 hook（httprunner 风格字符串，如 "${setup_hook_xxx()}"） */
+  /** 参考实现：前后置 hook（httprunner 风格字符串，如 "${setup_hook_xxx()}"） */
   setupHooks?: string[];
   teardownHooks?: string[];
   /** 提取元信息：变量名 → { source: "response" | "request" }，默认 response */

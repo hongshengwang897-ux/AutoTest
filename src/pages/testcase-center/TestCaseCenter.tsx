@@ -172,7 +172,7 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
     void loadCases();
   };
 
-  /** FIX-TC-REWORK：复制用例（对齐 WHartTest CE 操作列） */
+  /** FIX-TC-REWORK：复制用例（对齐上游 CE 操作列） */
   const duplicateCase = async (row: FunctionalTestcase) => {
     const res = await autotestService.testcaseCenter.testcases.duplicate(row.id, projectId);
     if (!res.ok) { toast.error(res.error || "复制失败"); return; }
@@ -368,7 +368,7 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
           count={cases.length}
           actions={
             <div className="flex flex-wrap items-center gap-2">
-              {/* FIX-TC-REWORK：审核状态筛选改 chips 多选（对齐 WHartTest CE：「待审核 ×」徽标，多选折叠 +N） */}
+              {/* FIX-TC-REWORK：审核状态筛选改 chips 多选（对齐上游 CE：「待审核 ×」徽标，多选折叠 +N） */}
               <div className="relative shrink-0">
                 <button type="button"
                   className="flex items-center gap-1.5 rounded-md border border-border/60 bg-bg-elevated/60 px-2.5 py-1.5 text-xs text-text-secondary hover:text-text"
@@ -414,7 +414,7 @@ export default function TestCaseCenter({ projectId }: { projectId: string }) {
                 {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
               </Select>
 
-              {/* 导出 / 导入（与 WHartTest CE 一致置于筛选区旁） */}
+              {/* 导出 / 导入（与上游 CE 一致置于筛选区旁） */}
               <div className="flex flex-wrap items-center gap-1.5">
                 <Button variant="secondary" onClick={() => void exportExcel()} className="!py-1.5 !px-2.5"><Download className="w-3.5 h-3.5" /> 导出</Button>
                 <Button variant="secondary" onClick={() => { setImportFile(null); setImportResult(null); setImportOpen(true); }} className="!py-1.5 !px-2.5"><Upload className="w-3.5 h-3.5" /> 导入</Button>

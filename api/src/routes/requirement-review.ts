@@ -1,5 +1,5 @@
 /**
- * 需求评审 — 需求文档上传/粘贴 → AI 模块拆分 → 六维评分评审（对齐 WHartTest requirements app）
+ * 需求评审 — 需求文档上传/粘贴 → AI 模块拆分 → 六维评分评审（参考上游 requirements 实现）
  *
  * 六维评分：完整度 completion / 清晰度 clarity / 一致性 consistency /
  * 可测性 testability / 可行性 feasibility / 逻辑性 logic（0-100，null=未产出）

@@ -1,5 +1,5 @@
 /**
- * MCP 远程客户端 — streamable-http 传输（对齐 WHartTest mcp_tools/persistent_client.py）
+ * MCP 远程客户端 — streamable-http 传输（参考上游 mcp_tools/persistent_client.py）
  *
  * JSON-RPC 2.0 over HTTP：initialize → notifications/initialized → tools/list / tools/call。
  * 响应可为单条 JSON 对象或 SSE 数据流（event: message / data:），两种都解析。

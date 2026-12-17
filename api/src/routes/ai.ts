@@ -599,9 +599,9 @@ router.post("/generate/testcase", async (req, res) => {
   }
 });
 
-// ── AI 批量生成接口测试用例（对齐 WHartTest：生成范围/登录前置/业务描述） ──
+// ── AI 批量生成接口测试用例（对齐上游实现：生成范围/登录前置/业务描述） ──
 
-/** 批量生成的提示词构建（对齐 WHartTest 生成规范：基本功能验证/参数验证/登录前置/业务描述） */
+/** 批量生成的提示词构建（对齐上游生成规范：基本功能验证/参数验证/登录前置/业务描述） */
 function buildBatchCasePrompt(ifaceView: any, scopeText: string, loginView: any | null, businessDescription: string): string {
   const loginNote = loginView
     ? `\n【登录前置】每条用例的第一个步骤必须是调用登录接口获取鉴权凭证，登录接口定义：${JSON.stringify(loginView)}；登录返回的 token 以 {{shareToken}} 等变量引用（从提取规则获得），后续步骤复用。`
@@ -612,7 +612,7 @@ function buildBatchCasePrompt(ifaceView: any, scopeText: string, loginView: any 
 【接口定义】${JSON.stringify(ifaceView)}
 ${loginNote}${bizNote}
 
-【生成规则（对齐 AutoTest 规范）】
+【生成规则】
 1. 只输出 JSON 对象：{"cases":[{"name":"[接口名]-[类别]-[简述]","priority":"P0|P1|P2","description":"用例描述","steps":[{"name":"步骤名","interfaceData":{"method":"GET","url":"...","headers":[],"params":[],"pathParams":[],"body":{}}}]}]}
 2. 基本功能验证（勾选时必生成，2~4 条）：正向主流程 + 业务规则分支；断言三件套 status_code/业务码/关键字段。
 3. 参数验证（勾选时必生成，按参数收敛）：必填缺失每必填参数 1 条、类型错误每类型代表 1 条、有范围约束的参数边界值 2 条；免鉴权 401、资源不存在等鉴权/数据状态类异常不属于参数验证，禁止计入。

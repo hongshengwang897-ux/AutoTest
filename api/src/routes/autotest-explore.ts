@@ -1,5 +1,5 @@
 /**
- * AI 智能探索（对齐 WHartTest 探索功能）
+ * AI 智能探索（参考上游探索功能）
  *
  * POST /explore/preview — 解析接口文档/项目既有接口 → LLM 设计探索计划（模块分组 + 场景用例 + 步骤快照），不落库
  * POST /explore/apply   — 将计划落地：可选导入接口定义（自动创建模块），创建场景用例与步骤
@@ -212,10 +212,10 @@ function importDocInterfaces(db: DatabaseSync, projectId: string, content: strin
   return { created, updated, modules: [...modules], parsedCount: parsed.length };
 }
 
-const SYSTEM_PROMPT = `你是资深接口测试专家（AutoTest 探索模式）。基于给定的接口清单设计探索式测试计划：
+const SYSTEM_PROMPT = `你是资深接口测试专家（探索模式）。基于给定的接口清单设计探索式测试计划：
 1. 设计高价值场景用例（正常/异常/边界/鉴权与业务链路组合），每个用例 1-5 个步骤；
 2. 步骤优先引用接口清单中的接口（ref = "METHOD /path"，必须与清单逐字一致）；如需清单外的补充请求，直接给出 method 与 url；
-3. 为步骤设计 AutoTest 风格断言，如 {"eq":["status_code",200]}、{"eq":["data.token","期望值"]}；无断言时默认校验状态码 200；
+3. 为步骤设计断言，如 {"eq":["status_code",200]}、{"eq":["data.token","期望值"]}；无断言时默认校验状态码 200；
 4. 需要串联的变量用 extract 提取（{"变量名":"data.path"}），后续步骤用 {{变量名}} 或 $变量名 引用；
 5. 每个用例给出 module（中文短语，作为分组标签）与 priority（P0/P1/P2）。
 严格只输出 JSON，结构：

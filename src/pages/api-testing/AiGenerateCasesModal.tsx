@@ -19,7 +19,7 @@ interface ModuleNode {
   children: ModuleNode[];
 }
 
-/** AI 批量生成接口测试用例（对齐 WHartTest：生成范围 / 接口树多选 / 登录前置 / 业务描述） */
+/** AI 批量生成接口测试用例（对齐上游实现：生成范围 / 接口树多选 / 登录前置 / 业务描述） */
 export default function AiGenerateCasesModal({ open, projectId, onClose, onGenerated }: AiGenerateCasesModalProps) {
   const [scopes, setScopes] = useState<{ basic: boolean; params: boolean }>({ basic: true, params: false });
   const [interfaces, setInterfaces] = useState<ApiInterface[]>([]);

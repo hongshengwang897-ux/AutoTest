@@ -1,7 +1,7 @@
 /**
- * 知识库 / RAG — 知识库、文档、分块与 BM25 检索（对齐 WHartTest knowledge app）
+ * 知识库 / RAG — 知识库、文档、分块与 BM25 检索（参考上游 knowledge 实现）
  *
- * 本地化说明：WHartTest 用 Dense+BM25 混合检索 + RRF 融合 + Reranker 精排；
+ * 本地化说明：上游实现用 Dense+BM25 混合检索 + RRF 融合 + Reranker 精排；
  * 本地无向量数据库依赖，实现其中的 BM25 稀疏通路（knowledge/bm25.ts），
  * knowledge_chunks.vector_id 字段保留，配置 embedding 服务后可升级为混合检索。
  */

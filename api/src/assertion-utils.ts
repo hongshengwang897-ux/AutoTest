@@ -6,7 +6,7 @@
 export type AssertionSource = "status" | "body" | "header" | "json";
 
 /**
- * 断言操作符 —— 对齐 WHartTest `api_interfaces/validators.py` 的 18 种比较器。
+ * 断言操作符 —— 参考 `api_interfaces/validators.py`（上游实现）的 18 种比较器。
  * 既有 9 种保持不变；新增 gte/lte/type_match/regex_match/startswith/endswith/
  * str_eq/length_equal/length_greater_than/length_less_than/length_greater_or_equals/length_less_or_equals。
  */
@@ -20,7 +20,7 @@ export type AssertionOperator =
   | "matches"
   | "greater_than"
   | "less_than"
-  // WHartTest 对齐新增
+  // 参考实现新增
   | "gte"
   | "lte"
   | "type_match"

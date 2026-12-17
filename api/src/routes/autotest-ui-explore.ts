@@ -1,5 +1,5 @@
 /**
- * UI 自动化 AI 探索（对齐 WHartTest 探索）
+ * UI 自动化 AI 探索（参考上游探索功能）
  *
  * POST /explore/preview — 需求描述 → LLM 设计探索计划（页面 + 元素 + 场景用例 + 步骤），不落库
  * POST /explore/apply   — 落地：自动创建页面/元素/页面步骤/步骤明细/测试用例/用例步骤
@@ -30,7 +30,7 @@ function levelOf(v: unknown): string {
   return ["P0", "P1", "P2", "P3"].includes(s) ? s : "P2";
 }
 
-const SYSTEM = `你是资深 UI 自动化测试专家（AutoTest 探索模式）。根据需求设计探索式 UI 测试计划。
+const SYSTEM = `你是资深 UI 自动化测试专家（探索模式）。根据需求设计探索式 UI 测试计划。
 可用定位类型（locatorType）：css、xpath、text、role、label、placeholder、test_id、id、name。
 可用操作（opeKey）：页面级 goto/reload/go_back/go_forward/wait/wait_load/screenshot；元素级 click/dblclick/right_click/fill/type/clear/check/uncheck/select/hover/press/upload；断言 assert_visible/assert_hidden/assert_text/assert_value/assert_url/assert_title/assert_count。
 规则：

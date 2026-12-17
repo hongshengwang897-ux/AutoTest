@@ -1,7 +1,7 @@
 /**
  * AutoTest 接口执行 — payload 纯函数
  *
- * 对齐 WHartTest `api_interfaces/payloads.py`：
+ * 参考 `api_interfaces/payloads.py`（上游实现）：
  * - applyPathParams：替换 URL 中的 {param} / { param } / :param 占位符
  * - renderTemplate：渲染 {{var}} / $var 模板
  * - extractFromResponse：按点路径 / 数组下标取值（jmespath 子集）

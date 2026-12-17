@@ -1,5 +1,5 @@
 /**
- * 断言比较器单测 —— 对齐 WHartTest validators.py 的 18 种比较器
+ * 断言比较器单测 —— 参考 validators.py（上游实现） 的 18 种比较器
  */
 import { describe, it, expect } from "vitest";
 import { compare, typeName, lengthOf } from "../assertion-utils.js";
@@ -31,7 +31,7 @@ describe("compare - 既有 9 种（不破坏）", () => {
   });
 });
 
-describe("compare - WHartTest 新增 9 种", () => {
+describe("compare - 上游新增 9 种", () => {
   it("gte / lte", () => {
     expect(compare(200, "gte", "200")).toBe(true);
     expect(compare(201, "gte", "200")).toBe(true);

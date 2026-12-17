@@ -1,13 +1,13 @@
 /**
  * AutoTest UI 自动化 — 真实浏览器执行器（Playwright）
  *
- * 对齐 WHartTest executor.py 的行为契约：
+ * 参考 executor.py（上游实现）的行为契约：
  * - 9 种定位策略 + 备用定位降级（主 5s / 备用 2s）
  * - 多层 iframe（>>> / >> 逐层 frame_locator）
  * - 页面级 / 元素级 / 断言三类操作（goto/wait/click/fill/assert_* 等）
  * - 登录态注入（ui_auth_states → storageState）、失败截图、步骤 Trace、失败重试
  * - SQL 步骤暂以 skipped 处理（平台元数据用 SQLite，不连外部 MySQL）
- * - 自定义代码步骤以 JS 沙箱执行（本地 Node 技术栈的等价实现；WHartTest 为 Python）
+ * - 自定义代码步骤以 JS 沙箱执行（本地 Node 技术栈的等价实现；上游实现为 Python）
  *
  * 执行模型：POST /testcases/:id/run 立即返回 executionId（status=1 执行中），
  * 浏览器执行在后台进行，完成后回写 ui_executions（status 2/3）。

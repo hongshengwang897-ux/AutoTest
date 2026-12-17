@@ -148,7 +148,7 @@ function patchColumn(db: DatabaseSync, table: string, col: string, ddl: string):
 export function createAutotestTables(db: DatabaseSync): void {
   for (const sql of STATEMENTS) db.exec(sql);
 
-  // FIX-TC-REWORK：用例展示用数字序号与创建者（WHartTest CE 对齐：ID 列可排序、创建者列）
+  // FIX-TC-REWORK：用例展示用数字序号与创建者（对齐上游 CE：ID 列可排序、创建者列）
   patchColumn(db, "testcases", "display_no", "INTEGER DEFAULT 0");
   patchColumn(db, "testcases", "creator", "TEXT DEFAULT 'admin'");
   patchColumn(db, "environments", "parent_id", "TEXT DEFAULT ''");
@@ -160,7 +160,7 @@ export function createAutotestTables(db: DatabaseSync): void {
   patchColumn(db, "schedules", "auto_heal_enabled", "INTEGER DEFAULT 0");
   patchColumn(db, "schedules", "heal_case_limit", "INTEGER DEFAULT 0");
   patchColumn(db, "schedules", "actuator_id", "TEXT DEFAULT ''");
-  // api_interfaces 完整度：WHartTest 对齐（setup/teardown hooks、variables、validators、extract、extract_meta）
+  // api_interfaces 完整度：对齐上游实现（setup/teardown hooks、variables、validators、extract、extract_meta）
   patchColumn(db, "api_interfaces", "setup_hooks", "TEXT DEFAULT '[]'");
   patchColumn(db, "api_interfaces", "teardown_hooks", "TEXT DEFAULT '[]'");
   patchColumn(db, "api_interfaces", "variables", "TEXT DEFAULT '{}'");

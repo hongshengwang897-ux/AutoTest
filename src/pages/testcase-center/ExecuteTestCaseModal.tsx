@@ -1,5 +1,5 @@
 /**
- * 执行测试用例弹窗 — 对齐 WHartTest ExecuteTestCaseModal
+ * 执行测试用例弹窗 — 参考上游 ExecuteTestCaseModal
  *
  * 用例信息（名称/等级）+ UI 自动化绑定（已绑定 / 关联已有 UI 用例）
  * + 三种执行模式（智能双模 / 仅脚本 / 纯 AI 探索）

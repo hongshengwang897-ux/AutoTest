@@ -125,7 +125,7 @@ export function upsertTestcase(db: DatabaseSync, projectId: string, body: Row, e
     );
   } else {
     caseId = createId();
-    // FIX-TC-REWORK：display_no = 项目内当前最大序号 + 1（WHartTest CE 的数字 ID 语义，可排序）。
+    // FIX-TC-REWORK：display_no = 项目内当前最大序号 + 1（上游 CE 的数字 ID 语义，可排序）。
     // 用标量子查询在 INSERT 语句内取号——单语句原子，天然防并发双插与读时序问题
     db.prepare(
       `INSERT INTO testcases (id, project_id, created_at, updated_at, module_id, name, precondition, level, test_type, review_status, notes, ui_testcase_id, execution_mode, display_no, creator)
@@ -234,7 +234,7 @@ function filterCaseRows(db: DatabaseSync, projectId: string, rows: Row[], q: Rec
     result = result.filter((r) => moduleIds.includes(String(r.module_id)));
   }
   if (q.testType) result = result.filter((r) => r.test_type === q.testType);
-  // FIX-TC-REWORK：审核状态支持逗号分隔多选（对齐 WHartTest CE 的状态 chips 筛选）
+  // FIX-TC-REWORK：审核状态支持逗号分隔多选（对齐上游 CE 的状态 chips 筛选）
   if (q.reviewStatus) {
     const wanted = q.reviewStatus.split(",").map((s) => s.trim()).filter(Boolean);
     result = result.filter((r) => wanted.includes(String(r.review_status || "pending_review")));
@@ -310,7 +310,7 @@ function testcaseRoutes(db: DatabaseSync, pid: Pid): Router {
     res.json(testcaseApi(updated, db));
   });
 
-  // FIX-TC-REWORK：复制用例（对齐 WHartTest CE 操作列的「复制」）——
+  // FIX-TC-REWORK：复制用例（对齐上游 CE 操作列的「复制」）——
   // 新名 = 原名-副本、审核状态回到待审核、清空 UI 绑定，步骤全量复制
   router.post("/testcases/:id/duplicate", (req, res) => {
     const projectId = pid(req);

@@ -1,5 +1,5 @@
 /**
- * APP 自动化 AI 探索（对齐 WHartTest 探索）
+ * APP 自动化 AI 探索（参考上游探索功能）
  *
  * POST /explore/preview — 需求描述 → LLM 设计探索计划（应用 + 场景用例 + Appium 步骤），不落库
  * POST /explore/apply   — 落地：自动创建模块（可选）+ 测试用例 + 步骤（复用 upsertAppTestcase）
@@ -33,7 +33,7 @@ function normStrategy(st: unknown): string {
   return (LOCATOR_STRATEGIES as readonly string[]).includes(s) ? s : "accessibility id";
 }
 
-const SYSTEM = `你是资深移动端（Appium）自动化测试专家（AutoTest 探索模式）。根据需求设计 APP 探索式测试计划。
+const SYSTEM = `你是资深移动端（Appium）自动化测试专家（探索模式）。根据需求设计 APP 探索式测试计划。
 可用动作（action）：launch_app、click、input、swipe、back、wait、assert、screenshot、close_app。
 可用定位策略（locatorStrategy）：accessibility id、id、xpath、class name、android uiautomator、ios predicate string、ios class chain。
 规则：

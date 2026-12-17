@@ -113,7 +113,7 @@ export interface ApiInterface extends EntityBase {
   status: string;
   constraints: string;
   fileIds: string[];
-  /** WHartTest 对齐：前后置 hook（httprunner 风格字符串数组，如 ["${setup_hook_xxx()}"]） */
+  /** 参考实现：前后置 hook（httprunner 风格字符串数组，如 ["${setup_hook_xxx()}"]） */
   setupHooks: string[];
   teardownHooks: string[];
   /** 接口级变量（变量名 → 值），供执行时注入 */

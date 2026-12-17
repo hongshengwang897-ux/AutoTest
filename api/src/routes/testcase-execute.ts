@@ -1,5 +1,5 @@
 /**
- * 测试用例执行 — 功能用例的三种执行模式（对齐 WHartTest ExecuteTestCaseModal）
+ * 测试用例执行 — 功能用例的三种执行模式（参考上游 ExecuteTestCaseModal）
  *
  * - hybrid（智能双模）：先执行绑定的 UI 自动化用例（M2 执行器，零 Token 秒级）；
  *   失败后 AI 测试工程师介入诊断（LLM 分析失败步骤给出原因与修复建议）。
@@ -7,7 +7,7 @@
  * - ai_only（纯 AI 探索）：LLM 依据功能用例的步骤描述生成结构化 UI 步骤
  *   （页面 + 元素 + 步骤明细）并执行；可选「执行完成后生成并绑定 UI 自动化用例」。
  *
- * 本地适配说明：WHartTest 的 ai_only 由 LangGraph Agent 驱动浏览器逐步探索；
+ * 本地适配说明：上游实现的 ai_only 由 LangGraph Agent 驱动浏览器逐步探索；
  * 本地技术栈无 Agent 运行时，等价实现为「LLM 生成结构化步骤 → M2 执行器执行」，
  * 执行链路/执行记录与 hybrid、script_only 完全一致。
  */

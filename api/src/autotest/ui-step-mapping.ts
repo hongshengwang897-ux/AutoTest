@@ -1,7 +1,7 @@
 /**
  * AutoTest UI 自动化 — 步骤映射纯函数
  *
- * 对齐 WHartTest executor.py 的行为契约：
+ * 参考 executor.py（上游实现）的行为契约：
  * - 9 种定位策略（css/xpath/id/name/text/role/placeholder/label/test_id）+ 备用定位降级
  * - 操作分类：页面级（goto/wait/...）/ 元素级（click/fill/...）/ 断言（assert_*）
  * - 条件表达式安全求值（node:vm，无 IO，超时保护）
@@ -10,7 +10,7 @@
  */
 import vm from "node:vm";
 
-/** 9 种定位策略（与前端 LocatorType / WHartTest LOCATOR_TYPE_CHOICES 一致） */
+/** 9 种定位策略（与前端 LocatorType / 上游 LOCATOR_TYPE_CHOICES 一致） */
 export const LOCATOR_TYPES = ["css", "xpath", "text", "role", "label", "placeholder", "test_id", "id", "name"] as const;
 export type LocatorType = (typeof LOCATOR_TYPES)[number];
 
@@ -203,7 +203,7 @@ export function evaluateCondition(
 
 /**
  * 自定义代码执行（stepType 5）。
- * WHartTest 用 Python；本地技术栈为 Node，故此处以 JS 沙箱执行（语义等价的本地实现）。
+ * 上游实现用 Python；本地技术栈为 Node，故此处以 JS 沙箱执行（语义等价的本地实现）。
  * 沙箱注入 variables + 安全全局，返回值为对象时合并回变量作用域。
  */
 export function runCustomCode(

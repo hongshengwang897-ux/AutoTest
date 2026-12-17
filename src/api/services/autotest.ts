@@ -291,7 +291,7 @@ export const autotestService = {
   generateApiCase(payload: { projectId: string; interfaceId: string; environmentId?: string; userHint?: string }) {
     return post<{ caseId: string; attempts: number; finalStatus: string; reportId?: string }>(API.ai.generateApiCase, payload);
   },
-  /** AI 批量生成接口测试用例（对齐 WHartTest：生成范围/登录前置/业务描述）——FIX-C5: 默认超时 120s */
+  /** AI 批量生成接口测试用例（对齐上游实现：生成范围/登录前置/业务描述）——FIX-C5: 默认超时 120s */
   generateApiCasesBatch(payload: {
     projectId: string; interfaceIds: string[]; scopes: Array<"basic" | "params">;
     loginInterfaceId?: string; businessDescription?: string;

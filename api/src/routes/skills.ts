@@ -1,5 +1,5 @@
 /**
- * Skill 沙箱 — ZIP 上传（安全解压）/ 内容直接创建 / SKILL.md 解析 / 沙箱执行（对齐 WHartTest skills app）
+ * Skill 沙箱 — ZIP 上传（安全解压）/ 内容直接创建 / SKILL.md 解析 / 沙箱执行（参考上游 skills 实现）
  *
  * Skill 目录存储于 api/data/skills/<skillId>/，执行走 skill-sandbox.ts 护栏
  * （启动器白名单、无 shell、env 白名单、超时整组回收、输出上限）。

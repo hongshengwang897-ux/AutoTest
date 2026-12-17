@@ -1,5 +1,5 @@
 /**
- * MCP 集成 — 远程服务管理、工具发现同步、HITL 审批门禁（对齐 WHartTest mcp_tools app）
+ * MCP 集成 — 远程服务管理、工具发现同步、HITL 审批门禁（参考上游 mcp_tools 实现）
  *
  * HITL = Human-In-The-Loop 人工审批：标记需审批的工具在调用前生成审批请求，
  * 状态 pending → approved/rejected，仅 approved 才真正放行调用；过期自动失效。
